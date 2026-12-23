@@ -26,6 +26,9 @@
 - 2.4.1, a correctness pass on the lookups. The default of a property is that of the class asked for, with who declares it and who changed it as separate facts. An unknown name says whether that is conclusive, and what the
   data lacks. The preflight follows node settings in order of execution. Advice to build or refresh names the engine that was chosen. Conflicting questions are refused. Also fixed: a class name as `-Member` and a search in
   node groups crashed, damaged data was answered with advice that did nothing, and Blender's data lacked members written in C or taken from Python mixins. The data's form is `schema` 2, so data from 2.4.0 needs `-Build` once.
+- 2.5.0: in-game development tools (Phase 2; the brief isn't in this repo). An optional addon, `addons/godotkit_devtools`, that `scripts/devtools.ps1` installs, updates, checks and removes; `play.ps1` for scenarios and `capture.ps1` for captures,
+  on `devtools-data.ps1`; `package-files.ps1` lists what is in an APK, AAB, PCK or EXE; `android-device.ps1` is the shared phone side, taken out of `android-test.ps1`. The game describes itself in `devtools/adapter.gd`; panel, scripts and
+  `game_eval` go through one function, `run()`. `new-game.ps1 -DevTools`. One reference, `devtools.md`, and one-line pointers elsewhere. No new skill, hook, server or network listener.
 
 ## Validated
 | What | How | Result |
@@ -66,6 +69,12 @@
 | Preflight against Blender (2.4.1) | 1,000 random functions with settings, branches, loops, `try`, aliases and calls, 11,767 socket lookups, run in Blender 5.3.1 and compared. Not in the suite, which has 27 such places | All 624 warnings were real failures, and every failure was warned about or listed as not checked |
 | Speed and length (2.4.1, this PC, medians) | As for 2.4.0. An empty `pwsh` takes 204 ms | Building 3.7 and 4.8 s. Lookups 450 to 570 ms, preflight 775 ms. `Button.focus_mode` 523 ms and 669 characters, an unknown name 465 ms and 164, a class 1,842 |
 | The other suites (2.4.1) | `tests/asset.ps1` 141 checks, `tests/verify.ps1` 70 runs with the real frameworks, `tests/new-game.ps1` | Pass |
+| `tests/devtools.ps1` (2.5.0) | 414 checks in seven groups side by side: engine 206, window 97 (portrait and landscape, by mouse, touch and keyboard, with pictures), install 47, play 15, proof 20, release 18, starters 11. Six deliberate faults in the addon were each caught | Pass, 49 s |
+| The end-to-end case (2.5.0) | A deliberate defect in the fixture, which loses a grain when two drops land in one column within a fall. Found by a scenario without a window at tick 362, captured after the 5 s history had wrapped, replayed (`REPRODUCED`, same tick), stopped one tick before (`SAME SO FAR`), corrected (`FIXED`), another rule changed instead (`INCONCLUSIVE`), kept as a test that fails with the defect, tools removed, game and test still pass | Pass |
+| `tests/devtools-android.ps1`, API 37 emulator (2.5.0) | 23 checks with a debug build: panel, slider, preset and capture by touch, to the background and back, killed and started again, preset and capture pulled without root, replay of the phone's capture on the PC, then a release build over it | Pass, just under four minutes. The phone's states were the same on the PC. Pictures looked at |
+| Exports (2.5.0) | Windows release, debug, and debug with `no_devtools`; Android release and debug; with another addon and autoload, with godot-ai, and with the export plugin turned off as the counter-test. Contents listed, Windows and Android started | Release files have none of it. With the plugin off, the check says so, and the tools stay asleep in a release template |
+| Overhead (2.5.0, this PC, fixture game, three runs each) | `tests/devtools.ps1 -Only overhead`. Time in `_process()` per frame, time to draw, time per tick, memory; without the addon, idle, with the metrics, with the panel, recording, and recording 80 KB of state instead of 0.7 KB. Medians of three; single runs differed by up to a fifth | Without: 0.017 ms, 0.38 ms, 1.2 us, 62.9 MB. Idle: 0.017 ms, 0.40 ms, 2.7 us, 64.8 MB. Metrics: 0.031 ms. Panel: 0.033 ms, 1.6 ms four times a second when it refreshes, 68.4 MB, 62 ms to open. Recording: 0.023 ms, 4.5 us a tick, and per second one checkpoint of 0.02 ms, or 0.27 ms with 80 KB. 30 s take 29 KB, or 2.5 MB. A capture holds the game for 3 ms and is on disk after 34 to 84 ms, 31 or 745 KB |
+| The other suites (2.5.0) | `tests/api.ps1` 217 checks, `tests/asset.ps1` 141, `tests/verify.ps1` 70 runs with the real frameworks, `tests/new-game.ps1` | Pass |
 
 ## Findings
 - GUT ignores engine errors in `before_all`, `after_each` and autoloads, and reports a test that fails and then calls `pending()` as pending. gdUnit4 ignores `push_error` and engine errors by default.
@@ -104,13 +113,14 @@
 - `ClassDB.class_get_property_default_value` crashes Godot 4.8 for some object properties, so a script that compares defaults must leave those types out.
 - Blender finds most sockets by name or by identifier, but those of a Mix node only by name: `inputs["A_Color"]` fails even when that socket is on.
 - Some nodes don't return to their first sockets when a setting is set back, so each variation is measured on a new node. Godot's ClassDB lists a `Vector2` of OpenXR as an `int`.
-
-## Phase 2 handoff
-In-game development tools: runtime addon, tuning, capture, replay. Not started.
-- Tested lookup, from any folder: `pwsh -NoProfile -File "C:\Dev\GodotKit\scripts\api.ps1" -Class CharacterBody2D -Member move_and_slide`. Exit code 3 means add `-Build` once. For scripts: `-Json`, and `status`.
-- How a game finds it: `new-game.ps1` writes the kit's real path into the game's `CLAUDE.md`, so read the command there. The same path is in `.claude/settings.json` under `extraKnownMarketplaces.godotkit.source.path`. Inside
-  a skill it is `${CLAUDE_PLUGIN_ROOT}/scripts/api.ps1`. That variable isn't set in an ordinary session.
-- Useful there: runs with a time limit through `Invoke-BoundedProcess`, locks through `Open-Lock`, run folders through `New-RunFolder`. Look up `EngineDebugger`, `Engine`, `Input`, `InputEvent*`, `Performance` and `Viewport` before designing around them.
+- The current scene gets `_input` before an autoload does. Only the last child of `root` comes first, so the tools' layer keeps itself there; a game shouldn't look for its scene with `get_child(-1)`.
+- Godot 4.8's buttons act on the touch itself and ignore the mouse event made from it, which comes first. Dropping the focus after that mouse event cancels the press. A test by mouse passes, only one by touch shows it.
+- Every Godot that ends an import, an export or an editor session stops the adb server, also one that somebody else uses. So don't run other suites beside a test on a device. An adb command starts the server again, with the output of
+  the script that ran it, and whoever reads that output waits for ever; `android-device.ps1` starts it through the shell instead. The emulator leaves a helper that holds its log for 20 s.
+- Godot doesn't open the phone's keyboard if there is a hardware one, and the API 37 emulator reports one, also with
+  `hw.keyboard=no`. So what the panel does above it is only tested with a made-up height.
+- Autoloads with a feature tag don't stay out of an export. An `EditorExportPlugin` can skip files and clear settings for the time of the export; its name has to sort before "GDScript", or the scripts are already converted.
+- With `autocrlf`, a clone changes every line ending, so a hash of a file's bytes calls it edited. Hashes of text need the line endings taken out.
 
 ## Remaining
 - JDK 17, only when a Play Store bundle (AAB) is needed. Debug APK export works with this machine's own settings.
@@ -118,6 +128,9 @@ In-game development tools: runtime addon, tuning, capture, replay. Not started.
   package `com.example.sandemonium`. It has an empty portrait main scene and `test/harness.gd`; it starts on the emulator. No game code yet.
 
 ## Not verified
+- The in-game tools on a physical phone: touch feel, frame cost, a real keyboard app. On iOS, on the web and in C# games.
+- The tools' operations through a live godot-ai session. Its own wrapper for `game_eval` was used to call them in a running game, without the server.
+- Replays of games with rigid bodies: only the tolerance and the wording were tested, with prepared data.
 - `mcp-setup.ps1` registering by itself from a normal terminal (inside a session it prints the command, which was used and works).
 - godot-ai on a 3D scene, and its update button.
 - The installed plugin in an interactive session. A headless session in Sandemonium loaded and ran it.

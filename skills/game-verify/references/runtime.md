@@ -26,6 +26,7 @@ Tools missing altogether: `pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/
 2. Runtime script errors don't appear in the run result or the `game` log. Read `logs_read(source="editor")`, and keep `next_cursor` for the next read, because errors from earlier runs stay in the list.
 3. State: `game_manage` `get_node_info` for one node, `get_scene_tree` with a small `depth` and a `root_path`, `get_ui_elements` for the rectangles of controls. For a few exact values,
    `editor_manage(op="game_eval")` returning a small dictionary is the shortest: `return {"score": board.score, "grains": board.sim.count()}`.
+   In a game with `addons/godotkit_devtools`, `game_eval` can also call its registered operations: settings, scenarios, runs and captures (`devtools.md`).
 4. Input: `input_sequence` applies actions on exact frames in one call. Use it instead of several `input_action` calls. `input_mouse` for buttons and drags. A successful reply means the input was sent, so read the state
    afterwards to see what it did.
 5. A precise moment: `suspend`, then `next_frame` (one process tick, `process_ticks` counts them), then `resume`. For more than a few frames, let the game run or use a scenario test.

@@ -10,6 +10,7 @@
   Optional extras, each run after the game is complete. If one fails, the game stays and the command to repeat is shown.
   -Git         git init
   -Plugin      add the GodotKit skills to this game (claude plugin, project scope)
+  -DevTools    add the in-game development tools: tuning, scenarios, capture and replay (devtools.ps1). Release exports leave them out.
   -Editor      connect Claude to the open Godot editor (mcp-setup.ps1). Close Godot first, and use a normal terminal.
   Exit codes: 0 done, 1 the game is there but an extra failed, 2 nothing was created.
 .EXAMPLE
@@ -24,6 +25,7 @@ param(
 	[string]$Template = '2d-portrait',
 	[switch]$Git,
 	[switch]$Plugin,
+	[switch]$DevTools,
 	[switch]$Editor
 )
 
@@ -153,6 +155,7 @@ if ($Plugin) {
 		if (-not $LASTEXITCODE) { claude plugin install godotkit@godotkit --scope project }
 	}
 }
+if ($DevTools) { Invoke-Extra 'development tools' "pwsh -File `"$kit\scripts\devtools.ps1`" -Project . -Install" { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\devtools.ps1" -Project . -Install } }
 if ($Editor) { Invoke-Extra 'editor connection' "pwsh -File `"$kit\scripts\mcp-setup.ps1`" -Project ." { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\mcp-setup.ps1" -Project . } }
 
 Write-Output "Check it: pwsh -File `"$kit\scripts\verify.ps1`" -Project `"$target`" -Mode Full"

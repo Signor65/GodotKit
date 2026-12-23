@@ -1,6 +1,6 @@
 {
   "name": "godotkit",
-  "version": "2.4.1",
-  "description": "Lightweight skills for solo Godot game development: design, prototype, build, polish, verify, release, and optional Blender assets.",
+  "version": "2.5.0",
+  "description": "Lightweight skills for solo Godot game development: design, prototype, build, polish, verify, release, and optional in-game tuning, capture and replay tools and Blender assets.",
   "author": { "name": "Darryl" }
 }

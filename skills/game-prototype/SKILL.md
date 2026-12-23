@@ -27,6 +27,7 @@ If the riskiest question is really technical (can the phone run it?), say so and
 - One scene and as few scripts as possible. In an existing game, keep it in `prototypes/<name>/` and don't
   touch production scenes. For a new project: `project.godot`, one scene, portrait if it is for a phone.
 - Put every value worth tuning in `@export` variables with ranges, or on keys or sliders while the game runs.
+  A prototype with many of them can have the in-game panel (`new-game.ps1 -DevTools`, or `${CLAUDE_PLUGIN_ROOT}/skills/game-verify/references/devtools.md`); ask first, and not for one or two values.
 - One action restarts instantly. Seed the randomness, and show the seed if results depend on it.
 - Placeholder shapes, but readable: distinct colours and outlines, a clear player object, visible cause and effect.
   Add one cheap feedback cue (flash, scale pop, sound) where the hypothesis is about satisfaction, because a mute

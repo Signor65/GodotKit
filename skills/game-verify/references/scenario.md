@@ -31,6 +31,8 @@ With GUT or gdUnit4, write the same loop with their assertions. `harness.gd` is 
 - Useful checks for falling-piece games, if the game has the rule: nothing outside the board, moves legal, material count, a clear only for a connected region that touches both walls, disconnected regions left alone,
   chains end, everything settles, same seed gives the same pieces, pause changes nothing. The game's own rules decide which apply.
 
+In a game with `addons/godotkit_devtools`, `play.ps1 -Scenario <id> -Headless` runs its registered scenarios with their checks and captures the first failure (`devtools.md`). What has to stay fixed still becomes a test here.
+
 ## What repeats and what doesn't
 | | Repeats |
 | :- | :- |

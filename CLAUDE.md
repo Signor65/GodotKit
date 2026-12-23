@@ -11,6 +11,8 @@ Lightweight Claude Code toolkit for solo Godot game development. Godot 4.8:
   then `tests/verify.ps1` or `tests/new-game.ps1`.
 - `scripts/api.ps1` (Godot) and `blender-api.ps1` share `api-cache.ps1`; only `api_extract.gd` and `blender/extract_api.py` know the engines. The Godot side must not mention Blender (`tests/asset.ps1` checks). Raise `$script:schema`
   when the data's form changes. Suite: `tests/api.ps1`.
+- `addons/godotkit_devtools/` is the optional in-game addon that `scripts/devtools.ps1` copies into games; `play.ps1` and `capture.ps1` use it, `templates/devtools/adapter.gd` is the game's side. A new `.gd` there needs its `.uid`; raise the version in its
+  `plugin.cfg` and `files.gd` when it changes. Suites: `tests/devtools.ps1`, `tests/devtools-android.ps1`.
 - The godot-ai addon belongs in games (`scripts/mcp-setup.ps1`), never in this repo.
 - After changing a skill: `claude plugin validate .`, then try it with `claude --plugin-dir .` in a scratch project.
 

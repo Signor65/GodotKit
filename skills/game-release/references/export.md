@@ -47,6 +47,9 @@ screen/immersive_mode=true
 - Development addons: the godot-ai addon removes its `_mcp_game_helper` autoload from every export by itself, but its 342 files (1.6 MB) ship unless `addons/godot_ai/*` is excluded, as above. Excluding
   the folder is safe: the game starts without errors. The addon must be present while exporting, or the autoload stays in and fails at start.
 
+- GodotKit's in-game tools (`addons/godotkit_devtools`) leave themselves and `res://devtools/` out of release exports; no filter is needed. Check the file: `pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/devtools.ps1" -Project <dir> -CheckPackage <file>`
+  has to exit 0. For a debug build without them, give its preset the custom feature `no_devtools`.
+
 ## What is in the build
 `& $env:SystemRoot\System32\tar.exe -tf builds\game-debug.apk | Select-String 'godot_ai|gut/|gdUnit|test|prototype|keystore|\.md'` should print nothing of yours. Before a release also look for debug keys, cheats and
 `print` spam that aren't behind `OS.is_debug_build()`.

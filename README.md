@@ -2,7 +2,7 @@
 
 Seven Claude Code skills for making small Godot games alone, Android first, with scripts that let Claude check its own work.
 No subagents, hooks or required workflow. Ordinary requests work without any skill; the skills add domain knowledge when you
-want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game, and so is [Blender](#blender-assets-optional).
+want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game, and so are [tools inside the running game](#in-game-tools-optional) and [Blender](#blender-assets-optional).
 
 ## Set up this PC (once)
 
@@ -39,6 +39,7 @@ All three have the Mobile renderer, a debug Android preset for phones and the em
 Without the extras the command works offline and writes only the new folder. The extras are:
 - `-Git`: `git init`.
 - `-Plugin`: adds the skills to this game (`claude plugin marketplace add C:\Dev\GodotKit --scope project`, then `claude plugin install godotkit@godotkit --scope project`).
+- `-DevTools`: a tuning panel, scenarios and captures inside the running game (`devtools.ps1`, below). Works offline too.
 - `-Editor`: lets Claude use the open editor (`mcp-setup.ps1`, below). Close Godot first, and use a normal terminal, **not Claude Code**. It never runs unless you ask.
 
 If an extra fails, the game is still complete, and the command to repeat only that part is shown.
@@ -54,7 +55,7 @@ Then:
 
 **An existing game:** copy only what it lacks from `templates/game-project`, and merge `CLAUDE.md`, `.gitignore` and `.claude/settings.json` by hand. Then run the two `claude plugin` commands above in its folder.
 
-**Later updates:** skills and scripts load straight from `C:\Dev\GodotKit`, so an edit here reaches every game at its next session, or after `/reload-plugins`. The template files are copies: when
+**Later updates:** skills and scripts load straight from `C:\Dev\GodotKit`, so an edit here reaches every game at its next session, or after `/reload-plugins`. The [in-game tools](#in-game-tools-optional) are a copy too, in games that have them: `devtools.ps1 -Project <dir> -Update`. The template files are copies: when
 they change, merge the difference into existing games by hand, or ask Claude to.
 
 **Where it writes:** the game's folder, two bookkeeping files under `~/.claude/plugins`, the MCP registration for that folder in `~/.claude.json`, and two Godot AI entries in Godot's editor settings. Your global
@@ -73,8 +74,10 @@ Ask in plain words; most work needs no skill. Claude verifies finished changes i
 | Test an idea | `game-prototype build <one claim>`; `compare` for two variants | Play it yourself against the stop rule. Keep, change or drop it |
 | Add a mechanic | Plain words, or `game-build feature <behaviour, edge cases>` | Ask for rules in a plain class with a seed, and a test |
 | Tune | "Change gravity to 950", or edit the `@export` value in the Inspector | `game-design balance` when numbers interact |
+| Tune by feel | F3 in a game with the in-game tools. Save variants as presets | "Put the preset `heavy` into the source" when you have decided |
 | Fix a bug | `game-build debug <what you saw, when, how often>` | It should fail in a test first, then pass |
 | Catch a rare bug | `game-verify scenario <symptom>` | You get a seed and the first bad tick |
+| Keep a strange moment | F2 in a game with the in-game tools, then `game-verify regression investigate the latest capture` | It is replayed, explained, and kept as a test |
 | Improve visuals | `game-polish critique` with a screenshot, then `art`, `ui` or `feel` | Fix the worst one or two. Judge motion and sound yourself |
 | Make a 3D model or an icon | `game-asset create <what, seen from where>`, if Blender is installed | Look at the contact sheet, then at the game |
 | Look inside the running game | Open the project in Godot, `game-verify runtime <question>` | Save your scenes first |
@@ -108,6 +111,38 @@ registers the `godot-ai` server for that folder only, and turns telemetry off. T
 - Commit `addons/godot_ai`: without it a fresh clone or worktree logs errors about a missing autoload.
 
 Checked with godot-ai 4.6.2, Godot 4.8, uv 0.14 and Claude Code 2.1.356. The script needs PowerShell 7.
+
+## In-game tools (optional)
+
+A panel inside the running game, for tuning by feel and for keeping rare moments. For one game at a time, with Godot closed:
+
+```powershell
+$game = 'C:\Dev\My Game'
+pwsh -File C:\Dev\GodotKit\scripts\devtools.ps1 -Project $game -Install       # also -Status, -Update, -Remove. New games: new-game.ps1 -DevTools
+pwsh -File C:\Dev\GodotKit\scripts\play.ps1 -Project $game -ListScenarios
+pwsh -File C:\Dev\GodotKit\scripts\play.ps1 -Project $game -Scenario full_board -Seed 7 -Preset heavy      # add -Headless to run and judge it without a window
+pwsh -File C:\Dev\GodotKit\scripts\capture.ps1 -Project $game -Latest         # what the last capture says
+pwsh -File C:\Dev\GodotKit\scripts\capture.ps1 -Project $game -Replay         # does it happen again with today's code?
+pwsh -File C:\Dev\GodotKit\scripts\capture.ps1 -Project $game -Pull           # from the debug build on the emulator; -Serial for a phone, -Preset <name> for a preset
+```
+
+Then ask Claude: "Register the falling speed and the board with the in-game tools." What the panel shows is decided in the game's `devtools/adapter.gd`; without entries there, you get the metrics, the pause and the pictures.
+
+| Key | |
+| :- | :- |
+| F3, or the tab at the left edge on a phone | The panel: settings with search and presets, scenarios, metrics, captures |
+| F2 | Capture: picture, state, settings, errors and the last 30 seconds, if recording is on |
+| F4 | Small metrics display |
+| F9, F10 | Pause, and one tick |
+
+- **Your source stays as it is.** Changed settings and presets are in the game's `user://` folder until you ask Claude to put them into the source.
+- **Replays are exact** when the game's simulation can save and load its whole state and gets its input as commands. The capture says whether that is so, and why not. Tweens, particles and rigid bodies aren't replayed.
+- **Releases don't have it.** A release export leaves the addon and `devtools/` out. `devtools.ps1 -Project $game -CheckPackage <file>` proves it for the file you are about to upload.
+- **Captures can be personal**: they hold pictures and details of the device. They stay on this PC, outside the project; don't commit them. The 20 newest are kept, and protected ones.
+- **In Git** belong `addons/godotkit_devtools` and `devtools/`. `-Remove` takes out the addon and keeps `devtools/`, presets and captures.
+- **Cost** in a small test game on this PC: 0.02 ms a frame when it isn't used, 0.02 to 0.3 ms once a second for recording, 3 ms for a capture. All numbers are in [docs/spec/handoff.md](docs/spec/handoff.md); a phone wasn't measured.
+
+How to write the adapter, and what each verdict of a replay means: [devtools.md](skills/game-verify/references/devtools.md).
 
 ## API lookups
 
@@ -248,6 +283,9 @@ They also work without Claude. Godot is found through `-Godot`, `$env:GODOT`, `C
 | `scripts/shot.gd` | PNGs of a scene at any resolution, so Claude can look before commenting on visuals. |
 | `scripts/android-doctor.ps1 -Project <dir>` | Lists what is missing for an Android export. Read-only. |
 | `scripts/android-test.ps1 -Project <dir> -Avd <name>` | Exports, installs, starts and checks a debug APK on an emulator without a window, or on a phone with `-Serial`. |
+| `scripts/devtools.ps1 -Project <dir>` | Installs, updates, checks and removes the in-game tools, and looks into exported files for them. |
+| `scripts/play.ps1 -Project <dir> -Scenario <id>` | Starts a scenario in a window, or runs and judges it without one. |
+| `scripts/capture.ps1 -Project <dir>` | Reads, replays and protects captures, and fetches them and presets from a phone. |
 | `scripts/mcp-setup.ps1 -Project <dir>` | Sets up the editor connection above. |
 | `scripts/asset.ps1 -Mode <mode>` | Builds, checks, draws and publishes Blender assets, saves editable copies, and compares the imported result with the file. See above. |
 | `templates/tests/harness.gd` | Test base for a game without a framework: copy to `test/`. |
@@ -285,10 +323,12 @@ claude --plugin-dir C:\Dev\GodotKit
 pwsh -File tests\verify.ps1          # after a change to verify.ps1 or what it uses, about a minute
 pwsh -File tests\new-game.ps1        # after a change to new-game.ps1 or templates, under a minute
 pwsh -File tests\api.ps1             # after a change to api.ps1, blender-api.ps1 or what they use, under a minute
+pwsh -File tests\devtools.ps1        # after a change to the addon, devtools.ps1, play.ps1 or capture.ps1, about a minute
+pwsh -File tests\devtools-android.ps1 -Avd <emulator>     # the phone side of it, about four minutes
 pwsh -File tests\asset.ps1           # after a change to asset.ps1 or what it uses, about a minute and a half; needs Blender
 ```
 
-All four build throwaway projects in the temp folder. Most of `api.ps1` needs neither engine; without one, its part is listed as `SKIP`. For the `verify.ps1` cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.
+All of them build throwaway projects in the temp folder. Most of `api.ps1` needs neither engine; without one, its part is listed as `SKIP`. For the `verify.ps1` cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.
 Raise `version` in `.claude-plugin/plugin.json` with each release.
 
 After updating GUT or gdUnit4 (written for GUT 9.7.1 and gdUnit4 6.2.3), run `tests\verify.ps1` with both options above. GodotKit relies on these parts of them, some of them private:

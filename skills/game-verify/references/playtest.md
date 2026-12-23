@@ -27,4 +27,6 @@ What people did outranks what they said, and what they said is wrong outranks ho
 problem. Set the thresholds beforehand, for example "at least three of five restart unprompted". Report the number of players and who they were, since friends and
 developers are kinder and more skilled than strangers.
 
+If the game has `addons/godotkit_devtools`, `play.ps1 -Scenario <id> -Seed <n> -Preset <name>` gives each player the same start, and F2 keeps what led to a strange moment. Close the panel before handing it over.
+
 For the user testing alone: play it cold the next day, one-handed, sound off, and write the first three annoyances before fixing anything.

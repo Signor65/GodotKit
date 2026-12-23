@@ -13,6 +13,7 @@
    nearly as well as greedy, decisions don't matter. If one simple bot beats everything, that is the dominant strategy.
 5. **Report distributions** (p10, p50, p90), the number of seeds and the version of the numbers used. Use the same
    seeds before and after a change. Stop adding runs when the answer stops changing, and say so if the spread is still wide.
+   In a game with `addons/godotkit_devtools`, two variants can be two presets, and `play.ps1 -ComparePresets 'a,b'` lists what differs.
 6. **Change one number at a time**, by enough to notice (often 20 to 50%), then fine-tune.
 
 Useful checks:

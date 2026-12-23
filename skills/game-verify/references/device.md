@@ -13,6 +13,7 @@ pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/android-test.ps1" -Project 
 - `-Avd` boots an emulator without a window, throws its changes away and shuts it down: about two minutes in total. The preset needs `architectures/x86_64=true`.
 - A physical phone only with `-Serial`, and only when the user asked for it. `install` keeps the app's data; `kill` loses unsaved progress.
 - Look at the pictures it saves. After `resume` a black screen logs nothing. Injected taps don't test multitouch or feel.
+- With `addons/godotkit_devtools` in the debug build, the tab at the left edge opens its panel, and `capture.ps1 -Pull` fetches a capture without root (`devtools.md`).
 - Leave the device log and other apps alone: no `logcat -c`, and filter by package.
 
 By hand: `adb -s <serial> shell getprop ro.product.model`, `adb -s <serial> logcat -d -s godot:V AndroidRuntime:E DEBUG:E libc:F`.

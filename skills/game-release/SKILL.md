@@ -22,7 +22,8 @@ Always start with the doctor. It changes nothing and names each missing piece:
 If something required is missing on the machine, report exactly what and how to get it, do any project-side work that doesn't depend on it, and stop. Don't
 install SDKs, download export templates or change Godot's editor settings without asking.
 
-Before a release: `pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Full`, then an install and start on an emulator or device, then the contents check in `export.md`.
+Before a release: `pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Full`, then an install and start on an emulator or device, then the contents check in `export.md`. If the game has `addons/godotkit_devtools`, that includes
+`devtools.ps1 -CheckPackage <file>`, which has to exit 0.
 
 ## Never
 - Publish, upload to a store or submit anything.

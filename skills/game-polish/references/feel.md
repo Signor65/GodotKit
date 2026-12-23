@@ -45,5 +45,7 @@ Scale strength by importance: if a normal match gets shake, a huge chain has now
 - Cap concurrent effects, and stop animating when idle. Constant full-rate motion on a static menu drains the battery.
 
 ## Playtest the change
+With `addons/godotkit_devtools` in the game, keep the old and new values as two presets and switch between them while it runs (`${CLAUDE_PLUGIN_ROOT}/skills/game-verify/references/devtools.md`). Values go into the source when the user asks for it.
+
 Have the user do the action 20 times with the old and new values, not told which is which if possible. Ask which felt more responsive, not
 which looked nicer. If they can't tell, keep the cheaper one.

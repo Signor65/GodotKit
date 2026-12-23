@@ -176,6 +176,10 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 	equal(chain.clear(10), 50, "points at the cap")</pre></div>
 </div>
 </div>
+<h3 style="margin-top:28px">Tune while you play</h3>
+<p>Once a game has numbers worth feeling out, add the in-game tools: close Godot and run <code>scripts\devtools.ps1 -Project . -Install</code>, then tell Claude what you want to adjust. F3 opens the panel, on a phone the tab at the left edge does. Save variants as presets and switch between them while the game runs. Your source stays as it is until you decide, and release builds leave the tools out.</p>
+<div class="pr wide"><pre>Register falling speed, spawn chance and the clear size with the in-game tools, plus a scenario with a nearly full board.</pre></div>
+<div class="pr wide"><pre>Put the falling speed from my preset "heavy" into the source, nothing else.</pre></div>
 <h3 style="margin-top:28px">Decide these early, because they are expensive to change</h3>
 <ul>
 <li><b>One seeded random generator per system.</b> Without it, a rare bug can't be replayed.</li>
@@ -264,7 +268,10 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <div class="pr"><pre>/godotkit:game-verify scenario grains vanish when the board is nearly full</pre></div>
 </div>
 <div>
-<h3>It only happens while playing</h3>
+<h3>You just saw it</h3>
+<p>With the in-game tools and their recording on, press F2: that keeps a picture, the state and the last 30 seconds. If your simulation can be replayed, Claude runs exactly those seconds again, finds the first bad tick and turns it into a test. On a phone it's the camera in the panel, and <code>scripts\capture.ps1 -Pull</code> brings it to the PC.</p>
+<div class="pr"><pre>/godotkit:game-verify regression investigate the latest capture</pre></div>
+<h3 style="margin-top:22px">It only happens while playing</h3>
 <p>Open the project in Godot and let Claude look inside the running game. It can press inputs, step single frames, read any value and take pictures.</p>
 <div class="pr"><pre>/godotkit:game-verify runtime why does pause ignore the second tap? Don't change anything.</pre></div>
 <ul>
@@ -329,6 +336,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tr><td>Godot editor</td><td>Placing things, tuning in the Inspector, playing with F5</td><td>Godot may ask to reload files Claude changed. Say yes unless you have unsaved edits.</td></tr>
 <tr><td>Live editor link (Hi-Godot)</td><td>Questions about the running game</td><td>Works while Godot is open on that project. Never press Configure for Claude Code in its dock.</td></tr>
 <tr><td>GodotKit scripts</td><td>Checks, pictures, benchmarks, Android</td><td>They work without Claude and without the editor. Logs are in <code>.godot/godotkit</code>.</td></tr>
+<tr><td>In-game tools</td><td>Tuning by feel, starting at an awkward moment, keeping a rare bug</td><td>Optional, per game. Claude writes what the panel shows in <code>devtools/adapter.gd</code>. Captures hold pictures and device details, so keep them out of Git.</td></tr>
 <tr><td>API lookup</td><td>What a Godot call is named, takes and returns in your version</td><td>Claude uses <code>scripts\api.ps1</code> when it isn't sure. It answers in half a second, without starting Godot. The first time takes a few seconds.</td></tr>
 <tr><td>Plan mode</td><td>Save changes, threads, big refactors</td><td>Shift+Tab until it shows plan mode. Skip it for small work.</td></tr>
 <tr><td><code>/rewind</code></td><td>Undoing an experiment that went wrong</td><td>It covers Claude's file edits, not everything a command changed. Git is the real safety net.</td></tr>
@@ -358,6 +366,8 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tr><td>"No Godot editor is connected"</td><td>Godot isn't open on this project</td><td>Open it, then ask again. Everything else works without it.</td></tr>
 <tr><td>No <code>godot-ai</code> in <code>/mcp</code></td><td>Not registered for this folder</td><td>Close Godot and run <code>mcp-setup.ps1 -Project .</code> in a normal terminal.</td></tr>
 <tr><td>No <code>/godotkit:</code> skills</td><td>The plugin isn't installed in this game</td><td>Run the two <code>claude plugin</code> lines from the README.</td></tr>
+<tr><td>A capture says "No recording"</td><td>Recording was off, or the game can't save and load its whole simulation yet</td><td>The capture names the reason. <code>"record": true</code> in <code>devtools/devtools.json</code> turns recording on for every run.</td></tr>
+<tr><td>A replay says INCONCLUSIVE or DIFFERS</td><td>The game took another course than recorded, so it proves neither the bug nor the fix</td><td>Ask Claude which value differs first. Often a timer or a random generator is missing in what the game saves.</td></tr>
 <tr><td>Export fails</td><td>Usually a missing SDK part or preset</td><td><code>/godotkit:game-release doctor</code></td></tr>
 <tr><td>Black screen on the phone only</td><td>Often a file name with different capitals, or a filtered file</td><td>Ask Claude to read the game's log from the phone.</td></tr>
 <tr><td>"Refused to replace" a model or icon</td><td>Someone edited the file, it came from another source, or your scenes would lose a part they use</td><td>Read the reasons it lists. Use <code>-Replace</code> only if you agree with every one. Files from GodotKit 2.2.0 need it once.</td></tr>

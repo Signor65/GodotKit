@@ -27,7 +27,8 @@ Tweak: find the value, change it, run the check, report. Skip the rest of this l
 Feature or fix:
 1. Read the code that owns the behaviour and any design note about it.
 2. State the acceptance criteria in a line or two. Ask only if a wrong guess would waste real work.
-3. Make the smallest coherent change. Expose tuning values with `@export` where someone will want to adjust them.
+3. Make the smallest coherent change. Expose tuning values with `@export` where someone will want to adjust them, and if the game
+   has `devtools/adapter.gd`, add them there too.
 4. Add a test when there is logic that can silently break (rules, scoring, saves, simulation) and the project has
    tests. Cosmetic changes don't need one.
 5. Verify (below), then look at the diff.

@@ -34,7 +34,7 @@ provoked on purpose. Don't use `assert()`: it is stripped from release builds an
 - Invariants over many random steps with a fixed seed: material count, bounds, no overlaps, score never falls. Print the seed and step on failure.
 - Edges: empty, full, one cell, corners, simultaneous events, zero and huge delta, input during a transition.
 - Saves: round trip, missing file, corrupt file, older version, interrupted write.
-- Regressions: each fixed bug gets the smallest case that failed before. Run it before the fix to see it fail.
+- Regressions: each fixed bug gets the smallest case that failed before. Run it before the fix to see it fail. From a capture of the in-game tools: `devtools.md`.
 - Determinism: same seed twice, same state hash.
 - Long runs: thousands of steps, watching memory and orphan nodes (`Performance.OBJECT_ORPHAN_NODE_COUNT`).
 

@@ -35,6 +35,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\godot-run.ps1"
 . "$PSScriptRoot\android-sdk.ps1"
+. "$PSScriptRoot\android-device.ps1"
 Initialize-GodotRun $Project $Godot
 $known = 'export', 'install', 'start', 'input', 'shot', 'resume', 'kill'
 # pwsh -File passes "a,b" as one string
@@ -42,16 +43,11 @@ $Steps = @($Steps -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Ob
 $Touch = @($Touch -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $emulator = $null
 $adbWasRunning = $true
-# Stops only what this run started. Leaves no adb server behind if there was none, because it locks the SDK folder.
+# Stops only what this run started.
 function Clear-Run {
-	if ($script:emulator) {
-		[void](Invoke-Tool $adb @('-s', $script:Serial, 'emu', 'kill'))
-		if (-not $script:emulator.WaitForExit(20000)) { & taskkill.exe /T /F /PID $script:emulator.Id 2>&1 | Out-Null }
-		$script:emulator = $null
-	}
-	if (-not $script:adbWasRunning) { 
-		[void](Invoke-Tool $adb @('kill-server'))
-		for ($i = 0; $i -lt 10 -and (Get-Process adb -ErrorAction Ignore); $i++) { Start-Sleep -Milliseconds 300 }
+	if ($script:emulator) { Stop-Emulator }
+	if (-not $script:adbWasRunning) {
+		Stop-AdbServer
 		$script:adbWasRunning = $true
 	}
 }
@@ -81,25 +77,7 @@ function Out-Stage([string]$Name, [bool]$Ok, [string]$Detail, [string[]]$Errors 
 	if (-not $Ok) { $script:failed = $true }
 }
 
-# Runs a program with a time limit and returns its text. -OutFile saves raw bytes: PowerShell 5.1 would corrupt a PNG.
-function Invoke-Tool([string]$File, [string[]]$ToolArgs, [int]$Seconds = 30, [string]$OutFile = '') {
-	$psi = [System.Diagnostics.ProcessStartInfo]::new($File)
-	$psi.Arguments = ($ToolArgs | ForEach-Object { '"{0}"' -f $_.Replace('"', '\"') }) -join ' '
-	$psi.RedirectStandardOutput = $psi.RedirectStandardError = $true
-	$psi.UseShellExecute = $false
-	$psi.CreateNoWindow = $true
-	$psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
-	$proc = [System.Diagnostics.Process]::Start($psi)
-	$err = $proc.StandardError.ReadToEndAsync()
-	$stream = if ($OutFile) { [IO.File]::Create($OutFile) }
-	$out = if ($OutFile) { $proc.StandardOutput.BaseStream.CopyToAsync($stream) } else { $proc.StandardOutput.ReadToEndAsync() }
-	if (-not $proc.WaitForExit($Seconds * 1000)) { $proc.Kill(); if ($stream) { $stream.Dispose() }; return "timed out after ${Seconds}s" }
-	if ($OutFile) { $out.Wait(); $stream.Dispose(); return $err.Result }
-	return ($out.Result + $err.Result).Trim()
-}
-function Invoke-Adb([string[]]$AdbArgs, [int]$Seconds = 30, [string]$OutFile = '') { return Invoke-Tool $adb (@('-s', $script:Serial) + $AdbArgs) $Seconds $OutFile }
-function Invoke-Shell([string]$Command) { return Invoke-Adb @('shell', $Command) }
-
+$adbWasRunning = [bool](Get-Process adb -ErrorAction Ignore)  # before the export, at whose end Godot stops it
 if ('export' -in $Steps) {
 	New-Item -ItemType Directory -Force -Path (Split-Path $Apk) | Out-Null
 	$started = [datetime]::UtcNow
@@ -120,33 +98,14 @@ if ($badging -notmatch "package: name='([^']+)'") { Stop-Run "aapt2 can't read $
 $package = $Matches[1]
 $abis = if ($badging -match "native-code: (.+)") { @([regex]::Matches($Matches[1], "'([^']+)'") | ForEach-Object { $_.Groups[1].Value }) } else { @() }
 
-$adbWasRunning = [bool](Get-Process adb -ErrorAction Ignore)
 try {
 	if ($Avd) {
-		$emulatorExe = Join-Path $sdk 'emulator\emulator.exe'
-		$avds = @(& $emulatorExe -list-avds)
-		if ($Avd -notin $avds) { Stop-Run "no emulator called '$Avd'. There is: $($avds -join ', ')" }
-		$port = 5584
-		while (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction Ignore) { $port += 2 }
-		$emulator = Start-Process $emulatorExe -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDir 'emulator.log') -RedirectStandardError (Join-Path $logDir 'emulator.err') `
-			-ArgumentList '-avd', $Avd, '-read-only', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-port', $port
-		$Serial = "emulator-$port"
-		$clock = [System.Diagnostics.Stopwatch]::StartNew()
-		while ((Invoke-Shell 'getprop sys.boot_completed') -ne '1') {
-			if ($emulator.HasExited -or $clock.Elapsed.TotalSeconds -gt 150) { Stop-Run "the emulator didn't boot. See $logDir\emulator.log" }
-			Start-Sleep 2
-		}
-		# Android's "Viewing full screen" hint would cover the game. This emulator's changes are thrown away.
-		[void](Invoke-Shell 'settings put secure immersive_mode_confirmations confirmed')
+		$wrong = Start-Emulator $sdk $Avd $logDir
+		if ($wrong) { Stop-Run $wrong }
 	}
-	$devices = @((Invoke-Tool $adb @('devices')) -split '\r?\n' | Where-Object { $_ -match '^(\S+)\s+device$' } | ForEach-Object { ($_ -split '\s+')[0] })
-	if (-not $Serial) {
-		$emulators = @($devices | Where-Object { $_ -like 'emulator-*' })
-		if ($emulators.Count -ne 1) {
-			Stop-Run "choose a device. Connected: $(if ($devices) { $devices -join ', ' } else { 'none' }). Use -Serial for a running device or phone, or -Avd to boot an emulator."
-		}
-		$Serial = $emulators[0]
-	} elseif ($Serial -notin $devices) { Stop-Run "device $Serial is not connected or not authorised" }
+	$chosen = Select-AndroidDevice
+	if ($chosen.error) { Stop-Run "$($chosen.error)$(if (-not $Serial) { ', or -Avd to boot an emulator.' })" }
+	$Serial = $chosen.serial
 	$isEmulator = (Invoke-Shell 'getprop ro.kernel.qemu') -eq '1' -or $Serial -like 'emulator-*'
 	Write-Output "Device: $Serial, $(Invoke-Shell 'getprop ro.product.model'), Android $(Invoke-Shell 'getprop ro.build.version.release'), $(if ($isEmulator) { 'EMULATOR' } else { 'physical' })"
 
