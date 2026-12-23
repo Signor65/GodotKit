@@ -103,7 +103,6 @@ In-game development tools: runtime addon, tuning, capture, replay. Not started.
 - Useful there: runs with a time limit through `Invoke-BoundedProcess`, locks through `Open-Lock`, run folders through `New-RunFolder`. Look up `EngineDebugger`, `Engine`, `Input`, `InputEvent*`, `Performance` and `Viewport` before designing around them.
 
 ## Remaining
-- The online copy of the guide doesn't have the two lines about API lookups yet. Sandemonium's `CLAUDE.md` lacks the lookup line, because template changes are merged by hand.
 - JDK 17, only when a Play Store bundle (AAB) is needed. Debug APK export works with this machine's own settings.
 - `C:\Dev\Sandemonium\Godot\sandemonium` has the plugin, godot-ai, ETC2/ASTC import and a debug Android preset with the placeholder
   package `com.example.sandemonium`. It has an empty portrait main scene and `test/harness.gd`; it starts on the emulator. No game code yet.
