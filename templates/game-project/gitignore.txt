@@ -1,0 +1,7 @@
+.godot/
+/android/
+/builds/
+*.keystore
+*.jks
+.claude/worktrees/
+.claude/settings.local.json

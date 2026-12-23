@@ -1,0 +1,52 @@
+# Performance
+
+Budget: 16.67 ms per frame at 60 FPS for everything, 11.1 ms at 90 Hz, 8.3 ms at 120 Hz. On a phone aim for about 70% of that, because heat lowers clock
+speeds after a few minutes. Default target: steady 60 FPS on a mainstream Android phone.
+
+## Method
+1. **Scenario**: a scene and seed that show the problem every time, including the worst case (full board, most particles). Build a small
+   benchmark scene if the game can't start in that state.
+2. **Baseline** with `bench.gd`: at least 300 frames after warm-up, three runs. The spread between runs is the noise; a smaller difference isn't a result.
+3. **Find the bottleneck before changing anything.** Compare:
+   - headless against windowed: a similar time means scripts or simulation; much slower windowed means rendering.
+   - half the grid, cells or particles: does the time follow?
+   - half the resolution: faster means fill rate (overdraw, shaders).
+   Then time the suspects with `Time.get_ticks_usec()` around them, or use the editor's profiler.
+4. **Smallest change** that removes the bottleneck. One at a time.
+5. **Same benchmark again**, then check that behaviour is unchanged (state hash or test) and take a screenshot if rendering changed.
+6. **Report** p50, p95, p99, max and frames over budget before and after, with scene, seed, machine and build type. Not average FPS.
+
+## Traps
+- A `--script` run that hits an error before `quit()` never exits. Give your own scripts `--quit-after <frames>` and a command timeout. A long loop inside one
+  frame isn't stopped by `--quit-after`, so also check the clock in the loop.
+- Without `--fixed-fps`, frames are paced even in headless, and an empty scene shows about 7 ms. `bench.gd` reports `"paced": true` when that happens.
+- `Performance.TIME_PROCESS` isn't a per-frame sample. Don't build percentiles from it.
+- Editor and debug builds run GDScript slower than release. Compare like with like.
+- A desktop CPU is several times faster than a mid-range phone. 6 ms on a desktop can miss the budget on a phone, so treat desktop numbers as relative.
+- The first use of a material or particle can compile a shader. Measure it separately from steady state.
+
+## Comparing algorithms
+Put both behind the same function signature. Check that they give the same answers on random inputs across sizes and fill levels, including empty, full and
+one big region. Time each on the same prebuilt inputs in one process, alternating the order, with a warm-up and enough repeats for each sample to last over 1 ms. Report
+the median and p95 per size, where they cross over, memory, and code complexity. Recommend for the game's real size and not for the largest tested.
+
+Keep the whole comparison to about a minute: the game's grid size and one larger, four or five fill patterns, and 20 to 50 samples each. Print each row as it is
+measured. Put throwaway benchmark files in a temp folder, not in or beside the project. Run timing cases one after another, never in parallel, because they would slow each other down.
+
+## Usual causes
+| Symptom | Look at |
+| :- | :- |
+| Time grows with filled cells | Per-cell function calls, dictionaries as sets, full-grid scans of settled cells, flood fill repeated per cell |
+| Time grows with grid size only | `set_pixel` per cell, full texture rebuild, no dirty region |
+| Regular spikes | Allocation or `duplicate()` per step, region relabelling, saves on the main thread |
+| Spiral into slow motion | Several physics steps per frame because one step is over budget |
+| GPU-bound | Overdraw, screen-reading shaders, large transparent sprites, too high a render scale |
+| Many draw calls | Materials or textures that break batching; use atlases, or `MultiMeshInstance2D` |
+| Slower over time | Leaked nodes, growing arrays, tweens or timers never killed, or heat on a phone |
+| Slow start | Large uncompressed textures, everything preloaded, shader compilation |
+
+## Fix order
+Do less (sleep, dirty regions, lower rate), then a better algorithm, then packed arrays and typed code with calls inlined in the hot loop, then move work to a shader, then threads, then C++.
+The last two need evidence from a phone.
+
+Battery: cap menus at 30 FPS or use low-processor mode, and stop simulating when settled. For heat, compare the first and tenth minute on a device.

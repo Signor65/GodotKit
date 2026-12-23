@@ -1,0 +1,27 @@
+# GodotKit
+
+Lightweight Claude Code toolkit for solo Godot game development. Godot 4.8:
+`C:\DevTools\Godot\Godot_v4.8-stable_win64_console.exe` (console build, for headless and CLI use).
+
+## Layout
+- The repo root is both the plugin and its marketplace (`.claude-plugin/`). Games load it in place, so edits here reach them.
+- `skills/<name>/SKILL.md` stays short; detail goes in `references/`, one file per mode. Scripts in `scripts/` are shared.
+- `templates/game-project/` is what a new game copies. Keep its settings in step with `.claude/settings.json`.
+- After changing a skill: `claude plugin validate .`, then try it with `claude --plugin-dir .` in a scratch project.
+
+## Working style
+- Match effort to complexity, impact and reversibility. Tweaks: inspect, change, run the
+  nearest light check, report. Features: brief inline plan if useful, then check the diff.
+  Architecture, save migrations, threading, native code, releases: Plan Mode when it helps,
+  acceptance criteria, targeted tests, benchmarks where relevant.
+- No brainstorming, specs, design docs, reviews or subagents unless asked or clearly worth it.
+- Prefer native Claude Code features. A new hook, agent, MCP server or script must solve a
+  specific, repeated problem.
+- State assumptions, and don't change requirements silently.
+- Say what was checked and what wasn't. Never claim visual, audio or device checks without evidence.
+
+## Git
+- Commit on the current branch, including `main`; don't create a branch first unless asked. Use branches or worktrees for substantial or parallel experiments.
+- Commit, push or merge only when asked; never open PRs or request reviews unprompted.
+- Inspect the diff first, commit only what belongs, and never discard unrelated changes.
+- No Claude attribution in commits.

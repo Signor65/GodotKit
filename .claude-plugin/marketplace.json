@@ -1,0 +1,12 @@
+{
+  "name": "godotkit",
+  "description": "Local marketplace for the GodotKit plugin",
+  "owner": { "name": "Darryl" },
+  "plugins": [
+    {
+      "name": "godotkit",
+      "source": "./",
+      "description": "Six lightweight skills for solo Godot game development: design, prototype, build, polish, verify, release."
+    }
+  ]
+}
