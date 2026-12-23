@@ -13,6 +13,8 @@
   `mcp-setup.ps1`; `verify.ps1`, `android-test.ps1`, `harness.gd`; `runtime` and `scenario` references; a verification section in each game's `CLAUDE.md`.
 - 2.1.0, after a code review: `verify.ps1` judges reports strictly (skipped tests, engine errors, same-named files, damaged reports, hanging `run.ps1`), `-RequireTests`,
   three starters through `new-game.ps1`, and regression suites in `tests/`. `version` in `plugin.json` starts here; games still load the kit in place.
+- 2.1.1, after a follow-up review: `run_ticks` refuses fewer than one tick; a framework run that broke is no longer left out because it also lacks the `-Target` test; a `run.ps1` summary counts wherever it is
+  in the output; `new-game.ps1` only removes what it made and refuses `3d-mobile` without its scene. The README lists what the runners rely on in GUT and gdUnit4.
 
 ## Validated
 | What | How | Result |
@@ -30,13 +32,15 @@
 | `android-test.ps1` | Export, install, start, touch, picture, resume, kill on the API 37 emulator; missing and wrong devices | Pass |
 | Behaviour | 8 live sessions: tuning, bug fix, tests, overlap, shader, live editor, editor closed | Pass |
 | `tests/verify.ps1` (2.1.0) | 51 runs on real Godot 4.8, 12 of them with real GUT 9.7.1 and gdUnit4 6.2.3, 13 with prepared reports | Pass, twice; the version before it failed 40 |
+| The same suite (2.1.1) | 70 runs, 15 of them with the real frameworks and 20 with prepared reports | Pass; 2.1.0 failed 11 |
 | `tests/new-game.ps1` | Three starters, refusals, extras against stand-ins, `verify.ps1` with no, a passing and a failing test | Pass, twice |
+| The same suite (2.1.1) | 45 checks, now also staging folders, a half-finished move, a missing 3D scene, brackets in the path | Pass; 2.1.0 failed 4 |
 | Starters, desktop | 15 pictures looked at: 16:9, 20:9 and 4:3 each, 2D with a throwaway layout scene | Framing, anchors, camera and light right |
 | Starters, API 37 emulator | Export, install, start, picture each | Pass; pictures and manifests are portrait, landscape, landscape; the 3D scene renders. Its first picture showed only Godot's logo: on a busy PC, use `-Wait 20` |
 
 ## Findings
 - GUT ignores engine errors in `before_all`, `after_each` and autoloads, and reports a test that fails and then calls `pending()` as pending. gdUnit4 ignores `push_error` and engine errors by default.
-  `scripts/runners/` asks each framework which errors its tests claimed, and `verify.ps1` fails on the rest. They read framework internals, so recheck them when a framework is updated: if that breaks,
+  `scripts/runners/` asks each framework which errors its tests claimed, and `verify.ps1` fails on the rest. They read framework internals, so recheck them when a framework is updated (list in the README): if that breaks,
   expected errors are reported as failures, not the other way round.
 - gdUnit4 must not run with Godot's `-d`: a script error then opens a debugger prompt that loops for ever and floods the log.
 - With stretch aspect `expand`, extra screen area lands on the right or bottom of a 2D world unless a `Camera2D` centres it.

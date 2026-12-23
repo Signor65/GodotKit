@@ -97,15 +97,37 @@ function Invoke-GdUnitStage([string[]]$Files) {
 	return $stage
 }
 
-# Adds up the 'TESTS <n> passed, <n> failed' lines. Returns nothing without one.
-function Get-TestsLine([string[]]$Lines) {
-	$counts = $null
+# Adds up the 'TESTS <n> passed, <n> failed' lines, on top of -Counts if given. Returns nothing without one.
+function Get-TestsLine([string[]]$Lines, $Counts) {
 	foreach ($line in $Lines) {
 		if ($line -notmatch '^\s*TESTS (\d+) passed, (\d+) failed(?:, (\d+) skipped)?') { continue }
 		if (-not $counts) { $counts = [ordered]@{ passed = 0; failed = 0; errors = 0; skipped = 0; unchecked = 0 } }
 		$counts.passed += [int]$Matches[1]; $counts.failed += [int]$Matches[2]; $counts.skipped += [int]$Matches[3]
 	}
 	return $counts
+}
+
+# Reads a whole log in blocks, so its size doesn't matter. Returns the sum of its TESTS lines, and the first few lines
+# that report a failure.
+function Read-TestsSummary([string]$Log) {
+	$counts = $null
+	$failures = [System.Collections.Generic.List[string]]::new()
+	$reader = [IO.StreamReader]::new($Log, [Console]::OutputEncoding)
+	try {
+		$buffer = [char[]]::new(64KB)
+		$rest = ''
+		do {
+			$read = $reader.ReadBlock($buffer, 0, $buffer.Length)
+			$text = $rest + [string]::new($buffer, 0, $read)
+			$end = if ($read) { $text.LastIndexOf("`n") + 1 } else { $text.Length }
+			# An unfinished line waits for the next block. Its start is enough to know what it is.
+			$rest = $text.Substring($end, [math]::Min(4096, $text.Length - $end))
+			$found = @([regex]::Matches(($text.Substring(0, $end) -replace '\x1b\[[0-9;]*m', ''), '(?m)^[^\S\n]*(TESTS \d+ passed, \d+ failed|FAILED ).*') | ForEach-Object { $_.Value.TrimEnd() })
+			$counts = Get-TestsLine $found $counts
+			foreach ($line in $found) { if ($failures.Count -lt 5 -and $line -notmatch '^\s*TESTS \d+ passed, 0+ failed') { $failures.Add($line) } }
+		} while ($read)
+	} finally { $reader.Dispose() }
+	return [pscustomobject]@{ counts = $counts; failures = $failures }
 }
 
 # A plain script must end with "TESTS <n> passed, <n> failed". Without that line it stopped early.
@@ -121,8 +143,8 @@ function Invoke-PlainStage([string]$File) {
 	if (-not $counts) { $stage.detail = "stopped before finishing (exit $($stage.exit)): no TESTS line"; return $stage }
 	$stage.detail = "$($counts.passed) passed, $($counts.failed) failed$(if ($counts.skipped) { ", $($counts.skipped) skipped" })"
 	if (-not ($counts.passed + $counts.failed)) {
-		$stage.detail = "0 tests ran$(if ($testName) { ", there is no $testName" })"
-		$stage.absent = $testName -and -not $engine
+		$stage.detail = "0 tests ran$(if ($testName) { ", there is no $testName" })$(if ($stage.exit) { ", exit $($stage.exit)" })"
+		$stage.absent = $testName -and -not $stage.errors -and -not $stage.exit
 	} elseif ($counts.failed) { } elseif ($engine) { $stage.detail += ", but $($engine.Count) engine error(s)" }
 	elseif ($stage.exit) { $stage.detail += ", but exit $($stage.exit)" }
 	else { $stage.status = 'PASS' }
@@ -134,13 +156,14 @@ function Invoke-CustomStage([string]$Script) {
 	$name = "tests ($(Split-Path $Script -Leaf))"
 	$log = Join-Path $logDir 'tests_run.ps1.log'
 	$run = Invoke-BoundedProcess (Get-Process -Id $PID).Path @('-NoProfile', '-File', $Script, '-Target', $Target) $TimeoutSec $log $project
-	# The end is enough for a summary, and a flood of output stays on disk
+	$summary = Read-TestsSummary $log
+	# The end shows what went wrong, and a flood of output stays on disk
 	$stream = [IO.File]::OpenRead($log)
 	try {
 		[void]$stream.Seek(-[math]::Min($stream.Length, 256KB), 'End')
 		$lines = [IO.StreamReader]::new($stream, [Console]::OutputEncoding).ReadToEnd() -replace '\x1b\[[0-9;]*m', '' -split '\r?\n'
 	} finally { $stream.Dispose() }
-	$counts = Get-TestsLine $lines
+	$counts = $summary.counts
 	$stage = New-StageResult $name 'FAIL' "exit $($run.exit)"
 	$stage.seconds = $run.seconds; $stage.log = $log; $stage.counts = $counts
 	if ($counts) { $stage.detail += ", $($counts.passed) passed, $($counts.failed) failed$(if ($counts.skipped) { ", $($counts.skipped) skipped" })" }
@@ -152,7 +175,10 @@ function Invoke-CustomStage([string]$Script) {
 	elseif ($RequireTests) { $stage.status = 'NONE'; $stage.detail = "exit 0, but no line 'TESTS <n> passed, <n> failed' shows that tests ran" }
 	else { $stage.status = 'PASS'; $stage.detail = 'exit 0, number of tests unknown' }
 	if ($run.leftover) { $stage.detail += '; it left a program running, which was stopped' }
-	if ($stage.status -eq 'FAIL') { $stage.errors = @($lines | Where-Object { $_.Trim() } | Select-Object -Last 15 | ForEach-Object { $_.Substring(0, [math]::Min(500, $_.Length)) }) }
+	if ($stage.status -eq 'FAIL') {
+		$last = @($lines | Where-Object { $_.Trim() } | Select-Object -Last 15)
+		$stage.errors = @(@($summary.failures | Where-Object { $_ -notin $last }) + $last | ForEach-Object { $_.Substring(0, [math]::Min(500, $_.Length)) })
+	}
 	return $stage
 }
 
@@ -193,7 +219,7 @@ function Invoke-TestStages {
 			$stage
 		}
 	)
-	# file:test_name can match several files. Those without that test don't matter when another one has it.
+	# file:test_name can match several files. Those that ran cleanly without that test don't matter when another one has it.
 	if (@($results | Where-Object { -not $_.absent }).Count) { return $results | Where-Object { -not $_.absent } }
 	return $results
 }

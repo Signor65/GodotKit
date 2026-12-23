@@ -38,7 +38,7 @@ func _initialize() -> void:
 			FileAccess.open(arg.get_slice("=", 1), FileAccess.WRITE).store_string(FileAccess.get_file_as_string("res://report.xml"))
 	if FileAccess.file_exists("res://engine_error.txt"):
 		push_error(FileAccess.get_file_as_string("res://engine_error.txt"))
-	quit()
+	quit(int(FileAccess.get_file_as_string("res://exit.txt")) if FileAccess.file_exists("res://exit.txt") else 0)
 '@
 function New-Test([string]$Body) { return "extends `"res://test/harness.gd`"`n`n$Body`n" }
 # A project with the GUT stand-in. $Xml is what it reports.
@@ -89,6 +89,27 @@ $two = @{ 'test/harness.gd' = $harness; 'test/test_score.gd' = New-Test "func te
 Add-Case 'targets: unknown, by path, one test' $two @(
 	(Run ($test + '-Target', 'nope') 2 '$r.reason -match "nope"'), (Run ('-Mode', 'Full', '-Target', 'nope') 2), (Run ($test + '-Target', 'res://tests/test_score.gd') 0 '$r.tests.passed -eq 1')
 	(Run ($test + '-Target', 'test_score:test_y') 0 '$r.tests.passed -eq 1'), (Run ($test + '-Target', 'test_score:test_zz') 1))
+# test_x is in the plain file, so the framework may lack it, but only when its own run was clean
+$x = New-Test "func test_x() -> void:`n`tcheck(true, `"`")"
+$mixed = $good.Replace('test/test_a', 'tests/test_a')
+$ask = $test + '-Target', 'test_a:test_x'
+Add-Case '[report] test is elsewhere: a clean run without it is ignored, a broken one is not' (New-Report $mixed 'tests/test_a.gd' @{ 'test/harness.gd' = $harness; 'test/test_a.gd' = $x }) @(
+	(Run $ask 0 '$r.tests.passed -eq 1 -and @($r.stages).Count -eq 2')
+	@{ file = 'engine_error.txt'; text = 'save file is gone' }, (Run $ask 1 '$r.stages[-1].errors -match "save file is gone" -and $r.stages[-1].detail -match "engine error"'), @{ delete = 'engine_error.txt' }
+	@{ file = 'exit.txt'; text = '3' }, (Run $ask 1 '$r.stages[-1].detail -match "exited 3"'), @{ delete = 'exit.txt' }
+	@{ file = 'report.xml'; text = $mixed.Replace($pass, "$pass<error message=`"setup broke`"/>") }, (Run $ask 1 '$r.stages[-1].errors -match "setup broke"')
+	@{ file = 'report.xml'; text = $mixed.Replace($pass, '<testcase name="test_1" status="fail"><failure message="wrong sum"/></testcase>') }, (Run $ask 1 '$r.stages[-1].errors -match "wrong sum"')
+	@{ file = 'report.xml'; text = $mixed.Substring(0, 120) }, (Run $ask 1 '$r.stages[-1].detail -match "valid XML"')
+	@{ file = 'report.xml'; text = '<testsuites tests="0"/>' }, (Run $ask 0))
+Add-Case 'test is elsewhere: a plain script without it still has to end well' @{ 'test/harness.gd' = $harness; 'test/test_a.gd' = $x; 'tests/test_a.gd' = $x.Replace('test_x', 'test_y') } @(
+	(Run $ask 0 '$r.tests.passed -eq 1 -and @($r.stages).Count -eq 2'), @{ file = 'tests/test_a.gd'; text = "extends SceneTree`nfunc _initialize() -> void:`n`tprint(`"TESTS 0 passed, 0 failed`")`n`tquit(3)`n" }
+	(Run $ask 1 '$r.stages[-1].detail -match "exit 3"'))
+$ticks = 'func test_x() -> void:', '	var seen := []', '	run_ticks("seed 7", COUNT, func(tick: int) -> void: seen.append(tick), func() -> String: return "")', '	equal(seen, SEEN, "ticks run")' -join "`n"
+Add-Case 'harness: run_ticks needs at least one tick' @{
+	'test/harness.gd' = $harness; 'test/test_zero.gd' = New-Test $ticks.Replace('COUNT', '0').Replace('SEEN', '[]')
+	'test/test_minus.gd' = New-Test $ticks.Replace('COUNT', '-5').Replace('SEEN', '[]'); 'test/test_three.gd' = New-Test $ticks.Replace('COUNT', '3').Replace('SEEN', '[1, 2, 3]')
+} @((Run ($test + '-Target', 'test_zero') 1 '$r.stages[-1].errorCount -eq 1 -and $r.stages[-1].errors -match "seed 7.*at least 1.*got 0"'), (Run ($test + '-Target', 'test_minus') 1 '$r.stages[-1].errorCount -eq 1 -and $r.stages[-1].errors -match "got -5"')
+	(Run ($test + '-Target', 'test_three') 0 '$r.tests.passed -eq 1'))
 Add-Case 'bad arguments answer in JSON' @{} @((Run ('-Mode', 'Quick', '-Target', 'x') 2 '$r.reason'), (Run ('-RequireTests') 2 '$r.reason'), (Run ('-Mode', 'Nope') 2 '$r.reason'),
 	(Run ('-Godot', 'C:\nope.exe') 2 '$r.reason'), (Run ('-Project', 'C:\no such game') 2 '$r.reason'))
 Add-Case 'fresh template without tests' @{} @((Run ('-Mode', 'Full') 0 '$r.stages.status -contains "NONE"'), (Run ('-Mode', 'Full', '-RequireTests') 2 '$r.result -eq "NOT RUN"')) @{ "$kit\templates\game-project\*" = '.' }
@@ -106,6 +127,13 @@ Add-Case 'custom runner: ends but leaves a child' @{ 'test/run.ps1' = "${child}e
 	@(Run $test 0 '$r.stages[-1].seconds -lt 30 -and -not (Get-Process -Id (Get-Content child.txt) -ErrorAction Ignore)')
 Add-Case 'custom runner: flood of output' @{ 'test/run.ps1' = "`$line = 'x' * 1000`nforeach (`$i in 1..20000) { [Console]::Out.WriteLine(`$line) }`nexit 1" } `
 	@(Run $test 1 '$raw.Length -lt 20000 -and (Get-Item $r.stages[-1].log).Length -gt 19MB')
+$flood = "`$line = 'x' * 1000`nforeach (`$i in 1..400) { [Console]::Out.WriteLine(`$line) }`n"
+Add-Case 'custom runner: a summary before a flood still counts' @{ 'test/run.ps1' = "'FAILED test_sum: expected 2'`n'TESTS 4 passed, 1 failed'`n${flood}exit 0" } @(
+	(Run $test 1 '$r.tests.failed -eq 1 -and $r.stages[-1].errors -match "expected 2" -and $raw.Length -lt 20000'), @{ file = 'test/run.ps1'; text = "'TESTS 4 passed, 0 failed'`n${flood}exit 0" }
+	(Run ('-Mode', 'Full', '-RequireTests') 0 '$r.tests.passed -eq 4'), @{ file = 'test/run.ps1'; text = "${flood}exit 0" }, (Run $test 0 '-not $r.tests -and $r.stages[-1].detail -match "unknown"'))
+# Reading in blocks must not lose or double a summary that lies across two of them, nor find one in the middle of a line
+Add-Case 'custom runner: summary anywhere in long output' @{ 'test/run.ps1' = "foreach (`$n in 65500..65540) { [Console]::Out.Write(('x' * (`$n - 1)) + `"``nTESTS 1 passed, 2 failed, 3 skipped``r``n`") }`n[Console]::Out.Write(('y' * 300000) + 'TESTS 5 passed, 5 failed')" } `
+	@(Run $test 1 '$r.tests.passed -eq 41 -and $r.tests.failed -eq 82 -and $r.tests.skipped -eq 123')
 
 if ($Gut) {
 	Add-Case '[GUT] expected, duplicate, outside, skipped, single' @{
@@ -114,7 +142,8 @@ if ($Gut) {
 		'test/test_outside.gd' = "extends GutTest`n`nfunc before_all() -> void:`n`tpush_error(`"setup broke`")`n`nfunc test_x() -> void:`n`tassert_true(true)`n"
 		'test/test_off.gd' = "extends GutTest`n`nfunc should_skip_script():`n`treturn `"not now`"`n`nfunc test_x() -> void:`n`tassert_true(true)`n"
 		'test/test_broken.gd' = "extends GutTest`n`nfunc test_x( -> void:`n`tpass`n"
-	} @((Run ($test + '-Target', 'test_ok') 0 '$r.tests.passed -eq 1 -and $r.tests.skipped -eq 1'), (Run ($test + '-Target', 'test_dup') 1), (Run ($test + '-Target', 'test_outside') 1 '$r.tests.passed -eq 1 -and $r.stages[-1].errors -match "setup broke"')
+		'tests/harness.gd' = $harness; 'tests/test_ok.gd' = $x.Replace('res://test/', 'res://tests/').Replace('test_x', 'test_plain')
+	} @((Run ($test + '-Target', 'test_ok:test_plain') 0 '$r.tests.passed -eq 1 -and @($r.stages).Count -eq 2'), (Run ($test + '-Target', 'test/test_ok') 0 '$r.tests.passed -eq 1 -and $r.tests.skipped -eq 1'), (Run ($test + '-Target', 'test_dup') 1), (Run ($test + '-Target', 'test_outside') 1 '$r.tests.passed -eq 1 -and $r.stages[-1].errors -match "setup broke"')
 		(Run ($test + '-Target', 'test_off') 1 '$r.stages[-1].detail -match "skipped"'), (Run ($test + '-Target', 'test_ok:test_once') 0 '$r.tests.passed -eq 1 -and $r.tests.skipped -eq 0'), (Run ($test + '-Target', 'test_ok:test_nope') 1)
 		(Run $test 1 '$r.stages[-1].errors -match "ran no tests: res://test/test_broken.gd" -and $r.stages[-1].detail -match "skipped entirely: test/test_off.gd"')) @{ $Gut = 'addons\gut' }
 }
@@ -125,7 +154,10 @@ if ($GdUnit) {
 		'test/dup_test.gd' = "${suite}func twice() -> void:`n`tpush_error(`"boom`")`n`tpush_error(`"boom`")`n`nfunc test_dup() -> void:`n`tawait assert_error(twice).is_push_error(`"boom`")`n"
 		'test/script_test.gd' = "${suite}func test_x() -> void:`n`tvar nothing: Variant = null`n`tnothing.foo()`n`tassert_int(1).is_equal(1)`n"
 		'test/unit/ok_test.gd' = "${suite}func test_other() -> void:`n`tassert_int(1).is_equal(1)`n"
-	} @((Run ($test + '-Target', 'test/ok_test') 0 '$r.tests.passed -eq 1 -and $r.tests.skipped -eq 1'), (Run ($test + '-Target', 'dup_test') 1 '$r.tests.passed -eq 1 -and $r.stages[-1].errorCount -eq 1')
+		'test/harness.gd' = $harness; 'tests/unit_test.gd' = $x; 'test/unit/unit_test.gd' = "${suite}func test_other() -> void:`n`tassert_int(1).is_equal(1)`n"
+		'tests/dup_test.gd' = $x
+	} @((Run ($test + '-Target', 'unit_test:test_x') 0 '$r.tests.passed -eq 1 -and @($r.stages).Count -eq 2'), (Run ($test + '-Target', 'dup_test:test_x') 1 '$r.stages[-1].errorCount -ge 1')
+		(Run ($test + '-Target', 'test/ok_test') 0 '$r.tests.passed -eq 1 -and $r.tests.skipped -eq 1'), (Run ($test + '-Target', 'test/dup_test') 1 '$r.tests.passed -eq 1 -and $r.stages[-1].errorCount -eq 1')
 		(Run ($test + '-Target', 'script_test', '-TimeoutSec', '30') 1 '$r.stages[-1].detail -notmatch "timed out"'), (Run ($test + '-Target', 'ok_test:test_other') 0 '$r.tests.passed -eq 2 -and $r.stages[-1].detail -match "whole file"')
 		(Run ($test + '-Target', 'ok_test:test_nope') 1)) @{ $GdUnit = 'addons\gdUnit4' }
 }

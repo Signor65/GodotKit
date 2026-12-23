@@ -199,6 +199,16 @@ pwsh -File tests\new-game.ps1        # after a change to new-game.ps1 or templat
 Both suites build throwaway projects in the temp folder. For the cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.
 Raise `version` in `.claude-plugin/plugin.json` with each release.
 
-When Godot is upgraded, recheck: the SDK package list in `android-doctor.ps1`, the GUT version in
+After updating GUT or gdUnit4 (written for GUT 9.7.1 and gdUnit4 6.2.3), run `tests\verify.ps1` with both options above. GodotKit relies on these parts of them, some of them private:
+
+| | GUT | gdUnit4 |
+| :- | :- | :- |
+| `scripts/runners/` | `gut_cmdln.gd` and its `_finalize`; `utils.gd` `get_error_tracker().errors.items`; `handled`, `rationale`, `code` of each error | `bin/GdUnitCmdTool.gd`, looked up by that name on the command line, and its `_initialize` and `_finalize`; `GdUnitGodotErrorAssertImpl.gd`; `GdUnitThreadManager.gd` `get_current_context().get_assert()` |
+| `scripts/verify.ps1` | `-gtest`, `-gunit_test_name`, `-gfailure_error_types`, `-gjunit_xml_file`, `-gdisable_colors`, `-gexit` | `--ignoreHeadlessMode`, `-rd`, `-a`; exit code 0 only when all is well |
+| `scripts/test-report.ps1` | Script path as suite name; statuses `pass`, `fail`, `pending`, `no asserts`; `[Script skipped]` in the log | Folder in the suite's `package`; report named `results.xml` |
+
+If the error tracking changes, tests that provoke errors on purpose start to fail. If a status is renamed, a skipped test could count as passed, so don't skip the run with the real frameworks.
+
+When Godot is upgraded, run both suites, also with the frameworks, and recheck: the SDK package list in `android-doctor.ps1`, the GUT version in
 `skills/game-verify/references/testing.md`, the path and version in both `CLAUDE.md` files, and godot-ai (`$Version` in `mcp-setup.ps1`, the tool notes in `runtime.md`). Google Play facts in
 `skills/game-release/references/play-store.md` are dated December 2026.

@@ -1,6 +1,6 @@
 {
   "name": "godotkit",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Six lightweight skills for solo Godot game development: design, prototype, build, polish, verify, release.",
   "author": { "name": "Darryl" }
 }

@@ -58,10 +58,33 @@ try {
 	Assert 'empty folder accepted; a failing extra keeps the game and says how to repeat it' ($code -eq 1 -and (Test-Path "$wide\project.godot") -and (Test-Path "$wide\.git") -and $out -match 'FAILED: editor connection.*mcp-setup' -and $out -match 'Done: GodotKit skills') $out
 	Assert '  plugin commands use project scope' ((Get-Content "$root\claude.txt" -Raw) -match 'marketplace add .*moved kit.* --scope project' -and (Get-Content "$root\claude.txt" -Raw) -match 'install godotkit@godotkit --scope project')
 	$deep = "$root\Deep Game"
-	Assert '3d-mobile created' ((New-Game '-Project', $deep, '-PackageId', 'com.godotkit.deep', '-Template', '3d-mobile') -eq 0) $out
+	Assert '3d-mobile created, with its own scene' ((New-Game '-Project', $deep, '-PackageId', 'com.godotkit.deep', '-Template', '3d-mobile') -eq 0 -and (Get-Content "$deep\main.tscn" -Raw) -match 'type="Node3D"') $out
 	foreach ($dir in $wide, $deep) { $text = Get-Content "$dir\project.godot" -Raw; Assert "  $(Split-Path $dir -Leaf): 1280x720, landscape" ($text -match 'viewport_width=1280' -and $text -match 'viewport_height=720' -and $text -match 'orientation=0') }
 	Assert '  special characters in the name survive' ((Get-Content "$wide\project.godot" -Raw).Contains('config/name="Say \"Hi\" \\ & $1"'))
-	Assert 'no staging folders left' (-not (Get-ChildItem $root -Directory -Filter '*.new-*'))
+
+	# A folder that happens to have the staging name of an older version belongs to someone else. Run inside this process, so that $PID is known.
+	$mine = "$root\Taken Game.new-$PID"; New-Item -ItemType Directory $mine | Out-Null; Set-Content "$mine\mine.txt" 'mine'
+	$out = @(& "$kit\scripts\new-game.ps1" -Project "$root\Taken Game" -PackageId com.godotkit.taken) -join "`n"
+	Assert 'a folder with a staging-like name is left alone' ($LASTEXITCODE -eq 0 -and (Test-Path "$mine\mine.txt") -and @(Get-ChildItem $mine -Force).Count -eq 1 -and (Test-Path "$root\Taken Game\project.godot") -and -not (Test-Path "$root\Taken Game\mine.txt")) $out
+	Remove-Item $mine -Recurse -ErrorAction Ignore
+	Assert 'brackets in the path' ((New-Game '-Project', "$root\Game [1]", '-PackageId', 'com.godotkit.one') -eq 0 -and (Test-Path -LiteralPath "$root\Game [1]\test\harness.gd")) $out
+
+	$given = "$root\Given [2]"; [void][IO.Directory]::CreateDirectory($given)
+	Assert '  also when the folder exists' ((New-Game '-Project', $given, '-PackageId', 'com.godotkit.two') -eq 0 -and (Test-Path -LiteralPath "$given\test\harness.gd")) $out
+
+	# Folders can be made here but files can't, so the last step stops halfway
+	$locked = "$root\Locked Game"; New-Item -ItemType Directory $locked | Out-Null
+	icacls $locked /deny "*$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value):(WD)" | Out-Null
+	try { $code = New-Game '-Project', $locked, '-PackageId', 'com.godotkit.locked' } finally { icacls $locked /reset | Out-Null }
+	Assert 'a move that stops halfway leaves the folder empty' ($code -eq 2 -and (Test-Path $locked) -and -not (Get-ChildItem $locked -Force)) "$code $out $(Get-ChildItem $locked -Force -Name)"
+
+	$overlay = "$kit\templates\overlays\3d-mobile"
+	Rename-Item "$overlay\main.tscn" 'main.bak'
+	Assert '3d-mobile refused when its scene is missing' ((New-Game '-Project', "$root\bad", '-PackageId', 'com.a.b', '-Template', '3d-mobile') -eq 2 -and $out -match 'incomplete.*main\.tscn' -and -not (Test-Path "$root\bad")) $out
+	Rename-Item $overlay 'gone'
+	Assert '  and when its whole folder is' ((New-Game '-Project', "$root\bad2", '-PackageId', 'com.a.b', '-Template', '3d-mobile') -eq 2 -and -not (Test-Path "$root\bad2")) $out
+	Assert '  while 2d-landscape needs neither' ((New-Game '-Project', "$root\Flat Game", '-PackageId', 'com.a.b', '-Template', '2d-landscape') -eq 0) $out
+	Assert 'no staging folders left' (-not (Get-ChildItem $root -Directory | Where-Object Name -match '\.new-'))
 
 	# The real engine
 	$plain, $wide, $deep | ForEach-Object -ThrottleLimit 3 -Parallel {

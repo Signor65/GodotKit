@@ -92,7 +92,8 @@ function Get-JUnitStage($Stage, [string]$Report, [string[]]$Files, [string]$Test
 	if ($TestName) {
 		# Only one file needs to have the test
 		$asked = @($cases | Where-Object { $_.name -match "^$([regex]::Escape($TestName))(\W|$)" })
-		$Stage.absent = -not $asked
+		# verify.ps1 leaves out an absent stage when another file has the test, so only a clean run may be one
+		$Stage.absent = -not $asked -and -not ($unexpected -or $data.problems.Count -or $counts.failed -or $counts.errors -or $Stage.exit)
 		if (-not $asked) { $broken = @("no test called $TestName ran") }
 		elseif (-not ($asked.state -ne 'skipped')) { $broken = @("$TestName was skipped") }
 	} else { $broken = @($missing | ForEach-Object { "ran no tests: $_ (does it parse, and does it have test_ functions?)" }) }
@@ -105,8 +106,8 @@ function Get-JUnitStage($Stage, [string]$Report, [string[]]$Files, [string]$Test
 	if ($skippedFiles) { $Stage.detail += "; skipped entirely: $(($skippedFiles | Select-Object -First 3) -join ', ')$(if ($skippedFiles.Count -gt 3) { " and $($skippedFiles.Count - 3) more" })" }
 	if ($counts.failed + $counts.errors) { return $Stage }
 	if (-not $cases) { $Stage.detail = "test files exist but 0 tests ran$(if ($skippedFiles) { ", skipped: $($skippedFiles -join ', ')" })" }
-	elseif ($broken -and $TestName) { $Stage.detail += ", but $($broken[0])" }
-	elseif ($broken) { $Stage.detail += ", but $($broken.Count) file(s) ran no tests" }
+	elseif ($broken -and $TestName -and ($asked -or $Stage.absent)) { $Stage.detail += ", but $($broken[0])" }
+	elseif ($broken -and -not $TestName) { $Stage.detail += ", but $($broken.Count) file(s) ran no tests" }
 	elseif ($data.problems.Count) { $Stage.detail += ", but the report shows a problem outside the listed tests" }
 	elseif ($unexpected) { $Stage.detail += ", but $($unexpected.Count) unexpected engine error(s)" }
 	elseif (-not $counts.passed) { $Stage.detail += ', so nothing was tested' }

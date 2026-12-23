@@ -35,6 +35,8 @@ $landscape = [ordered]@{
 }
 # project.godot values that differ from templates/game-project. Files that differ are in templates/overlays/<name>.
 $templates = [ordered]@{ '2d-portrait' = @{}; '2d-landscape' = $landscape; '3d-mobile' = $landscape }
+# What an overlay must hold. Without it, the game would quietly be the 2D one.
+$overlays = @{ '3d-mobile' = @('main.tscn') }
 
 function Stop-Setup([string]$Reason) { Write-Output "NOT CREATED: $Reason"; exit 2 }
 
@@ -57,7 +59,8 @@ if (Test-Path -LiteralPath $target -PathType Leaf) { Stop-Setup "$target is a fi
 if ((Test-Path -LiteralPath $target) -and (Get-ChildItem -LiteralPath $target -Force | Select-Object -First 1)) { Stop-Setup "$target is not empty. For an existing game, see 'An existing game' in $kit\README.md." }
 if ("$target\".StartsWith("$kit\", [StringComparison]::OrdinalIgnoreCase)) { Stop-Setup 'a game belongs outside the GodotKit folder.' }
 for ($up = Split-Path $target; $up; $up = Split-Path $up) { if (Test-Path -LiteralPath (Join-Path $up 'project.godot')) { Stop-Setup "$up is already a Godot project, and a game inside it would be ignored." } }
-foreach ($need in "$base\project.godot", $harness) { if (-not (Test-Path -LiteralPath $need)) { Stop-Setup "this copy of GodotKit is incomplete: $need is missing." } }
+$overlay = "$kit\templates\overlays\$Template"
+foreach ($need in @("$base\project.godot", $harness) + @($overlays[$Template] | Where-Object { $_ } | ForEach-Object { "$overlay\$_" })) { if (-not (Test-Path -LiteralPath $need)) { Stop-Setup "this copy of GodotKit is incomplete: $need is missing." } }
 
 # Copies a template folder without caches, builds, secrets, machine settings, or .uid and .import files whose source is gone
 function Copy-Template([string]$From, [string]$To) {
@@ -72,11 +75,16 @@ function Copy-Template([string]$From, [string]$To) {
 }
 function Edit-File([string]$Path, [scriptblock]$Change) { $full = Join-Path $staging $Path; [IO.File]::WriteAllText($full, (& $Change ([IO.File]::ReadAllText($full)))) }
 
-# Built next to the target and moved into place when it is right, so a failure leaves nothing half done
-$staging = "$target.new-$PID"
+# Built next to the target and moved into place when it is right, so a failure leaves nothing half done. Only what this
+# run made itself is ever removed: $staging is set once New-Item, which refuses an existing folder, has made it.
+$staging = ''
+$placed = @()
 try {
+	$fresh = "$target.new-$([IO.Path]::GetRandomFileName())"
+	[void](New-Item -ItemType Directory $fresh)
+	$staging = $fresh
 	Copy-Template $base $staging
-	if (Test-Path -LiteralPath "$kit\templates\overlays\$Template") { Copy-Template "$kit\templates\overlays\$Template" $staging }
+	if (Test-Path -LiteralPath $overlay) { Copy-Template $overlay $staging }
 	Move-Item -LiteralPath "$staging\gitignore.txt" "$staging\.gitignore"
 	[void](New-Item -ItemType Directory -Force "$staging\test")
 	Copy-Item -LiteralPath $harness "$staging\test\harness.gd"
@@ -114,11 +122,20 @@ try {
 			if (-not (Test-Path -LiteralPath (Join-Path $staging $match.Groups[1].Value))) { throw "$($file.Name) refers to res://$($match.Groups[1].Value), which isn't there" }
 		}
 	}
-	if (Test-Path -LiteralPath $target) { Get-ChildItem -LiteralPath $staging -Force | Move-Item -Destination $target } else { Move-Item -LiteralPath $staging $target }
+	if (Test-Path -LiteralPath $target) {
+		if (Get-ChildItem -LiteralPath $target -Force | Select-Object -First 1) { throw "$target is no longer empty." }
+		foreach ($item in Get-ChildItem -LiteralPath $staging -Force) {
+			Move-Item -LiteralPath $item.FullName $target
+			$placed += Join-Path $target $item.Name
+		}
+	} else { [IO.Directory]::Move($staging, $target) }
 } catch {
-	Stop-Setup $_.Exception.Message
+	$reason = $_.Exception.Message
+	$placed | ForEach-Object { Remove-Item -LiteralPath $_ -Recurse -Force -ErrorAction Ignore }
+	$left = @($placed | Where-Object { Test-Path -LiteralPath $_ })
+	Stop-Setup "$reason$(if ($left) { " Could not remove: $($left -join ', ')" })"
 } finally {
-	if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+	if ($staging -and (Test-Path -LiteralPath $staging)) { Remove-Item -LiteralPath $staging -Recurse -Force }
 }
 Write-Output "Created $target ($Template, $PackageId)"
 if ($PackageId -like 'com.example.*') { Write-Output 'Note: Google Play refuses com.example names. Change package/unique_name in export_presets.cfg before you publish.' }

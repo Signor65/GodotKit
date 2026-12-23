@@ -73,6 +73,8 @@ func expect_error(text: String) -> void:
 ## Runs step(tick) and then invariant() for each tick. invariant returns "" or what is wrong.
 ## Stops at the first bad tick and reports it with the label, which should hold the seed.
 func run_ticks(label: String, ticks: int, step: Callable, invariant: Callable) -> bool:
+	if ticks < 1:
+		return check(false, "%s: run_ticks needs at least 1 tick, got %d" % [label, ticks])
 	for tick in range(1, ticks + 1):
 		step.call(tick)
 		var problem: String = invariant.call()
