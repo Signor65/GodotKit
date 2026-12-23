@@ -4,32 +4,87 @@ Six Claude Code skills for making small Godot games alone, Android first, with s
 No subagents, hooks or required workflow. Ordinary requests work without any skill; the skills add domain knowledge when you
 want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game.
 
-## Add it to a game project
+## Set up this PC (once)
 
-Copy the contents of `templates/game-project` into the project: `.claude/settings.json` (keeps your enterprise plugins out),
-`CLAUDE.md` (working style and Git rules) and `gitignore.txt` (rename to `.gitignore`). Merge by hand if the project already
-has any of these. Then, from the project folder:
+| Needed | Check or get it |
+| :- | :- |
+| Claude Code, Git, PowerShell 7 | `claude --version`, `git --version`, `pwsh --version` |
+| Godot 4.8, console build | In `C:\DevTools\Godot`, on `PATH`, or named by the `GODOT` environment variable |
+| `uv`, for the editor connection | `winget install astral-sh.uv` |
+| Android SDK, from Android Studio | SDK Manager: Platform 36, Build-Tools 36.1.0, Platform-Tools, Command-line Tools. Device Manager: one x86_64 emulator |
+| Godot's Android settings | Open any project, turn on Advanced Settings (top right). Editor > Manage Export Templates: download. Editor Settings > Export > Android: Android SDK Path, and Java SDK Path (JDK 17 or later; an AAB for the store needs 17) |
+
+`pwsh -File C:\Dev\GodotKit\scripts\android-doctor.ps1 -Project <any game>` names each missing Android piece.
+
+## Start a new game
+
+Close Godot. In a normal PowerShell 7 window, **not inside Claude Code**, set the four values and run the block:
 
 ```powershell
-claude plugin marketplace add C:\Dev\GodotKit --scope project   # once per project
+$Kit  = 'C:\Dev\GodotKit'
+$Game = 'C:\Dev\MyGame'            # a folder that doesn't exist yet
+$Name = 'My Game'
+$Id   = 'com.example.mygame'       # Android package name: own one per game, final once published
+
+New-Item -ItemType Directory "$Game\test" -ErrorAction Stop | Out-Null
+Copy-Item "$Kit\templates\game-project\*" $Game -Recurse
+Copy-Item "$Kit\templates\tests\harness.gd" "$Game\test"
+Set-Location $Game
+Rename-Item gitignore.txt .gitignore
+foreach ($f in 'project.godot', 'CLAUDE.md', 'export_presets.cfg') {
+	(Get-Content $f -Raw).Replace('<Game name>', $Name).Replace('com.example.game', $Id) | Set-Content $f -NoNewline
+}
+git init -b main
+claude plugin marketplace add $Kit --scope project
 claude plugin install godotkit@godotkit --scope project
+& "$Kit\scripts\mcp-setup.ps1" -Project .                  # optional: lets Claude use the open editor
+& "$Kit\scripts\verify.ps1" -Project . -Mode Full          # expect: passed, no tests yet
 ```
 
-Start a new session. The plugin loads straight from `C:\Dev\GodotKit`, so an edit here reaches every game at its next
-session, or after `/reload-plugins`. No copies to keep in step.
+Then:
+1. Write the one-sentence pitch at the top of `CLAUDE.md`.
+2. In Godot's Project Manager: Import, and choose the folder. Pressing F5 shows an empty grey screen.
+3. Run `claude` in the folder. Type `/godotkit:` to see the six skills. `/mcp` should list `godot-ai` as connected.
+4. Try the phone build: `pwsh -File C:\Dev\GodotKit\scripts\android-test.ps1 -Project . -Avd <emulator>`. `emulator -list-avds` in the SDK's `emulator` folder shows the names.
+5. First commit, including `addons/godot_ai`, `*.uid` and `*.import`. For GitHub: `gh repo create <name> --private --source . --push`.
 
-Set the package name and Android preset when you first export: ask for "a debug APK".
+**What you get:** a 2D starter for a portrait phone (720x1280, Mobile renderer) with an empty main scene, a debug Android preset for phones and the emulator, a test base, `CLAUDE.md`
+(working style, verification and Git rules) and `.claude/settings.json` (keeps your enterprise plugins out). Landscape: swap the two sizes and set Orientation in Project Settings > Display > Window.
 
-This writes to the project's settings and to two bookkeeping files under `~/.claude/plugins`. Your global settings
-aren't changed, and other projects don't load it. To remove it, run
-`claude plugin uninstall godotkit@godotkit --scope project` in the project.
+**An existing game:** copy only what it lacks from `templates/game-project`, and merge `CLAUDE.md`, `.gitignore` and `.claude/settings.json` by hand. Then run the block from `claude plugin marketplace add` on.
 
-To try it once without installing: `claude --plugin-dir C:\Dev\GodotKit`
+**Later updates:** skills and scripts load straight from `C:\Dev\GodotKit`, so an edit here reaches every game at its next session, or after `/reload-plugins`. The template files are copies: when
+they change, merge the difference into existing games by hand, or ask Claude to.
 
-**Later updates.** Skills and scripts: nothing to do. `CLAUDE.md` and `.claude/settings.json` are copies, so when the template
-changes, merge the difference into existing games by hand, or ask Claude to.
+**Where it writes:** the game's folder, two bookkeeping files under `~/.claude/plugins`, the MCP registration for that folder in `~/.claude.json`, and two Godot AI entries in Godot's editor settings. Your global
+Claude settings aren't changed. Remove the plugin with `claude plugin uninstall godotkit@godotkit --scope project`. Try it without installing: `claude --plugin-dir C:\Dev\GodotKit`.
+
+## Everyday guide
+
+The full version, with prompts to copy, is [docs/guide.html](docs/guide.html): open it in a browser.
+
+Ask in plain words; most work needs no skill. Claude verifies finished changes itself. Type a skill when you want its way of working, with
+`/godotkit:` in front: `/godotkit:game-design ideate ...`
+
+| You want to | Do this | Then |
+| :- | :- | :- |
+| Find an idea | `game-design ideate <theme or constraint>`, then `critique` the favourite | Pick the riskiest question, not the longest plan |
+| Test an idea | `game-prototype build <one claim>`; `compare` for two variants | Play it yourself against the stop rule. Keep, change or drop it |
+| Add a mechanic | Plain words, or `game-build feature <behaviour, edge cases>` | Ask for rules in a plain class with a seed, and a test |
+| Tune | "Change gravity to 950", or edit the `@export` value in the Inspector | `game-design balance` when numbers interact |
+| Fix a bug | `game-build debug <what you saw, when, how often>` | It should fail in a test first, then pass |
+| Catch a rare bug | `game-verify scenario <symptom>` | You get a seed and the first bad tick |
+| Improve visuals | `game-polish critique` with a screenshot, then `art`, `ui` or `feel` | Fix the worst one or two. Judge motion and sound yourself |
+| Look inside the running game | Open the project in Godot, `game-verify runtime <question>` | Save your scenes first |
+| Fix slowness | `game-verify perf <when it is slow>` | Measure before and after, finally on a phone |
+| Try it on Android | "Test it on the emulator", or `game-release debug` | A real phone for touch, speed and haptics |
+| Release | `game-release doctor`, `readiness`, `release` | You enter passwords and upload |
+
+A good rhythm: one question or feature per session, `/clear` between unrelated jobs, commit when it works, and play on a real phone at least once a week.
 
 ## Connect the open editor (optional)
+
+The new-game block already does this. For a game you set up earlier:
 
 ```powershell
 pwsh -File C:\Dev\GodotKit\scripts\mcp-setup.ps1 -Project C:\Dev\MyGame           # safe to run again
@@ -109,13 +164,13 @@ Usage is in the comment at the top of each file. Logs and pictures go to `<game>
 
 ## Move it to another machine
 
-This folder is the whole toolkit. Copy or clone it, then follow "Add it to a game project" there. Needs Claude Code,
-Windows with PowerShell 7 (`pwsh`), and Godot 4.8.
+This folder is the whole toolkit. Copy or clone it, then follow "Set up this PC" there.
 
 If the folders differ from this machine, change:
 - `C:\Dev\GodotKit` in `templates/game-project/.claude/settings.json`, in the `.claude/settings.json` of games already set up, and in
   the commands above.
-- The Godot path in both `CLAUDE.md` files. If Godot isn't in `C:\DevTools\Godot` or on `PATH`, also set the `GODOT` environment variable.
+- `C:\Dev\GodotKit` in `templates/game-project/CLAUDE.md` and in the `CLAUDE.md` of games already set up.
+- The Godot path in the same `CLAUDE.md` files and in this repo's. If Godot isn't in `C:\DevTools\Godot` or on `PATH`, also set the `GODOT` environment variable.
 
 Run `mcp-setup.ps1` there for each game that uses the editor connection: the registration is per machine.
 

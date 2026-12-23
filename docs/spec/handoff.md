@@ -5,7 +5,8 @@
 ## Done
 - Phase 0 audit and project isolation (`.claude/settings.json`, `CLAUDE.md`, `.gitignore`).
 - Distribution: a plugin, with this repo as its own local marketplace, installed per game at project scope. It loads in
-  place, so there are no copies to update. `templates/game-project` holds the settings, `CLAUDE.md` and gitignore.
+  place, so there are no copies to update. `templates/game-project` is a runnable starter with
+  the settings, `CLAUDE.md`, gitignore and Android preset.
 - Six skills with 16 references, four scripts and a shared Godot path helper, README.
 - `game-verify` and `game-release` can start by themselves; the other four are typed only.
 - Second round, which replaces the "no MCP servers" rule for this one server: Hi-Godot MCP (`godot-ai` 4.6.2) per game through

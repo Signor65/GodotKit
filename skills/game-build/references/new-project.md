@@ -1,6 +1,7 @@
 # New Godot project
 
-Ask only for what can't be defaulted: name, orientation, and whether it needs 3D. Then create `project.godot`:
+Ask only for what can't be defaulted: name, orientation, and whether it needs 3D. Then copy `${CLAUDE_PLUGIN_ROOT}/templates/game-project` (a complete portrait starter: rename `gitignore.txt` to
+`.gitignore`, replace `<Game name>` and `com.example.game`) and `templates/tests/harness.gd` into `test/`. Never overwrite existing files. The settings that matter:
 
 ```ini
 config_version=5
@@ -40,5 +41,4 @@ for them, not before.
 `.gitignore`: `.godot/`, `/android/`, `/builds/`, `*.keystore`, `*.jks`. Commit `*.import` and `*.uid` files. Commit `export_presets.cfg`
 too: Godot 4 keeps passwords in `.godot/export_credentials.cfg`, which is ignored.
 
-Copy the settings and `CLAUDE.md` from `${CLAUDE_PLUGIN_ROOT}/templates/game-project` if the project has none, and don't overwrite existing
-files. Finish by running the check. `git init` only if asked.
+The rest of the setup (plugin, editor connection) is in `${CLAUDE_PLUGIN_ROOT}/README.md`, "Start a new game". Finish by running the check. `git init` only if asked.

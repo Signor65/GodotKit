@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GodotKit field guide</title>
+<meta name="claude:search" content="A practical guide to making Godot games for Android with Claude Code and the GodotKit skills. Covers ideas and prototypes, game mechanics, visuals, testing, bugs, performance, Android builds and the everyday tools, with prompts to copy. Teal and sand colours, with a small falling-sand toy at the top. Also a handbook, cheat sheet or workflow manual.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1717);--ink:light-dark(#122222,#e6efec);--soft:light-dark(#4a5f5e,#a3b8b4);--teal:light-dark(#0b6464,#0a4646);--link:light-dark(#0b6464,#7fd6cc);--sand:light-dark(#ffe3a0,#3d3217);--tint:light-dark(#e3f1ee,#162626);--hot:light-dark(#c9341f,#ff8a78);--bar:light-dark(#0b6464,#17857e);--line:light-dark(#bcd2ce,#2c4342);--code:light-dark(#0e2b2b,#081010)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Rubik,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(32px,5vw,68px);padding-inline:max(5vw,16px,(100vw - 1180px)/2)}
+h1,h2{font-weight:800;line-height:1.05;text-wrap:balance;letter-spacing:-.01em}
+h1{font-size:clamp(34px,5.4vw,52px);margin:0 0 18px}
+h2{font-size:clamp(28px,4vw,38px);margin-block:0 14px}
+h3{font-size:19px;line-height:1.25;margin:0 0 8px}
+p{margin:0 0 14px;max-width:68ch}
+a{color:var(--link)}
+li{margin-bottom:8px;max-width:68ch}ul,ol{margin:0 0 14px;padding-left:22px}
+code,pre{font-variant-ligatures:none}
+code{font-variant-ligatures:none;font:.88em/1.5 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+.hero{background:var(--teal);color:#fff}
+.hero>div{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:clamp(24px,5vw,72px);align-items:center}
+.hero p{font-size:18px}
+.hero ul{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:12px}
+.hero li{margin:0;padding-top:12px;border-top:1px solid #ffffff55}
+.hero b{color:#ffd166}
+.phone{justify-self:center;width:min(100%,270px)}
+.phone div{background:#0a1414;border-radius:34px;padding:12px;box-shadow:0 0 0 2px #ffffff30,14px 16px 0 #00000038}
+canvas{display:block;width:100%;aspect-ratio:9/16;border-radius:24px;image-rendering:pixelated;background:#153030;cursor:crosshair;touch-action:manipulation}
+.phone p{font-size:14px;line-height:1.4;margin:16px 0 8px}
+button{font:500 14px/1 Rubik,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid currentColor;background:none;color:inherit;cursor:pointer}
+button:hover{background:#ffffff22}
+:focus-visible{outline:3px solid #ffb52e;outline-offset:2px}
+nav{background:var(--sand);display:flex;gap:4px;padding:4px max(5vw - 10px,6px,(100vw - 1200px)/2);z-index:2}
+nav a{color:var(--ink);text-decoration:none;font-weight:500;font-size:15px;padding:12px 10px;white-space:nowrap}
+nav a:hover{text-decoration:underline}
+.scroll{overflow-x:auto}.scroll a{flex:none}
+@media(min-width:900px){nav{position:sticky;top:0}}
+.alt{background:var(--tint)}.sandy{background:var(--sand)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:clamp(20px,4vw,56px);margin-top:26px}
+.lead{font-size:18px;max-width:62ch}
+.pr{position:relative;margin:0 0 12px}
+.pr pre{margin:0;background:var(--code);color:#e9f5f1;border-radius:10px;padding:14px 84px 14px 16px;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 "JetBrains Mono",ui-monospace,monospace;font-variant-ligatures:none}
+.pr.wide pre{white-space:pre;overflow-wrap:normal;overflow-x:auto;padding-top:52px;padding-right:16px;tab-size:3}
+.pr button{position:absolute;top:4px;right:4px;color:#ffd166;border-color:transparent;padding:0 12px}
+table{border-collapse:collapse;width:100%;margin:22px 0 0;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:12px 16px 12px 0;border-top:1px solid var(--line)}
+th{border-top:0;font-weight:700}
+td:first-child{font-weight:500}
+.warn{color:var(--hot);font-weight:700}
+.steps{list-style:none;padding:0;margin:26px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:26px 36px}
+.steps>li{border-top:4px solid var(--bar);padding-top:14px;margin:0}
+.dark .steps>li{border-color:#ffd166}
+.bars{margin-top:10px;display:grid;gap:10px}
+.bars div{display:grid;grid-template-columns:minmax(0,130px) minmax(0,1fr);gap:12px;align-items:center;font-size:15px}
+.bars i{display:block;position:relative;height:30px;background:light-dark(#ffffff,#0e1717);border-radius:4px}
+.bars u{position:absolute;top:0;bottom:0;background:var(--bar);border-radius:4px;min-width:5px}
+.bars s{position:absolute;top:4px;text-decoration:none;font-style:normal;font-size:14px;white-space:nowrap;padding-inline:8px}
+.dark{background:var(--teal);color:#fff}.dark a{color:#ffd166}.dark p a{color:#ffd166}
+small{font-size:14px;color:var(--soft)}
+@media(max-width:700px){.hero>div{grid-template-columns:minmax(0,1fr)}.phone{width:210px}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;font-weight:400;color:var(--soft);font-size:14px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])'))c.dataset.l=c.closest('table').rows[0].cells[c.cellIndex]?.textContent||''}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero"><div>
+<div>
+<h1>Making Android games with GodotKit</h1>
+<p>Ask for what you want in plain words. Claude makes the change, runs the cheapest check that could prove it wrong, and tells you what it couldn't check. Type a skill when you want a particular way of working.</p>
+<ul>
+<li><b>You decide</b> what is fun, how it feels in the hand, and when to stop.</li>
+<li><b>Claude decides</b> how to build it, and shows evidence that it works.</li>
+<li><b>A real phone decides</b> speed, touch, sound and vibration.</li>
+</ul>
+</div>
+<div class="phone">
+<div><canvas id="sand" width="54" height="96" role="img" aria-label="Falling sand toy. Coloured sand piles up in a phone, and a colour disappears when it connects both walls."></canvas></div>
+<p>Tap to pour. A colour clears when it joins both walls. Restart replays the same seed.</p>
+<button id="pause" type="button">Pause</button> <button id="again" type="button">Restart</button>
+</div>
+</div></header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#start">Start</a><a href="#ideas">Ideas</a><a href="#mechanics">Mechanics</a><a href="#visuals">Visuals</a><a href="#testing">Testing</a><a href="#bugs">Bugs</a><a href="#speed">Speed</a><a href="#android">Android</a><a href="#tools">Tools</a><a href="#trouble">Trouble</a>
+</nav>
+
+<section class="band" id="start">
+<h2>Start with plain words, then reach for a skill</h2>
+<p class="lead">Open the game in Godot, run <code>claude</code> in its folder, and ask. Four skills run only when you type them. <code>game-verify</code> and <code>game-release</code> can also start by themselves.</p>
+<table class="stack">
+<thead><tr><th>You want to</th><th>Type</th><th>You get</th></tr></thead>
+<tbody>
+<tr><td>Find or judge an idea</td><td><code>/godotkit:game-design</code></td><td>Concepts, rules, balance arithmetic, honest critique. No code.</td></tr>
+<tr><td>Find out if it's fun</td><td><code>/godotkit:game-prototype</code></td><td>A rough playable that answers one question, with a rule for when to stop.</td></tr>
+<tr><td>Build or fix it properly</td><td><code>/godotkit:game-build</code></td><td>The smallest solid change, checked, with a test where rules could break.</td></tr>
+<tr><td>Make it look and feel good</td><td><code>/godotkit:game-polish</code></td><td>Changes based on real screenshots, with values you can tune.</td></tr>
+<tr><td>Prove it, measure it, find out why</td><td><code>/godotkit:game-verify</code></td><td>Tests, repeatable bugs, benchmarks, a look inside the running game.</td></tr>
+<tr><td>Get it onto a phone or the store</td><td><code>/godotkit:game-release</code></td><td>An APK or AAB, and a list of what still blocks release.</td></tr>
+</tbody></table>
+<div class="two">
+<div><h3>No skill needed</h3>
+<div class="pr"><pre>Change gravity from 900 to 950.</pre></div>
+<div class="pr"><pre>The pause button overlaps the score on tall phones. Fix it and show me a picture.</pre></div></div>
+<div><h3>A request that works first time</h3>
+<p>Say what the player should see, the edge case you care about, and what must not change. Leave the how to Claude, unless you have a reason.</p>
+<div class="pr"><pre>When a piece lands, it should crumble over about half a second. If the player drops the next piece early, that still works. Don't change scoring.</pre></div></div>
+</div>
+</section>
+
+<section class="band alt" id="ideas">
+<h2>Ideas: build the riskiest question, not the plan</h2>
+<p class="lead">An idea costs minutes to judge on paper and an evening to feel in the hand. Go to a prototype as soon as the open question is "is this satisfying?"</p>
+<ol class="steps">
+<li><h3>Widen</h3><p>Give a constraint, not a genre. You get a few concepts that differ in what the thumb does, and one recommendation.</p>
+<div class="pr"><pre>/godotkit:game-design ideate one-handed games about pouring, two-minute runs, no text</pre></div></li>
+<li><h3>Attack your favourite</h3><p>Ask for weaknesses before you get attached. Look for an answer to "what makes it boring, and when?"</p>
+<div class="pr"><pre>/godotkit:game-design critique falling pieces that crumble into sand; a colour clears when it spans wall to wall</pre></div></li>
+<li><h3>Write the bet</h3><p>One claim that could be false, what to watch for, and what result means stop. Set that before you play.</p>
+<div class="pr"><pre>/godotkit:game-prototype plan watching a wall-to-wall colour vanish is satisfying enough to replay</pre></div></li>
+<li><h3>Build it rough</h3><p>One scene in <code>prototypes/</code>, instant restart, values you can change while it runs, one feedback cue. No menus, saves or tests.</p>
+<div class="pr"><pre>/godotkit:game-prototype build</pre></div></li>
+<li><h3>Compare, don't argue</h3><p>Two versions in one build, one difference, the same seed, a key to switch.</p>
+<div class="pr"><pre>/godotkit:game-prototype compare crumbling on landing against crumbling in the air</pre></div></li>
+<li><h3>Decide</h3><p>Play cold the next day, one-handed, sound off. Then keep, change one thing, or drop it. Claude can't tell you it's fun.</p>
+<div class="pr"><pre>/godotkit:game-prototype evaluate I restarted six times unprompted, but lost track of the colours when the board filled up</pre></div></li>
+</ol>
+<p style="margin-top:28px"><b>Keeping an idea?</b> Ask what to rewrite and what to keep, then move the rules into the real game with <code>game-build</code>. Prototypes are excluded from Android builds, so they can stay in the project.</p>
+</section>
+
+<section class="band" id="mechanics">
+<h2>Mechanics: rules in a class, looks in a scene</h2>
+<p class="lead">A rule that lives in a plain class can be tested in under a second, replayed from a seed and tuned without opening the editor. The scene only shows the result.</p>
+<div class="two">
+<div>
+<h3>One mechanic per session</h3>
+<ol>
+<li><b>Settle the rule.</b> Work one example by hand: what triggers it, in what order, what happens on a tie. If it's still vague, use <code>game-design mechanics</code>.</li>
+<li><b>Ask for the behaviour</b> with its edge cases.</li>
+<li><b>Tune it yourself.</b> Values are in the Inspector as <code>@export</code>. Change one at a time, by 20 to 50% at first, so you can feel it.</li>
+<li><b>Ask about balance</b> when several numbers multiply each other.</li>
+<li><b>Commit</b> when it plays well. Say "commit this", because Claude won't do it unasked.</li>
+</ol>
+<div class="pr"><pre>/godotkit:game-build feature chains: each clear before the board settles raises a multiplier, up to x5. Settling resets it. Keep the rules in a plain class with a test.</pre></div>
+<div class="pr"><pre>/godotkit:game-design balance is the x5 chain cap too strong compared with patient play?</pre></div>
+</div>
+<div>
+<h3>What good looks like</h3>
+<div class="pr wide"><pre># scoring/chain.gd
+class_name Chain
+extends RefCounted
+
+const CAP := 5
+var multiplier := 1
+
+func clear(grains: int) -&gt; int:
+	var points := grains * multiplier
+	multiplier = mini(multiplier + 1, CAP)
+	return points
+
+func settle() -&gt; void:
+	multiplier = 1</pre></div>
+<div class="pr wide"><pre># test/test_chain.gd
+extends "res://test/harness.gd"
+
+func test_multiplier_stops_at_the_cap() -&gt; void:
+	var chain := Chain.new()
+	for i in 10:
+		chain.clear(1)
+	equal(chain.clear(10), 50, "points at the cap")</pre></div>
+</div>
+</div>
+<h3 style="margin-top:28px">Decide these early, because they are expensive to change</h3>
+<ul>
+<li><b>One seeded random generator per system.</b> Without it, a rare bug can't be replayed.</li>
+<li><b>Rules on the fixed physics tick</b>, visuals in between. Otherwise fast phones and slow phones play different games.</li>
+<li><b>Large grids in one packed array</b>, drawn as one image. Never a node per cell.</li>
+<li><b>A version number in the save file</b> from the first build you give to anyone.</li>
+</ul>
+<p>For threads, native code, save changes or replacing a core algorithm, start in plan mode and ask for a test of today's behaviour first.</p>
+</section>
+
+<section class="band sandy" id="visuals">
+<h2>Visuals: readable, then responsive, then beautiful</h2>
+<p class="lead">Claude can judge a picture, so give it one. It can't judge motion, sound or vibration, so those stay with you.</p>
+<div class="two">
+<div>
+<h3>Work from a picture</h3>
+<p>Paste a screenshot with Alt+V, or let Claude render the scene. Fix the worst one or two findings, then look again.</p>
+<div class="pr"><pre>/godotkit:game-polish critique the main scene on a compact and a tall phone</pre></div>
+<div class="pr"><pre>/godotkit:game-polish art three directions for coloured sand that one person can draw, then a palette for the best one</pre></div>
+<div class="pr"><pre>/godotkit:game-polish ui make the HUD reachable with one thumb and safe around camera cutouts</pre></div>
+<div class="pr"><pre>/godotkit:game-polish feel the clear has no impact; show me values I can tune</pre></div>
+<h3 style="margin-top:22px">Four checks that catch most problems</h3>
+<ul>
+<li>Shrink the picture to a thumbnail and turn it grey. The important things must still stand out.</li>
+<li>Colours that are game pieces need a second cue: a pattern, symbol or brightness step.</li>
+<li>Look at 540x960, 540x1200 and 840x960. Overlaps nearly always show in one of them.</li>
+<li>Touch targets at least 90 units wide on a 720-wide screen, with nothing vital in the bottom 5%.</li>
+</ul>
+</div>
+<div>
+<h3>Timings to start from</h3>
+<p>Milliseconds. Do the action 20 times with the old and the new value. If you can't tell them apart, keep the cheaper one.</p>
+<div class="bars" id="bars"></div>
+<p style="margin-top:18px">Save the strongest effect for the biggest event. If every match shakes the screen, a huge chain has nowhere to go. No effect may delay the next input.</p>
+<p>Add a reduced-motion switch and a vibration switch along with the first shake and the first buzz.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="testing">
+<h2>Testing: Claude checks each change, you check the feel</h2>
+<p class="lead">You don't have to ask. The game's <code>CLAUDE.md</code> tells Claude to match the check to the change. Read the end of its answer: it names what was <em>not</em> checked.</p>
+<table class="stack">
+<thead><tr><th>Change</th><th>Claude runs</th><th>You check</th></tr></thead>
+<tbody>
+<tr><td>Notes, comments</td><td>Nothing</td><td>Nothing</td></tr>
+<tr><td>A tuned value</td><td>Quick: loads every script and scene, runs the game without a window</td><td>How it feels</td></tr>
+<tr><td>Rules or a bug fix</td><td>A test that fails first, then passes and stays</td><td>That the rule is the one you meant</td></tr>
+<tr><td>Scene, interface or shader</td><td>Quick, plus one picture it looks at</td><td>Motion and taste</td></tr>
+<tr><td>Simulation</td><td>Several seeds, and a rule checked on every tick</td><td>Whether the result is fun</td></tr>
+<tr><td>Android behaviour</td><td>Install, start, leave and return on an emulator</td><td>A real phone</td></tr>
+</tbody></table>
+<div class="two">
+<div>
+<h3>Run it yourself</h3>
+<p>From the game's folder. <code>Quick</code> takes a few seconds on a small game.</p>
+<div class="pr"><pre>pwsh -File C:\Dev\GodotKit\scripts\verify.ps1 -Project . -Mode Full</pre></div>
+<div class="pr"><pre>pwsh -File C:\Dev\GodotKit\scripts\verify.ps1 -Project . -Mode Test -Target test_chain</pre></div>
+<p><span class="warn">SKIP and NONE are not passes.</span> They mean something wasn't checked, for example that there are no tests yet.</p>
+</div>
+<div>
+<h3>What deserves a test</h3>
+<p>Rules, scoring, saves, simulation, and every bug you fix. Not colours, layout or anything in <code>prototypes/</code>. Start with the small test file in <code>test/</code>; move to the GUT framework once you have more than a few files.</p>
+<h3>Test with people early</h3>
+<p>Three to five people, ten minutes each, on a phone. Say nothing while they play. What they do counts for more than what they say.</p>
+<div class="pr"><pre>/godotkit:game-verify playtest the first five minutes</pre></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="bugs">
+<h2>Bugs: make it happen on demand first</h2>
+<p class="lead">A fix without a reproduction is a guess. Say what you did, what you saw, what you expected, and how often. "Find out why" gets you a cause; "fix it" gets you a change as well.</p>
+<div class="two">
+<div>
+<h3>It happens every time</h3>
+<div class="pr"><pre>/godotkit:game-build debug two separate red piles clear although they don't touch</pre></div>
+<h3 style="margin-top:22px">It happens now and then</h3>
+<p>Ask for a scenario: many seeds, the same inputs, one rule checked on every tick. "Sometimes grains vanish" becomes "seed 7, tick 212".</p>
+<div class="pr"><pre>/godotkit:game-verify scenario grains vanish when the board is nearly full</pre></div>
+</div>
+<div>
+<h3>It only happens while playing</h3>
+<p>Open the project in Godot and let Claude look inside the running game. It can press inputs, step single frames, read any value and take pictures.</p>
+<div class="pr"><pre>/godotkit:game-verify runtime why does pause ignore the second tap? Don't change anything.</pre></div>
+<ul>
+<li>Save your scenes first. The running game uses what's on disk, not your unsaved edits.</li>
+<li>Don't edit a scene in Godot while Claude is changing the same one.</li>
+<li>It costs more tokens than a script. My test runs came to $0.41 for a live investigation and $0.22 for a small tweak.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" id="speed">
+<h2>Speed: measure, change one thing, measure again</h2>
+<p class="lead">At 60 frames per second, everything has to fit in 16.7 ms on the phone. Your desktop is far faster, so use it to compare versions, never to promise a frame rate.</p>
+<div class="two">
+<div>
+<ol>
+<li><b>Name the worst moment</b>: a full board, the biggest chain, ten minutes in.</li>
+<li><b>Get a baseline</b> with a fixed seed. Look at p95 and p99, not the average.</li>
+<li><b>Find the cause</b> with timings or the editor's profiler. Don't guess.</li>
+<li><b>Do less work first</b>: skip settled areas, avoid allocating in loops, lower the simulation rate. Threads and C++ come last.</li>
+<li><b>Confirm on a phone</b> after it has warmed up.</li>
+</ol>
+</div>
+<div>
+<div class="pr"><pre>/godotkit:game-verify perf frames drop when the board is full; find the cause, don't change anything yet</pre></div>
+<div class="pr"><pre>/godotkit:game-verify compare the flood fill against run labelling on the same boards</pre></div>
+<p>If the simulation might be too heavy for a phone at all, make that your first prototype.</p>
+</div>
+</div>
+</section>
+
+<section class="band dark" id="android">
+<h2>Android: emulator for crashes, phone for the truth</h2>
+<div class="two">
+<div>
+<h3>On the emulator</h3>
+<p>Shows that the game installs, starts, fits the screen and survives leaving and coming back. It runs without a window, takes about two minutes and cleans up after itself.</p>
+<div class="pr"><pre>pwsh -File C:\Dev\GodotKit\scripts\android-test.ps1 -Project . -Avd Medium_Phone_API_37.0 -Steps export,install,start,shot,resume</pre></div>
+</div>
+<div>
+<h3>On your phone</h3>
+<p>Shows speed, heat, touch, sound and vibration. Turn on USB debugging, connect it, and find its serial with <code>adb devices</code>. Installing keeps the game's saves.</p>
+<div class="pr"><pre>/godotkit:game-release install the debug build on my phone, serial &lt;serial&gt;</pre></div>
+</div>
+</div>
+<h3 style="margin-top:26px">Before you publish</h3>
+<ol class="steps">
+<li><h3>Early</h3><p>Choose the package name. It is final after the first upload. If your personal Play account is newer than 13 November 2023, plan for 12 testers over 14 days in a row.</p></li>
+<li><h3>Before the first store build</h3><p>Set Godot's Java SDK Path to JDK 17: the Java 25 it uses now makes APKs, but not the AAB that Play wants. Create the release key yourself and back it up in two places.</p></li>
+<li><h3>Each release</h3><p>Raise the version code, update over an old install and check that saves survive. Claude never uploads and never handles your passwords.</p></li>
+</ol>
+<div class="pr" style="margin-top:22px"><pre>/godotkit:game-release readiness</pre></div>
+<p>Google's rules were checked in December 2026. Check them again before you release: <a href="https://developer.android.com/google/play/requirements/target-sdk">target API</a>, <a href="https://support.google.com/googleplay/android-developer/answer/14151465">testing requirement</a>.</p>
+</section>
+
+<section class="band" id="tools">
+<h2>Use each tool for what it does best</h2>
+<table class="stack">
+<thead><tr><th>Tool</th><th>Best for</th><th>Good to know</th></tr></thead>
+<tbody>
+<tr><td>Godot editor</td><td>Placing things, tuning in the Inspector, playing with F5</td><td>Godot may ask to reload files Claude changed. Say yes unless you have unsaved edits.</td></tr>
+<tr><td>Live editor link (Hi-Godot)</td><td>Questions about the running game</td><td>Works while Godot is open on that project. Never press Configure for Claude Code in its dock.</td></tr>
+<tr><td>GodotKit scripts</td><td>Checks, pictures, benchmarks, Android</td><td>They work without Claude and without the editor. Logs are in <code>.godot/godotkit</code>.</td></tr>
+<tr><td>Plan mode</td><td>Save changes, threads, big refactors</td><td>Shift+Tab until it shows plan mode. Skip it for small work.</td></tr>
+<tr><td><code>/rewind</code></td><td>Undoing an experiment that went wrong</td><td>It covers Claude's file edits, not everything a command changed. Git is the real safety net.</td></tr>
+<tr><td><code>/clear</code></td><td>Starting an unrelated job</td><td>Shorter sessions cost less and stay focused. <code>claude -c</code> continues the last one.</td></tr>
+<tr><td><code>claude -w name</code></td><td>Trying two versions side by side in separate folders</td><td>Commit first. Each folder needs its own Godot window.</td></tr>
+<tr><td>herdr</td><td>Two sessions at once, such as a slow benchmark and a new feature</td><td>One session per folder that changes files. The sidebar shows which one needs you.</td></tr>
+<tr><td>Chat history sidebar</td><td>Finding a decision or a value from earlier in the session</td><td>Click a message to jump to it.</td></tr>
+<tr><td><code>/code-review</code></td><td>A second look at risky changes: saves, simulation</td><td>Optional. Not worth it for tuning.</td></tr>
+<tr><td>Android Studio</td><td>Creating emulators, updating the SDK, reading a phone's log</td><td>You don't open the game in it.</td></tr>
+</tbody></table>
+<p style="margin-top:20px">Superpowers, GitFlow, ClaudeForge and your other work plugins are switched off inside game projects, so nothing forces a spec, a branch or a pull request on you.</p>
+<h3 style="margin-top:26px">Five habits that pay off</h3>
+<ul>
+<li><b>One question or one feature per session.</b></li>
+<li><b>Play before you polish.</b> Nice effects hide a weak loop.</li>
+<li><b>Commit whenever it works</b>, before you try something wild.</li>
+<li><b>Hold it in your hand weekly.</b> Thumbs, glare and warm phones find problems that no script does.</li>
+<li><b>Write decisions down.</b> Ask Claude to keep <code>docs/design.md</code> current once the game has real rules.</li>
+</ul>
+</section>
+
+<section class="band sandy" id="trouble">
+<h2>When something looks wrong</h2>
+<table class="stack">
+<thead><tr><th>You see</th><th>It means</th><th>Do this</th></tr></thead>
+<tbody>
+<tr><td>"No Godot editor is connected"</td><td>Godot isn't open on this project</td><td>Open it, then ask again. Everything else works without it.</td></tr>
+<tr><td>No <code>godot-ai</code> in <code>/mcp</code></td><td>Not registered for this folder</td><td>Close Godot and run <code>mcp-setup.ps1 -Project .</code> in a normal terminal.</td></tr>
+<tr><td>No <code>/godotkit:</code> skills</td><td>The plugin isn't installed in this game</td><td>Run the two <code>claude plugin</code> lines from the README.</td></tr>
+<tr><td>Export fails</td><td>Usually a missing SDK part or preset</td><td><code>/godotkit:game-release doctor</code></td></tr>
+<tr><td>Black screen on the phone only</td><td>Often a file name with different capitals, or a filtered file</td><td>Ask Claude to read the game's log from the phone.</td></tr>
+<tr><td>Claude repeats a failing fix</td><td>It lacks evidence</td><td>"Stop. Reproduce it first and show me the values."</td></tr>
+</tbody></table>
+<p style="margin-top:24px">Starting another game? The full setup for a PC and for a new project is in <code>C:\Dev\GodotKit\README.md</code>.</p>
+<small>Written for Godot 4.8, godot-ai 4.6.2 and Claude Code 2.1.356, December 2026.</small>
+</section>
+
+<script>
+{
+const T=[['Button press',50,50],['Vibration tick',10,20],['Hit pause',30,60],['Move or snap',80,150],['Screen shake',150,250],['Particles',300,600],['Score pop',500,500]],M=600;
+document.getElementById('bars').innerHTML=T.map(([n,a,b])=>{const l=a===b?`${a}`:`${a} to ${b}`,s=a===b?0:a,late=b>300;return `<div><span>${n}</span><i><u style="left:${s/M*100}%;width:${(b-s)/M*100}%"></u><s style="${late?`right:${(M-b)/M*100}%;color:#fff`:`left:${b/M*100}%`}">${l}</s></i></div>`}).join('');
+
+for(const pre of document.querySelectorAll('.pr pre')){
+  const b=document.createElement('button');b.type='button';b.textContent='Copy';b.setAttribute('aria-label','Copy: '+pre.textContent.slice(0,50));
+  b.onclick=async()=>{try{await navigator.clipboard.writeText(pre.textContent);b.textContent='Copied'}catch{getSelection().selectAllChildren(pre);b.textContent='Press Ctrl+C'}setTimeout(()=>b.textContent='Copy',1600)};
+  pre.after(b);
+}
+
+const cv=document.getElementById('sand'),cx=cv.getContext('2d'),W=54,H=96,img=cx.createImageData(W,H);
+const RGB=[[21,48,48],[255,209,102],[255,93,74],[127,214,204],[255,255,255]];
+let g,seed,tick,flash,timer=0;
+const rnd=()=>{seed=(seed*48271)%2147483647;return seed/2147483647};
+const pour=(x,y,c)=>{for(let j=-4;j<=4;j++)for(let i=-6;i<=6;i++){const a=x+i,b=y+j;if(a>=0&&a<W&&b>=0&&b<H&&!g[b*W+a])g[b*W+a]=c}};
+const span=()=>{const seen=new Uint8Array(W*H);
+  for(let y=0;y<H;y++){const s=y*W,c=g[s];if(!c||c===4||seen[s])continue;
+    const st=[s],reg=[];let hit=false;seen[s]=1;
+    while(st.length){const p=st.pop(),x=p%W;reg.push(p);if(x===W-1)hit=true;
+      for(const q of[x?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(q>=0&&q<W*H&&!seen[q]&&g[q]===c){seen[q]=1;st.push(q)}}
+    if(hit){for(const p of reg)g[p]=4;flash=9;return}}};
+const step=()=>{tick++;
+  if(flash){if(!--flash)for(let i=0;i<W*H;i++)if(g[i]===4)g[i]=0;return}
+  if(tick%46===1){if(g.subarray(W*14,W*15).some(v=>v))g.fill(0);pour(6+Math.floor(rnd()*(W-12)),5,1+Math.floor(rnd()*3))}
+  for(let y=H-2;y>=0;y--)for(let k=0;k<W;k++){const x=(y+tick)&1?k:W-1-k,p=y*W+x,c=g[p];if(!c)continue;
+    if(!g[p+W]){g[p+W]=c;g[p]=0;continue}
+    const d=rnd()<.5?-1:1;for(const e of[d,-d])if(x+e>=0&&x+e<W&&!g[p+W+e]&&!g[p+e]){g[p+W+e]=c;g[p]=0;break}}
+  if(tick%6===0)span()};
+const draw=()=>{for(let i=0;i<W*H;i++){const c=RGB[g[i]],v=g[i]&&g[i]<4?((i*7919)%23)-11:0;for(let k=0;k<3;k++)img.data[i*4+k]=c[k]+v;img.data[i*4+3]=255}cx.putImageData(img,0,0)};
+const reset=()=>{g=new Uint8Array(W*H);seed=7;tick=0;flash=0;for(let i=0;i<700;i++)step();draw()};
+const pb=document.getElementById('pause');
+const run=on=>{clearInterval(timer);timer=on?setInterval(()=>{if(document.hidden)return;step();draw()},28):0;pb.textContent=on?'Pause':'Play'};
+pb.onclick=()=>run(!timer);
+document.getElementById('again').onclick=reset;
+cv.onpointerdown=e=>{const r=cv.getBoundingClientRect();pour(Math.floor((e.clientX-r.left)/r.width*W),Math.floor((e.clientY-r.top)/r.height*H),1+Math.floor(rnd()*3));draw();if(!timer)run(true)};
+reset();run(!matchMedia('(prefers-reduced-motion:reduce)').matches);
+}
+</script>
+</body>
+</html>
