@@ -9,6 +9,8 @@ Lightweight Claude Code toolkit for solo Godot game development. Godot 4.8:
 - `templates/game-project/` is the shared starter that `scripts/new-game.ps1` copies; `2d-landscape` and `3d-mobile` differ only by its settings table and `templates/overlays/`. Keep its settings in step with `.claude/settings.json`.
 - `scripts/godot-run.ps1` is the shared headless runner behind `check.ps1` and `verify.ps1`; `test-report.ps1` and `runners/` judge test runs. After changing a script, run it on one scratch project before any batch,
   then `tests/verify.ps1` or `tests/new-game.ps1`.
+- `scripts/api.ps1` (Godot) and `blender-api.ps1` share `api-cache.ps1`; only `api_extract.gd` and `blender/extract_api.py` know the engines. The Godot side must not mention Blender (`tests/asset.ps1` checks). Raise `$script:schema`
+  when the data's form changes. Suite: `tests/api.ps1`.
 - The godot-ai addon belongs in games (`scripts/mcp-setup.ps1`), never in this repo.
 - After changing a skill: `claude plugin validate .`, then try it with `claude --plugin-dir .` in a scratch project.
 

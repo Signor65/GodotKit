@@ -20,6 +20,9 @@
 - 2.3.0, after a review of the Blender workflow. A published file carries a fingerprint and a hash of its source's path; node paths and roles are compared as Godot names them, materials separately;
   publishing takes a lock, uses its own temporary file and compares the target again just before; running and hand-edited run folders are never cleaned up, also those of `verify.ps1`; `asset_check.gd` compares
   every node, allows for import settings and reports by its exit code; new mode `promote`. The import step no longer misses an older file that is put back. A GLB or PNG from 2.2.0 needs `-Replace` once.
+- 2.4.0: local API lookups (Phase 1 of two; the brief isn't in this repo). `scripts/api.ps1` for Godot, `scripts/blender-api.ps1` for Blender, both on `scripts/api-cache.ps1`, with `api_extract.gd`,
+  `blender/extract_api.py` and `blender/check_script.py` (the preflight). One line in the games' `CLAUDE.md`, examples in `godot.md` and `create.md`. `asset.ps1` and `blender-api.ps1` start Blender through one function in
+  `blender-path.ps1`. The isolation check in `tests/asset.ps1` now allows `blender-api.ps1`, and also checks that the Godot lookup and the shared file don't mention Blender and that only the two Blender commands look for it.
 
 ## Validated
 | What | How | Result |
@@ -48,6 +51,13 @@
 | `game-asset` in Claude Code 2.1.357 | Headless session that lists its skills | It can be typed, and Claude itself sees only `game-verify` and `game-release` |
 | Starters, desktop | 15 pictures looked at: 16:9, 20:9 and 4:3 each, 2D with a throwaway layout scene | Framing, anchors, camera and light right |
 | Starters, API 37 emulator | Export, install, start, picture each | Pass; pictures and manifests are portrait, landscape, landscape; the 3D scene renders. Its first picture showed only Godot's logo: on a busy PC, use `-Wait 20` |
+| `tests/api.ps1` (2.4.0) | 113 checks. 75 with prepared data and a stand-in engine: answers, exit codes, damaged and old data, failed and hanging refreshes, three builds at once, four refreshes with sixteen readers. The rest with Godot 4.8 and Blender 5.3.1 | Pass, about 35 s |
+| Godot data against the engine | 1,069 classes, 9,149 methods, 518 signals, 5,335 constants and 1,705 defaults compared with ClassDB; eight classes with `--doctool`; 1,355 links with six downloaded pages | Agree. One link has no anchor, that of an overridden default, which the lookup never shows |
+| Blender data against the engine | All 2,560 operators' arguments, members of 9 types, 3 nodes, `bmesh.ops.bevel`, `Vector.slerp`; name lookups of all sockets of the 547 nodes | Agree |
+| Lookup in a new game | The command from its `CLAUDE.md`, run in its folder from PowerShell and Bash, with a stand-in Blender in `PATH` and `BLENDER_EXE` | Answers; `new-game.ps1`, `verify.ps1` and the lookup never started Blender, and the first two made no API data |
+| Speed (this PC, medians) | Shell start included; an empty `pwsh` takes 203 ms | Building 3.7 s and 13.8 MB for Godot, 4.8 s and 9.9 MB for Blender. Lookups 450 to 560 ms, preflight 770 ms |
+| Length of answers | Counted in characters, not tokens | One member 250 to 500, a search for five 550 to 600, a class 1,850, with ancestors 4,900, Principled BSDF 2,100 |
+| The other suites after that | `tests/asset.ps1` 141 checks, `tests/verify.ps1` 70 runs with the real frameworks, `tests/new-game.ps1` | Pass |
 
 ## Findings
 - GUT ignores engine errors in `before_all`, `after_each` and autoloads, and reports a test that fails and then calls `pending()` as pending. gdUnit4 ignores `push_error` and engine errors by default.
@@ -79,8 +89,21 @@
 - A script error ends only the function it happens in. A `--script` check then goes on and can exit 0 having compared nothing, or never quit. A `Logger` that counts errors settles it.
 - Windows can't replace a file while anyone, also this process, holds it open. So the last comparison and the replacing can't be one step, and a lock only holds off this kit's own scripts.
 - A 256 px icon shown at 64 px gets jagged edges in 2D unless Mipmaps is on in its import settings.
+- `--doctool` in an empty folder writes signatures and defaults, but no descriptions. `--dump-extension-api-with-docs` has descriptions, but no property defaults and no GDScript functions. On the side it writes the complete reference
+  to the editor's cache, `editor_doc_cache-4.8.res`, which is what `api_extract.gd` reads. If a later Godot stops doing that, it falls back to the dump and calls the answers `partial`. Both commands write to the user's
+  Godot folders, so they run with `APPDATA` and `LOCALAPPDATA` set to a folder of their own.
+- Blender finds a socket by name only if it is switched on, and then the first one of that name. `inputs["A"]` of a Mix node set to RGBA is the colour, not the float. An index counts all sockets.
+- Some nodes don't return to their first sockets when a setting is set back, so each variation is measured on a new node. Godot's ClassDB lists a `Vector2` of OpenXR as an `int`.
+
+## Phase 2 handoff
+In-game development tools: runtime addon, tuning, capture, replay. Not started.
+- Tested lookup, from any folder: `pwsh -NoProfile -File "C:\Dev\GodotKit\scripts\api.ps1" -Class CharacterBody2D -Member move_and_slide`. Exit code 3 means add `-Build` once. For scripts: `-Json`, and `status`.
+- How a game finds it: `new-game.ps1` writes the kit's real path into the game's `CLAUDE.md`, so read the command there. The same path is in `.claude/settings.json` under `extraKnownMarketplaces.godotkit.source.path`. Inside
+  a skill it is `${CLAUDE_PLUGIN_ROOT}/scripts/api.ps1`. That variable isn't set in an ordinary session.
+- Useful there: runs with a time limit through `Invoke-BoundedProcess`, locks through `Open-Lock`, run folders through `New-RunFolder`. Look up `EngineDebugger`, `Engine`, `Input`, `InputEvent*`, `Performance` and `Viewport` before designing around them.
 
 ## Remaining
+- The online copy of the guide doesn't have the two lines about API lookups yet. Sandemonium's `CLAUDE.md` lacks the lookup line, because template changes are merged by hand.
 - JDK 17, only when a Play Store bundle (AAB) is needed. Debug APK export works with this machine's own settings.
 - `C:\Dev\Sandemonium\Godot\sandemonium` has the plugin, godot-ai, ETC2/ASTC import and a debug Android preset with the placeholder
   package `com.example.sandemonium`. It has an empty portrait main scene and `test/harness.gd`; it starts on the emulator. No game code yet.
@@ -90,6 +113,8 @@
 - godot-ai on a 3D scene, and its update button.
 - The installed plugin in an interactive session. A headless session in Sandemonium loaded and ran it.
 - A live Claude session that makes an asset with `/godotkit:game-asset create`: auto mode refused to start one with its tools approved in advance.
+- Whether Claude reaches for the lookup by itself in a live session, and only when it should. The command was run as written in the game's `CLAUDE.md`, not by a model.
+- API lookups for other versions than Godot 4.8 and Blender 5.3.1, for a Godot with C#, and two installs of Blender side by side with real ones. The preflight against scripts other than the kit's own and the test files.
 - Rigged characters beyond one bone, and baked textures. Blender versions other than 5.3.1. Publishing to a network drive, and from two PCs at once.
 - A release AAB, a physical phone, real performance, touch, haptics and sound.
 - Status bar, chat sidebar, notifications and herdr in an interactive session.

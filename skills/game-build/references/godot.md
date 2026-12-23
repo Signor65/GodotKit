@@ -21,6 +21,20 @@
 - `_process` for visuals, `_physics_process` for movement and rules. Multiply by `delta` once: `velocity` in `move_and_slide()` is already per second.
 - Connect signals in code or in the scene, not both; double connections cause double effects.
 
+## Looking up the API
+`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/api.ps1"` answers from the installed Godot in about half a second. Use it for a signature you don't know well, for what may differ between
+versions, and after an error that names a member. Not for calls you know. It is a reference: whether the code works, the check script shows.
+
+| Question | Arguments |
+| :- | :- |
+| A method, property, enum or constant, also an inherited one | `-Class CharacterBody2D -Member move_and_slide` |
+| A signal | `-Class Area2D -Signal body_entered` |
+| What is the name? | `-Class RenderingServer -Search texture -Limit 5`, or `-Search` alone |
+| A global function or annotation | `-Member lerp`, `-Member "@export_range"` |
+| A whole class, notes and examples | `-Class Tween`, `-Detail` |
+
+Exit code 3 means that this Godot has no data yet: repeat with `-Build` (once, a few seconds). If the answer isn't enough, open the official page it links to, which is of the same version.
+
 ## Traps
 - `godot --headless` exits 0 after parse and runtime errors. Read the output, or use the check script.
 - A new `class_name` isn't visible to a headless run until `--import` has run.

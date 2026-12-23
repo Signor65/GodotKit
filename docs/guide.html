@@ -329,6 +329,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tr><td>Godot editor</td><td>Placing things, tuning in the Inspector, playing with F5</td><td>Godot may ask to reload files Claude changed. Say yes unless you have unsaved edits.</td></tr>
 <tr><td>Live editor link (Hi-Godot)</td><td>Questions about the running game</td><td>Works while Godot is open on that project. Never press Configure for Claude Code in its dock.</td></tr>
 <tr><td>GodotKit scripts</td><td>Checks, pictures, benchmarks, Android</td><td>They work without Claude and without the editor. Logs are in <code>.godot/godotkit</code>.</td></tr>
+<tr><td>API lookup</td><td>What a Godot call is named, takes and returns in your version</td><td>Claude uses <code>scripts\api.ps1</code> when it isn't sure. It answers in half a second, without starting Godot. The first time takes a few seconds.</td></tr>
 <tr><td>Plan mode</td><td>Save changes, threads, big refactors</td><td>Shift+Tab until it shows plan mode. Skip it for small work.</td></tr>
 <tr><td><code>/rewind</code></td><td>Undoing an experiment that went wrong</td><td>It covers Claude's file edits, not everything a command changed. Git is the real safety net.</td></tr>
 <tr><td><code>/clear</code></td><td>Starting an unrelated job</td><td>Shorter sessions cost less and stay focused. <code>claude -c</code> continues the last one.</td></tr>
@@ -360,6 +361,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tr><td>Export fails</td><td>Usually a missing SDK part or preset</td><td><code>/godotkit:game-release doctor</code></td></tr>
 <tr><td>Black screen on the phone only</td><td>Often a file name with different capitals, or a filtered file</td><td>Ask Claude to read the game's log from the phone.</td></tr>
 <tr><td>"Refused to replace" a model or icon</td><td>Someone edited the file, it came from another source, or your scenes would lose a part they use</td><td>Read the reasons it lists. Use <code>-Replace</code> only if you agree with every one. Files from GodotKit 2.2.0 need it once.</td></tr>
+<tr><td>Claude uses a function that doesn't exist</td><td>It remembers another Godot version</td><td>"Look it up with <code>api.ps1</code> first." In a game made before December 2026, add that line from <code>templates\game-project\CLAUDE.md</code> to its <code>CLAUDE.md</code>.</td></tr>
 <tr><td>Claude repeats a failing fix</td><td>It lacks evidence</td><td>"Stop. Reproduce it first and show me the values."</td></tr>
 </tbody></table>
 <p style="margin-top:24px">Starting another game? Three starters (portrait, landscape and 3D) come from one command, <code>scripts\new-game.ps1</code>. The full setup is in <code>C:\Dev\GodotKit\README.md</code>.</p>

@@ -209,7 +209,7 @@ $job = [ordered]@{
 
 $before = if ($Source) { (Get-FileHash -LiteralPath $Source).Hash }
 $log = "$run\blender.log"
-$ended = Invoke-BoundedProcess $found.path @('--background', '--factory-startup', '--disable-autoexec', '--offline-mode', '--python-exit-code', '1', '--python', "$PSScriptRoot\blender\run_asset.py", '--', "$run\job.json") $TimeoutSec $log $run
+$ended = Invoke-Blender $found.path "$PSScriptRoot\blender\run_asset.py" "$run\job.json" $TimeoutSec $log $run
 $report = if (Test-Path -LiteralPath "$run\report.json") { Get-Content -LiteralPath "$run\report.json" -Raw | ConvertFrom-Json }
 
 if ($ended.timedOut) { Stop-Failed "timed out after ${TimeoutSec}s" }
@@ -217,12 +217,8 @@ if ($ended.exit -ne 0 -or -not $report) {
 	$text = [IO.File]::ReadAllLines($log)
 	$own = @($text -cmatch '^ASSET ERROR: ' | Select-Object -First 1)
 	if ($own) { Stop-Failed ($own[0] -creplace '^ASSET ERROR: ', '') }
-	# The last traceback, without the lines from inside Blender and this kit
-	$at = [array]::LastIndexOf($text, 'Traceback (most recent call last):')
-	$trace = @(if ($at -ge 0) { $text[($at + 1)..($text.Count - 1)] | Where-Object { $_.Trim() -and $_ -notmatch '^Error: script failed|^Blender ' } })
-	$place = "$($trace | Where-Object { $_ -match 'File "(.+?)", line' -and $Source -and $Matches[1] -eq $Source } | Select-Object -Last 1)".Trim()
-	$message = @($trace | Where-Object { $_ -cmatch '^[\w.]+(Error|Exception|Interrupt|Exit)\b' } | Select-Object -Last 1)
-	Stop-Failed $(if ($message) { 'the script stopped' } else { "Blender ended with exit code $($ended.exit) and no result" }) $(if ($message) { $message + $place } else { $text | Where-Object { $_.Trim() } | Select-Object -Last 8 })
+	$why = Get-BlenderError $text $Source
+	Stop-Failed $(if ($why.message) { 'the script stopped' } else { "Blender ended with exit code $($ended.exit) and no result" }) $(if ($why.message) { $why.message + $why.place } else { $text | Where-Object { $_.Trim() } | Select-Object -Last 8 })
 }
 if ($Source -and (Get-FileHash -LiteralPath $Source).Hash -ne $before) { Stop-Failed "$Source changed while Blender was running. Run it again when nothing is writing to it" }
 

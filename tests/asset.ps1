@@ -124,8 +124,10 @@ $groups = [ordered]@{
 		Assert 'one install is taken, none is explained' ($one -eq "$dir\Blender 1\blender.exe|" -and $none -match '^\|Blender not found') "$one $none"
 		Assert 'no mode: exits 2 and lists them' ((Asset @()) -eq 2 -and $out -match 'doctor, inspect, export, sprite, promote, verify') $out
 		Assert 'help' (((Get-Help "$kit\scripts\asset.ps1" -Full | Out-String) -match 'BLENDER|Blender') -and $LASTEXITCODE -ne 1)
-		$others = Get-ChildItem "$kit\scripts\*" -File -Include *.ps1, *.gd | Where-Object Name -notin 'asset.ps1', 'blender-path.ps1', 'asset_check.gd'
-		Assert 'no other script knows Blender' (-not ($others | Select-String 'blender'))
+		$others = Get-ChildItem "$kit\scripts\*" -File -Include *.ps1, *.gd | Where-Object Name -notin 'asset.ps1', 'blender-path.ps1', 'asset_check.gd', 'blender-api.ps1'
+		Assert 'no other script knows Blender, also not the Godot lookup and the cache it shares' (-not ($others | Select-String 'blender') -and 'api.ps1' -in $others.Name -and 'api-cache.ps1' -in $others.Name)
+		$takers = Get-ChildItem "$kit\scripts\*" -File -Include *.ps1 | Where-Object { $_ | Select-String 'blender-path\.ps1"|Invoke-Blender|Find-Blender' }
+		Assert '  only the two Blender commands look for it or start it' ((@($takers.Name | Sort-Object) -join ' ') -eq 'asset.ps1 blender-api.ps1 blender-path.ps1') "$($takers.Name)"
 		$always = Get-ChildItem "$kit\templates", "$kit\skills\game-[bdpvr]*" -Recurse -File -Force
 		Assert 'nor the templates and the other skills' (-not ($always | Select-String 'blender'))
 	}

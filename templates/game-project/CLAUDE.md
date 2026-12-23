@@ -29,6 +29,7 @@ Files and scripts first. Use MCP only for what they can't show: running game sta
 - Runtime errors are in `logs_read(source="editor")`. Details: `C:\Dev\GodotKit\skills\game-verify\references\runtime.md`.
 
 ## Code
+- Before an engine call you aren't sure of, or after an error that names one: `pwsh -NoProfile -File "C:\Dev\GodotKit\scripts\api.ps1" -Class Node -Member add_child` (or `-Signal`, `-Search <word>`). It has this Godot's own signatures. Not for calls you know.
 - Rules and simulation in plain classes with seeded randomness; scenes present the result.
 - Tuning values in `@export`. No new autoloads, managers or event buses without a specific need.
 

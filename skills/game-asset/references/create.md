@@ -26,6 +26,15 @@ library around it. A helper shared by several assets may be a module in the same
 - Stable, plain names for objects and materials: scenes refer to them. Avoid endings such as `-col`, `-rigid` or `-noimp`, which Godot obeys.
 - Modifiers are applied in the export only, with their viewport settings. Set `levels` and `render_levels` of a Subdivision modifier to the same number. Instances made by Geometry Nodes aren't exported: add Realize Instances.
 
+## Looking up Blender's API
+`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/blender-api.ps1"` answers from the installed Blender without starting it. Use it for names, arguments and sockets you aren't sure of, and after an error. Not for calls you know.
+
+- `-Type BevelModifier -Member segments`, `-Operator export_scene.gltf -Member export_apply`, `-Symbol bmesh.ops.bevel`, `-Symbol mathutils.Vector.slerp`, `-Search "weighted normal"`
+- `-Node ShaderNodeBsdfPrincipled` lists sockets with index, type and default. Sockets that depend on a setting: `-Node ShaderNodeMix -Set data_type=RGBA`.
+- `-CheckScript <generator.py>` compares a script's operators, keywords, enum values, node types and socket names with this Blender, without running it. Worth it for a new generator with nodes or
+  exporter arguments. It is no replacement for `-Mode inspect`, which really runs it.
+- Exit code 3: repeat with `-Build` (once per Blender version, a few seconds).
+
 ## Shape
 1. **Silhouette first.** Block out the large forms and look at the sheet. At actual size (the strip below the four views), can you tell what it is and where
    the active part is? A face that points at the ground, or a plate seen edge-on from the game camera, is the usual fault.

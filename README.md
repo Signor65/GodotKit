@@ -109,9 +109,39 @@ registers the `godot-ai` server for that folder only, and turns telemetry off. T
 
 Checked with godot-ai 4.6.2, Godot 4.8, uv 0.14 and Claude Code 2.1.356. The script needs PowerShell 7.
 
+## API lookups
+
+Two scripts answer "what is it called, what does it take, what is the default" from the engines installed on this PC, so the answer fits their version. Claude uses them for calls it isn't sure of; the hint is in
+each new game's `CLAUDE.md`. They work the same by hand:
+
+```powershell
+$api = 'C:\Dev\GodotKit\scripts\api.ps1'
+pwsh -File $api -Class CharacterBody2D -Member move_and_slide -Build     # -Build: once per Godot version, a few seconds
+pwsh -File $api -Class CharacterBody2D -Signal tree_exiting              # inherited members are found, and say from where
+pwsh -File $api -Class RenderingServer -Search texture -Limit 5
+pwsh -File $api -Class Node -Member process_mode -Detail                 # everything: all values, notes, examples
+pwsh -File $api -Status
+
+$bapi = 'C:\Dev\GodotKit\scripts\blender-api.ps1'                       # optional, needs Blender; the Godot lookup never touches it
+pwsh -File $bapi -Type BevelModifier -Member segments -Build
+pwsh -File $bapi -Operator export_scene.gltf -Member export_apply
+pwsh -File $bapi -Node ShaderNodeMix -Set data_type=RGBA
+pwsh -File $bapi -Symbol bmesh.ops.bevel
+pwsh -File $bapi -Capabilities
+pwsh -File $bapi -CheckScript C:\Dev\MyGame-art\dispenser.py            # compares names and arguments, doesn't run the script
+```
+
+- **Exit codes:** 0 answered. 1 no such name (with similar ones), or `-CheckScript` found errors. 2 could not run: bad arguments, engine not found. 3 no usable data: add `-Build`. 4 several classes
+  have that member: add `-Class`. 5 building failed; older data stays and is still used. `-Json` gives one object, with the same meaning in `status`, also for errors.
+- **The data** is in `%LOCALAPPDATA%\GodotKit\api`, one folder per engine version and install, about 14 MB for Godot and 10 MB for Blender. Lookups read only that and start no engine. When the engine file changes, its
+  old data is refused, not used. `-Refresh` makes it again; delete folders of engines you no longer have, which `-Status` lists.
+- **Where it comes from:** Godot's own class reference and API dump, and Blender's description of its types, operators and nodes with factory settings. So project classes, addons and add-ons that you turned on yourself aren't in it.
+  Some of Blender's enum values depend on the scene, and are marked as not listed.
+- **What it can't tell:** whether code works. `verify.ps1` and `asset.ps1` do that, by running it. `-CheckScript` sees literal names and values only.
+
 ## Blender assets (optional)
 
-For 3D models and rendered icons. Needs [Blender](https://www.blender.org/download/) 5.3 (`winget install BlenderFoundation.Blender`); nothing else in GodotKit uses it, and a game
+For 3D models and rendered icons. Needs [Blender](https://www.blender.org/download/) 5.3 (`winget install BlenderFoundation.Blender`); nothing else in GodotKit uses it apart from `blender-api.ps1` above, and a game
 without it misses nothing. Blender runs in the background, only when you type `game-asset` or run the script. `verify` needs only Godot.
 
 ```
@@ -207,6 +237,8 @@ They also work without Claude. Godot is found through `-Godot`, `$env:GODOT`, `C
 | `scripts/verify.ps1 -Project <dir> -Mode Quick\|Test\|Full` | Godot exits 0 even when scripts are broken. Quick imports, loads every script and scene, runs the game headless and fails on any error. Test runs GUT, gdUnit4 or plain test scripts, and catches tests that were skipped or never ran, and engine errors nobody expected. Full does both and compiles shaders. `-RequireTests` and `-Json`: see below. |
 | `scripts/new-game.ps1 -Project <dir> -PackageId <id>` | Creates a game from one of the three starters. |
 | `scripts/check.ps1 -Project <dir>` | The Quick part alone, as before. |
+| `scripts/api.ps1 -Class <name> -Member <name>` | Looks up the installed Godot's API in half a second. See "API lookups". |
+| `scripts/blender-api.ps1 -Type\|-Operator\|-Node\|-Symbol <name>` | The same for the installed Blender, and `-CheckScript` for scripts. Optional. |
 | `scripts/bench.gd` | Frame-time percentiles for a scene, with a warning when frame pacing would spoil the numbers. |
 | `scripts/shot.gd` | PNGs of a scene at any resolution, so Claude can look before commenting on visuals. |
 | `scripts/android-doctor.ps1 -Project <dir>` | Lists what is missing for an Android export. Read-only. |
@@ -247,10 +279,11 @@ claude plugin validate C:\Dev\GodotKit
 claude --plugin-dir C:\Dev\GodotKit
 pwsh -File tests\verify.ps1          # after a change to verify.ps1 or what it uses, about a minute
 pwsh -File tests\new-game.ps1        # after a change to new-game.ps1 or templates, under a minute
+pwsh -File tests\api.ps1             # after a change to api.ps1, blender-api.ps1 or what they use, under a minute
 pwsh -File tests\asset.ps1           # after a change to asset.ps1 or what it uses, about a minute and a half; needs Blender
 ```
 
-All three build throwaway projects in the temp folder. For the `verify.ps1` cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.
+All four build throwaway projects in the temp folder. Most of `api.ps1` needs neither engine; without one, its part is listed as `SKIP`. For the `verify.ps1` cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.
 Raise `version` in `.claude-plugin/plugin.json` with each release.
 
 After updating GUT or gdUnit4 (written for GUT 9.7.1 and gdUnit4 6.2.3), run `tests\verify.ps1` with both options above. GodotKit relies on these parts of them, some of them private:
@@ -263,7 +296,7 @@ After updating GUT or gdUnit4 (written for GUT 9.7.1 and gdUnit4 6.2.3), run `te
 
 If the error tracking changes, tests that provoke errors on purpose start to fail. If a status is renamed, a skipped test could count as passed, so don't skip the run with the real frameworks.
 
-When Blender is upgraded, run `tests\asset.ps1`: `scripts/blender/run_asset.py` is written for Blender 5.3 and its glTF exporter 5.3.43.
+When Blender is upgraded, run `tests\api.ps1` and `tests\asset.ps1`: `scripts/blender/run_asset.py` is written for Blender 5.3 and its glTF exporter 5.3.43.
 When Godot is upgraded, run all suites, also with the frameworks, and recheck: the SDK package list in `android-doctor.ps1`, the GUT version in
 `skills/game-verify/references/testing.md`, the path and version in both `CLAUDE.md` files, and godot-ai (`$Version` in `mcp-setup.ps1`, the tool notes in `runtime.md`). Google Play facts in
 `skills/game-release/references/play-store.md` are dated December 2026.
