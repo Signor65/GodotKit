@@ -15,6 +15,8 @@
   three starters through `new-game.ps1`, and regression suites in `tests/`. `version` in `plugin.json` starts here; games still load the kit in place.
 - 2.1.1, after a follow-up review: `run_ticks` refuses fewer than one tick; a framework run that broke is no longer left out because it also lacks the `-Target` test; a `run.ps1` summary counts wherever it is
   in the output; `new-game.ps1` only removes what it made and refuses `3d-mobile` without its scene. The README lists what the runners rely on in GUT and gdUnit4.
+- 2.2.0: the optional Blender workflow. A seventh skill, `game-asset`, typed only; `scripts/asset.ps1` with `blender-path.ps1`, `blender/run_asset.py` and
+  `asset_check.gd`; `tests/asset.ps1`; an example generator. Nothing else in the kit refers to Blender, and a test checks that. Pictures of the demo are in `docs/blender-demo`.
 
 ## Validated
 | What | How | Result |
@@ -35,6 +37,9 @@
 | The same suite (2.1.1) | 70 runs, 15 of them with the real frameworks and 20 with prepared reports | Pass; 2.1.0 failed 11 |
 | `tests/new-game.ps1` | Three starters, refusals, extras against stand-ins, `verify.ps1` with no, a passing and a failing test | Pass, twice |
 | The same suite (2.1.1) | 45 checks, now also staging folders, a half-finished move, a missing 3D scene, brackets in the path | Pass; 2.1.0 failed 4 |
+| `tests/asset.ps1` | 70 checks with Blender 5.3.1, glTF exporter 5.3.43 and Godot 4.8: no Blender, several, broken and hanging scripts, bad geometry, an artist's file, refusals, reimport, sprites | Pass |
+| Blender demo | A dispenser of 2,228 triangles, 1,132 vertices, 3 surfaces, 2 materials: contact sheets, Godot pictures, a gate test, four sizes, an icon on light and dark, the API 37 emulator | Pass; the art folder with `.gdignore` was not in the APK |
+| `game-asset` in Claude Code 2.1.357 | Headless session that lists its skills | It can be typed, and Claude itself sees only `game-verify` and `game-release` |
 | Starters, desktop | 15 pictures looked at: 16:9, 20:9 and 4:3 each, 2D with a throwaway layout scene | Framing, anchors, camera and light right |
 | Starters, API 37 emulator | Export, install, start, picture each | Pass; pictures and manifests are portrait, landscape, landscape; the 3D scene renders. Its first picture showed only Godot's logo: on a busy PC, use `-Wait 20` |
 
@@ -59,6 +64,12 @@
 - Without `--fixed-fps`, even an empty headless scene shows about 7 ms per frame.
 - First drafts of `game-design` and `game-verify` led to very long simulations and benchmarks. Both now set limits.
 
+- Blender: after merging vertices, `bmesh` has already dropped doubled faces, so they have to be counted before. A bevel wider than half a neighbouring edge collapses faces and shrinks every bevel of that call.
+- A mouth or plate that faces the ground can't be read from a camera above. The first contact sheet showed that, and no measurement would have.
+- Blender keeps separate modifier settings for viewport and render. The exporter takes the viewport's, a picture the render's, so the first contact sheets could show a smoother model than the file held.
+- Godot only warns when a scene changes a node that a new import no longer has ("has vanished"). `asset.ps1 -Mode verify` fails on it.
+- A 256 px icon shown at 64 px gets jagged edges in 2D unless Mipmaps is on in its import settings.
+
 ## Remaining
 - JDK 17, only when a Play Store bundle (AAB) is needed. Debug APK export works with this machine's own settings.
 - `C:\Dev\Sandemonium\Godot\sandemonium` has the plugin, godot-ai, ETC2/ASTC import and a debug Android preset with the placeholder
@@ -68,6 +79,8 @@
 - `mcp-setup.ps1` registering by itself from a normal terminal (inside a session it prints the command, which was used and works).
 - godot-ai on a 3D scene, and its update button.
 - The installed plugin in an interactive session. A headless session in Sandemonium loaded and ran it.
+- A live Claude session that makes an asset with `/godotkit:game-asset create`: auto mode refused to start one with its tools approved in advance.
+- Rigged characters, baked textures and `.blend` files with linked libraries. Blender versions other than 5.3.1.
 - A release AAB, a physical phone, real performance, touch, haptics and sound.
 - Status bar, chat sidebar, notifications and herdr in an interactive session.
 - ERP repo behaviour: no ERP Git repo was found under `C:\Dev`. Gitflow and Superpowers still show as enabled in `status-bar`.

@@ -1,8 +1,8 @@
 # GodotKit
 
-Six Claude Code skills for making small Godot games alone, Android first, with scripts that let Claude check its own work.
+Seven Claude Code skills for making small Godot games alone, Android first, with scripts that let Claude check its own work.
 No subagents, hooks or required workflow. Ordinary requests work without any skill; the skills add domain knowledge when you
-want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game.
+want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game, and so is [Blender](#blender-assets-optional).
 
 ## Set up this PC (once)
 
@@ -38,7 +38,7 @@ All three have the Mobile renderer, a debug Android preset for phones and the em
 
 Without the extras the command works offline and writes only the new folder. The extras are:
 - `-Git`: `git init`.
-- `-Plugin`: adds the six skills to this game (`claude plugin marketplace add C:\Dev\GodotKit --scope project`, then `claude plugin install godotkit@godotkit --scope project`).
+- `-Plugin`: adds the skills to this game (`claude plugin marketplace add C:\Dev\GodotKit --scope project`, then `claude plugin install godotkit@godotkit --scope project`).
 - `-Editor`: lets Claude use the open editor (`mcp-setup.ps1`, below). Close Godot first, and use a normal terminal, **not Claude Code**. It never runs unless you ask.
 
 If an extra fails, the game is still complete, and the command to repeat only that part is shown.
@@ -46,7 +46,7 @@ If an extra fails, the game is still complete, and the command to repeat only th
 Then:
 1. Write the one-sentence pitch at the top of `CLAUDE.md`.
 2. In Godot's Project Manager: Import, and choose the folder.
-3. Run `claude` in the folder. Type `/godotkit:` to see the six skills. With `-Editor`, `/mcp` should list `godot-ai` as connected.
+3. Run `claude` in the folder. Type `/godotkit:` to see the seven skills. With `-Editor`, `/mcp` should list `godot-ai` as connected.
 4. Try the phone build: `pwsh -File C:\Dev\GodotKit\scripts\android-test.ps1 -Project . -Avd <emulator>`. `emulator -list-avds` in the SDK's `emulator` folder shows the names.
 5. First commit, including `*.uid`, `*.import` and, if you used it, `addons/godot_ai`. For GitHub: `gh repo create <name> --private --source . --push`.
 
@@ -76,6 +76,7 @@ Ask in plain words; most work needs no skill. Claude verifies finished changes i
 | Fix a bug | `game-build debug <what you saw, when, how often>` | It should fail in a test first, then pass |
 | Catch a rare bug | `game-verify scenario <symptom>` | You get a seed and the first bad tick |
 | Improve visuals | `game-polish critique` with a screenshot, then `art`, `ui` or `feel` | Fix the worst one or two. Judge motion and sound yourself |
+| Make a 3D model or an icon | `game-asset create <what, seen from where>`, if Blender is installed | Look at the contact sheet, then at the game |
 | Look inside the running game | Open the project in Godot, `game-verify runtime <question>` | Save your scenes first |
 | Fix slowness | `game-verify perf <when it is slow>` | Measure before and after, finally on a phone |
 | Try it on Android | "Test it on the emulator", or `game-release debug` | A real phone for touch, speed and haptics |
@@ -108,6 +109,50 @@ registers the `godot-ai` server for that folder only, and turns telemetry off. T
 
 Checked with godot-ai 4.6.2, Godot 4.8, uv 0.14 and Claude Code 2.1.356. The script needs PowerShell 7.
 
+## Blender assets (optional)
+
+For 3D models and rendered icons. Needs [Blender](https://www.blender.org/download/) 5.3 (`winget install BlenderFoundation.Blender`); nothing else in GodotKit uses it, and a game
+without it misses nothing. Blender runs in the background, only when you type `game-asset` or run the script.
+
+```
+/godotkit:game-asset doctor
+/godotkit:game-asset create a stylised sand dispenser for a mobile puzzle game, viewed from above
+/godotkit:game-asset inspect the dispenser for shading, scale and Android cost
+/godotkit:game-asset export the dispenser into the game
+/godotkit:game-asset verify the exported dispenser in the actual gameplay camera
+/godotkit:game-asset sprite render the dispenser as a transparent 2D icon
+```
+
+The same without Claude:
+
+```powershell
+$asset = 'C:\Dev\GodotKit\scripts\asset.ps1'
+pwsh -File $asset -Mode inspect -Source C:\Dev\MyGame-art\dispenser.py -Set width=0.9
+pwsh -File $asset -Mode export -Source C:\Dev\MyGame-art\dispenser.py -To C:\Dev\MyGame\assets\dispenser.glb
+pwsh -File $asset -Mode verify -Project C:\Dev\MyGame -Asset res://assets/dispenser.glb -Scene res://props/dispenser.tscn
+pwsh -File $asset -Mode sprite -Source C:\Dev\MyGame-art\dispenser.py -Size 256 -Display 64 -To C:\Dev\MyGame\icons\dispenser.png
+```
+
+- **Sources** live in a folder next to the game: a generator (a Python script such as
+  [sand_dispenser.py](skills/game-asset/examples/sand_dispenser.py)) or your own `.blend`, of which only a copy is ever opened. In a `.blend`, put what belongs to the asset in a collection called `Asset`.
+- **You get** a summary with measured triangles, vertices, surfaces and textures, a contact sheet, and a GLB or PNG in the game once every check passed. A file
+  that something else made, or whose node names would change, is replaced only with `-Replace`.
+- **Scripts run with your rights.** Blender doesn't sandbox them, so use only ones you wrote or trust.
+- **Which Blender:** `-Blender`, then `BLENDER_EXE`, `PATH`, and the usual folders. With several installed and none named, it stops and lists them.
+- **Not included:** sprite sheets, baking, rigs and characters. Those need Blender itself, or an artist.
+
+**Working live in Blender with Claude** is possible with the official [Blender Lab MCP server](https://www.blender.org/lab/mcp-server/)
+([source and tool list](https://projects.blender.org/lab/blender_mcp)), which GodotKit neither installs nor registers. It needs Blender 5.1 or newer. The older community project `ahujasid/blender-mcp`, also called `mcp-for-blender`, is something else, although the names look alike.
+Blender's own warning: it runs code written by the AI "without any guards in place to protect your data from removal or being sent to a remote location". That it only listens on this PC, or is registered
+for one project, doesn't change that. If you want it:
+
+- Use a separate Claude session just for that, never the everyday one, and work on a copy of the file.
+- Use a virtual machine, or a system without access to sensitive data, as Blender recommends.
+- Leave the add-on's auto-start off, and stop its server in the add-on's preferences when you are done.
+- End that Claude session too. Closing Blender isn't enough: some of the tools start a Blender of their own in the background and run code in it.
+
+For anything you will repeat, a generator is the better tool.
+
 ## What Claude checks by itself
 
 The game's `CLAUDE.md` tells Claude to verify each finished change with the cheapest check that could fail: nothing for docs, a quick headless run for a tuned value, focused tests for rules, a rendered picture for visuals,
@@ -125,8 +170,9 @@ The first word can be a mode; leave it out and Claude infers it. Each mode loads
 | `game-polish` | art, ui, critique, feel, audio | No |
 | `game-verify` | test, scenario, regression, runtime, perf, compare, visual, device, playtest | Yes, for testing, investigation and performance questions |
 | `game-release` | doctor, debug, install, release, readiness | Yes, for Android builds and readiness |
+| `game-asset` | doctor, create, inspect, export, verify, sprite | No |
 
-The first four run only when you type them, so they cost no context otherwise. The last two start by themselves because
+The five marked No run only when you type them, so they cost no context otherwise. The other two start by themselves because
 guessing goes wrong there: measuring correctly and exporting for Android both have traps.
 
 ```
@@ -160,6 +206,7 @@ They also work without Claude. Godot is found through `-Godot`, `$env:GODOT`, `C
 | `scripts/android-doctor.ps1 -Project <dir>` | Lists what is missing for an Android export. Read-only. |
 | `scripts/android-test.ps1 -Project <dir> -Avd <name>` | Exports, installs, starts and checks a debug APK on an emulator without a window, or on a phone with `-Serial`. |
 | `scripts/mcp-setup.ps1 -Project <dir>` | Sets up the editor connection above. |
+| `scripts/asset.ps1 -Mode <mode>` | Builds, checks, draws and publishes Blender assets, and compares the imported result with the file. See above. |
 | `templates/tests/harness.gd` | Test base for a game without a framework: copy to `test/`. |
 
 **`verify.ps1` exit codes:** 0 passed. 1 something failed. 2 it could not run: bad arguments, no project, no Godot, or tests were asked for and nothing shows that any ran. 1 wins over 2.
@@ -194,9 +241,10 @@ claude plugin validate C:\Dev\GodotKit
 claude --plugin-dir C:\Dev\GodotKit
 pwsh -File tests\verify.ps1          # after a change to verify.ps1 or what it uses, about a minute
 pwsh -File tests\new-game.ps1        # after a change to new-game.ps1 or templates, under a minute
+pwsh -File tests\asset.ps1           # after a change to asset.ps1 or what it uses, about a minute; needs Blender
 ```
 
-Both suites build throwaway projects in the temp folder. For the cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.
+All three build throwaway projects in the temp folder. For the `verify.ps1` cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.
 Raise `version` in `.claude-plugin/plugin.json` with each release.
 
 After updating GUT or gdUnit4 (written for GUT 9.7.1 and gdUnit4 6.2.3), run `tests\verify.ps1` with both options above. GodotKit relies on these parts of them, some of them private:
@@ -209,6 +257,7 @@ After updating GUT or gdUnit4 (written for GUT 9.7.1 and gdUnit4 6.2.3), run `te
 
 If the error tracking changes, tests that provoke errors on purpose start to fail. If a status is renamed, a skipped test could count as passed, so don't skip the run with the real frameworks.
 
-When Godot is upgraded, run both suites, also with the frameworks, and recheck: the SDK package list in `android-doctor.ps1`, the GUT version in
+When Blender is upgraded, run `tests\asset.ps1`: `scripts/blender/run_asset.py` is written for Blender 5.3 and its glTF exporter 5.3.43.
+When Godot is upgraded, run all suites, also with the frameworks, and recheck: the SDK package list in `android-doctor.ps1`, the GUT version in
 `skills/game-verify/references/testing.md`, the path and version in both `CLAUDE.md` files, and godot-ai (`$Version` in `mcp-setup.ps1`, the tool notes in `runtime.md`). Google Play facts in
 `skills/game-release/references/play-store.md` are dated December 2026.
