@@ -2,23 +2,23 @@ extends RefCounted
 ## Named sets of changed settings in user://devtools/presets, one JSON file each. Loading one gives exactly what was saved: settings that it doesn't name go
 ## back to their defaults. A preset with a value that isn't allowed changes nothing.
 
-const Files := preload("files.gd")
-const Values := preload("values.gd")
+const DevFiles := preload("files.gd")
+const DevValues := preload("values.gd")
 const SCHEMA := 1
 
-var _values: Values
+var _values: DevValues
 var _project: String
 
 
-func _init(values: Values, project: String) -> void:
+func _init(values: DevValues, project: String) -> void:
 	_values = values
 	_project = project
 
 
 static func names() -> Array[String]:
 	var found: Array[String] = []
-	for file in DirAccess.get_files_at(Files.PRESETS) if DirAccess.dir_exists_absolute(Files.PRESETS) else PackedStringArray():
-		if file.ends_with(".json") and Files.is_name(file.get_basename()):
+	for file in DirAccess.get_files_at(DevFiles.PRESETS) if DirAccess.dir_exists_absolute(DevFiles.PRESETS) else PackedStringArray():
+		if file.ends_with(".json") and DevFiles.is_name(file.get_basename()):
 			found.append(file.get_basename())
 	return found
 
@@ -31,22 +31,22 @@ func describe(name: String, extra := {}) -> Dictionary:
 		if not _values.about(id).read_only:
 			values[id] = _values.to_json(id, _values.read(id))
 			defaults[id] = _values.to_json(id, _values.about(id).default)
-	var data := {"schema": SCHEMA, "kind": "godotkit.preset", "project_id": _project, "game": str(ProjectSettings.get_setting("application/config/name", "")), "name": name, "saved": Files.now_text(), "values": values, "defaults": defaults}
+	var data := {"schema": SCHEMA, "kind": "godotkit.preset", "project_id": _project, "game": str(ProjectSettings.get_setting("application/config/name", "")), "name": name, "saved": DevFiles.now_text(), "values": values, "defaults": defaults}
 	data.merge(extra)
 	return data
 
 
 func save(name: String, extra := {}) -> String:
-	if not Files.is_name(name):
+	if not DevFiles.is_name(name):
 		return "'%s' can't be a preset name: letters, digits, - and _, up to 64" % name
-	return Files.write_json("%s/%s.json" % [Files.PRESETS, name], describe(name, extra))
+	return DevFiles.write_json("%s/%s.json" % [DevFiles.PRESETS, name], describe(name, extra))
 
 
 ## Returns {"data": ...} or {"error": ...}
 func read(name: String) -> Dictionary:
-	if not Files.is_name(name):
+	if not DevFiles.is_name(name):
 		return {"error": "'%s' isn't a preset name" % name}
-	var found := Files.read_json("%s/%s.json" % [Files.PRESETS, name])
+	var found := DevFiles.read_json("%s/%s.json" % [DevFiles.PRESETS, name])
 	if found.has("error"):
 		return found
 	var wrong := judge(found.data)
@@ -125,4 +125,4 @@ func compare(a: String, b: String) -> Dictionary:
 static func _equal(a: Variant, b: Variant) -> bool:
 	if a is Array and b is Array and a.size() == b.size():
 		return range(a.size()).all(func(i: int) -> bool: return _equal(a[i], b[i]))
-	return Values._same(a, b)
+	return DevValues._same(a, b)

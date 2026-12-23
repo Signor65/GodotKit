@@ -4,7 +4,7 @@ extends RefCounted
 
 signal changed(id: String)
 
-const Files := preload("files.gd")
+const DevFiles := preload("files.gd")
 const KEYS: Array[String] = ["get", "set", "label", "group", "help", "type", "min", "max", "step", "unit", "options", "default", "check", "restart", "aliases", "source", "owner"]
 const TYPES := {TYPE_BOOL: "bool", TYPE_INT: "int", TYPE_FLOAT: "float", TYPE_COLOR: "color", TYPE_VECTOR2: "vector2", TYPE_VECTOR3: "vector3", TYPE_VECTOR2I: "vector2i", TYPE_VECTOR3I: "vector3i", TYPE_STRING: "option"}
 
@@ -19,7 +19,7 @@ var _wanted := {}
 
 ## Returns "" or why this can't be offered.
 func add(id: String, about: Dictionary, owner: Object) -> String:
-	if not Files.is_id(id):
+	if not DevFiles.is_id(id):
 		return "'%s' isn't a usable id: lower case, digits, _ and dots" % id
 	for key: Variant in about:
 		if key not in KEYS:

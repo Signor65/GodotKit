@@ -66,6 +66,14 @@ function New-Fixture([string]$Name) {
 	Copy-Item "$kit\templates\tests\harness.gd" "$project\test"
 	return $project
 }
+# In a type, a game's class_name wins over a script's own constant, and an inner class can't share its name. So the addon's names start with Dev, and this gives the game classes with the plain names.
+function Add-PlainNames([string]$Project) {
+	$text = (Get-ChildItem "$kit\addons\godotkit_devtools" -Recurse -Filter *.gd | Get-Content -Raw) -join "`n"
+	$own = @([regex]::Matches($text, '(?m)^(?:const (?=\w+ := preload)|class )(\w+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+	Assert 'every script and class of the addon has a name that starts with Dev' ($own.Count -gt 10 -and -not ($own -cnotmatch '^Dev[A-Z]')) ($own -join ', ')
+	[void](New-Item -ItemType Directory "$Project\names")
+	foreach ($name in $own -creplace '^Dev', '') { Set-Content "$Project\names\$($name.ToLower()).gd" "class_name $name`nextends Node" }
+}
 function Use-UserFolder([string]$Name) { $env:APPDATA = "$root\user $Name"; [void](New-Item -ItemType Directory -Force $env:APPDATA) }
 function Get-Tree([string]$Folder) { (Get-ChildItem -LiteralPath $Folder -Recurse -File -Force | Where-Object FullName -notmatch '\\\.godot\\' | Sort-Object FullName | ForEach-Object { "$($_.FullName.Substring($Folder.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }) -join "`n" }
 function Start-Godot([string[]]$With, [string]$Log) { return Start-Process $godot (($With | ForEach-Object { ConvertTo-Argument $_ }) -join ' ') -PassThru -WindowStyle Hidden -RedirectStandardOutput $Log -RedirectStandardError "$Log.err" }
@@ -83,6 +91,7 @@ try {
 		'engine' {
 			$project = New-Fixture 'game'
 			Assert 'install' ((Invoke-Kit 'devtools.ps1' '-Project', $project, '-Install') -eq 0) $out
+			Add-PlainNames $project
 			$import = Start-Godot @('--headless', '--path', $project, '--import') "$root\import.log"; $import.WaitForExit()
 			Assert 'the addon imports without errors or warnings' ((Get-Content "$root\import.log", "$root\import.log.err" -Raw) -join '' -cnotmatch '(^|\W)(ERROR|WARNING):') ((Get-Content "$root\import.log", "$root\import.log.err" -Raw) -join '')
 			$parts = 'values', 'presets', 'metrics', 'scenarios', 'recording', 'payloads', 'replay', 'evidence', 'captures', 'retention'
@@ -92,6 +101,7 @@ try {
 		'window' {
 			$project = New-Fixture 'game'
 			Assert 'install' ((Invoke-Kit 'devtools.ps1' '-Project', $project, '-Install') -eq 0) $out
+			Add-PlainNames $project
 			$import = Start-Godot @('--headless', '--path', $project, '--import') "$root\import.log"; $import.WaitForExit()
 			$sizes = [ordered]@{ portrait = '540x960'; landscape = '1000x560' }
 			$running = foreach ($name in $sizes.Keys) {

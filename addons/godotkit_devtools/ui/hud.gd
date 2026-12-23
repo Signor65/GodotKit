@@ -1,7 +1,7 @@
 extends Control
 ## Drawn over the game without taking any input: a few metrics, a short message, and that the tools hold the game. Redraws only when something changed.
 
-const Look := preload("look.gd")
+const DevLook := preload("look.gd")
 
 var tools: Node
 var unit := 1.0
@@ -37,9 +37,9 @@ func _draw() -> void:
 		var rows: Array[Array] = []
 		for id: String in tools.metrics.ids():
 			if tools.metrics.about(id).pin:
-				rows.append([tools.metrics.about(id).label, tools.metrics.text(id), [Look.TEXT, Look.CHANGED, Look.BAD][tools.metrics.level(id)]])
+				rows.append([tools.metrics.about(id).label, tools.metrics.text(id), [DevLook.TEXT, DevLook.CHANGED, DevLook.BAD][tools.metrics.level(id)]])
 		if tools.failure:
-			rows.append(["Failed at", str(tools.failure.tick), Look.BAD])
+			rows.append(["Failed at", str(tools.failure.tick), DevLook.BAD])
 		var left := 0.0
 		var right := 0.0
 		for row in rows:
@@ -49,7 +49,7 @@ func _draw() -> void:
 		draw_style_box(_back(0.78), area)
 		var y := area.position.y + 6 * unit + font.get_ascent(small)
 		for row in rows:
-			draw_string(font, Vector2(area.position.x + 10 * unit, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, small, Look.MUTED)
+			draw_string(font, Vector2(area.position.x + 10 * unit, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, small, DevLook.MUTED)
 			draw_string(font, Vector2(area.end.x - 10 * unit - right, y), row[1], HORIZONTAL_ALIGNMENT_RIGHT, right, small, row[2])
 			y += line
 		top = area.end.y + 8 * unit
@@ -62,10 +62,10 @@ func _draw() -> void:
 		if metrics_on and inset.size.x < 600 * unit:
 			area.position.y = top
 		draw_style_box(_back(0.94), area)
-		draw_multiline_string(font, area.position + Vector2(14 * unit, 8 * unit + font.get_ascent(big)), _text, HORIZONTAL_ALIGNMENT_CENTER, box.x, big, -1, Look.BAD if _bad else Look.TEXT)
+		draw_multiline_string(font, area.position + Vector2(14 * unit, 8 * unit + font.get_ascent(big)), _text, HORIZONTAL_ALIGNMENT_CENTER, box.x, big, -1, DevLook.BAD if _bad else DevLook.TEXT)
 
 
 func _back(alpha: float) -> StyleBoxFlat:
-	var style := Look.box(Color(Look.BACK, alpha), roundi(8 * unit))
+	var style := DevLook.box(Color(DevLook.BACK, alpha), roundi(8 * unit))
 	style.anti_aliasing_size = 1.0
 	return style

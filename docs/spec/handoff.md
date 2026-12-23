@@ -33,6 +33,7 @@
   there and held. What lacks is in `lacks`. The adapter's optional `hash` gives that proof; the fixture has one. An error, a failed entry, a crash or a late log error can't end green. Captures are only removed when they are provably
   this game's and hold nothing else. Data of commands and events is copied. PowerShell 7.5 is now the minimum of every script that needs 7 (`ConvertFrom-Json -DateKind`); an older one is refused before anything happens. `check.ps1`, `verify.ps1` and the Android scripts still name no version. The installer's swap folder says whose it is; similar names are left alone.
   Form of captures: unchanged, still schema 1.
+- 2.5.2; the addon is 1.1.1. A game with a class of its own called `Hud`, `Player`, `Clock` or like any other script or class of the addon broke the tools. All of those names in the addon now start with `Dev`, and `tests/devtools.ps1` runs its engine and window groups in a game that has the plain ones.
 
 ## Validated
 | What | How | Result |
@@ -85,6 +86,7 @@
 | Overhead (2.5.1, same PC and fixture) | As for 2.5.0, plus a `hash` every tick, and a command and an event with a stroke of 32 points every tick | As before: idle 0.017 ms and 2.6 us a tick, recording 0.023 ms and 4.8 us, capture 3 ms. With `hash` 6.7 us a tick (0.7 KB state). With strokes 24 us a tick and 689 KB for 30 s |
 | The other suites (2.5.1) | `tests/verify.ps1` with the real frameworks, `tests/api.ps1`, `tests/new-game.ps1`, `tests/asset.ps1` | Pass: 70 runs, 217 checks, all starters, 141 checks. With all of them at once, one Godot died at the start of an import (exit `0xC06D007F`, no output); `tests/verify.ps1` alone passed |
 | `tests/devtools-android.ps1` (2.5.1) | 23 checks again, now with every tick compared between phone and PC | Pass, under four minutes. The numbers of all ticks were the same on both |
+| `tests/devtools.ps1` (2.5.2) | The full suite after the renaming, then the engine and window groups again with a game class for each of the addon's plain names, 321 and 98 checks. The old addon doesn't load in such a game | Pass. The other suites and the Android one weren't run: nothing they cover changed |
 
 ## Findings
 - GUT ignores engine errors in `before_all`, `after_each` and autoloads, and reports a test that fails and then calls `pending()` as pending. gdUnit4 ignores `push_error` and engine errors by default.
@@ -139,7 +141,7 @@
 ## Remaining
 - JDK 17, only when a Play Store bundle (AAB) is needed. Debug APK export works with this machine's own settings.
 - `C:\Dev\Sandemonium\Godot\sandemonium` has the plugin, godot-ai, ETC2/ASTC import and a debug Android preset with the placeholder
-  package `com.example.sandemonium`. It has an empty portrait main scene and `test/harness.gd`; it starts on the emulator. No game code yet.
+  package `com.example.sandemonium`. Its first playable version is in, with the in-game tools 1.1.1; what was measured and what is open is in its `docs/playtest.md`. Not tried on a phone yet.
 
 ## Not verified
 - The in-game tools on a physical phone: touch feel, frame cost, a real keyboard app. On iOS, on the web and in C# games.

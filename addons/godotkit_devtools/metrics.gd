@@ -2,7 +2,7 @@ extends RefCounted
 ## Numbers and labels that say how the game is doing. The game offers getters. They are called only a few times a second, and only while someone looks, records
 ## or captures. Numbers are also custom monitors of Godot, so its profiler and bench.gd see the same ones.
 
-const Files := preload("files.gd")
+const DevFiles := preload("files.gd")
 const KEYS: Array[String] = ["get", "label", "unit", "kind", "warn", "bad", "below", "pin", "owner"]
 const HISTORY := 120
 
@@ -25,7 +25,7 @@ func _init() -> void:
 
 
 func add(id: String, about: Dictionary, owner: Object, monitor := true) -> String:
-	if not Files.is_id(id):
+	if not DevFiles.is_id(id):
 		return "'%s' isn't a usable id: lower case, digits, _ and dots" % id
 	for key: Variant in about:
 		if key not in KEYS:

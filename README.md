@@ -140,6 +140,7 @@ Then ask Claude: "Register the falling speed and the board with the in-game tool
 - **"Fixed" means proven.** The replay compares every tick up to the failure, and the same check has to run there and hold. For that, the adapter gives the simulation a `hash`; without it, the replay says `INCONCLUSIVE` and the test decides.
 - **Releases don't have it.** A release export leaves the addon and `devtools/` out. `devtools.ps1 -Project $game -CheckPackage <file>` proves it for the file you are about to upload.
 - **Captures can be personal**: they hold pictures and details of the device. They stay on this PC, outside the project; don't commit them. The 20 newest of a game are kept, and protected ones; nothing of another game is ever removed.
+- **Your class names are free.** The addon's own scripts and classes all start with `Dev`. Before addon 1.1.1, a game with a class called `Hud`, `Player` or `Clock` broke the tools: `devtools.ps1 -Project $game -Update` fixes that.
 - **In Git** belong `addons/godotkit_devtools` and `devtools/`. `-Remove` takes out the addon and keeps `devtools/`, presets and captures.
 - **Cost** in a small test game on this PC: 0.02 ms a frame when it isn't used, 0.02 to 0.3 ms once a second for recording, 3 ms for a capture. All numbers are in [docs/spec/handoff.md](docs/spec/handoff.md); a phone wasn't measured.
 

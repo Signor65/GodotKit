@@ -2,7 +2,7 @@ extends RefCounted
 ## What play.ps1 and capture.ps1 ask for, as arguments behind "--". Only names that the game registered and numbers are accepted: no paths, code or method names.
 ## The answer is one line on the output: DEVTOOLS {json}
 
-const Files := preload("files.gd")
+const DevFiles := preload("files.gd")
 const PREFIX := "--devtools-"
 const KNOWN: Array[String] = ["list", "scenario", "seed", "preset", "ticks", "until", "timeout", "run", "replay", "stop-at", "pace", "capture"]
 ## The verdicts of a replay that a caller may take for "all is well"

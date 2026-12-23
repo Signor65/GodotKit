@@ -154,7 +154,7 @@ static func padded(child: Control, side := 12, top := 0) -> MarginContainer:
 
 
 ## On or off
-class Switch extends Button:
+class DevSwitch extends Button:
 	func _init(action: Callable) -> void:
 		toggle_mode = true
 		custom_minimum_size = Vector2(46, TOUCH - 4)
@@ -172,7 +172,7 @@ class Switch extends Button:
 
 
 ## A small curve of the last values, with an optional line at a limit
-class Graph extends Control:
+class DevGraph extends Control:
 	var values := PackedFloat32Array()
 	var limit := 0.0
 	var color := ACCENT

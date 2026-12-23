@@ -9,17 +9,17 @@ extends Node
 signal scene_registered
 signal updated
 
-const Files := preload("files.gd")
-const Values := preload("values.gd")
-const Presets := preload("presets.gd")
-const Metrics := preload("metrics.gd")
-const Simulation := preload("simulation.gd")
-const Recorder := preload("recorder.gd")
-const Player := preload("player.gd")
-const Clock := preload("clock.gd")
-const Captures := preload("captures.gd")
-const ErrorLog := preload("error_log.gd")
-const CommandLine := preload("command_line.gd")
+const DevFiles := preload("files.gd")
+const DevValues := preload("values.gd")
+const DevPresets := preload("presets.gd")
+const DevMetrics := preload("metrics.gd")
+const DevSimulation := preload("simulation.gd")
+const DevRecorder := preload("recorder.gd")
+const DevPlayer := preload("player.gd")
+const DevClock := preload("clock.gd")
+const DevCaptures := preload("captures.gd")
+const DevErrorLog := preload("error_log.gd")
+const DevCommandLine := preload("command_line.gd")
 const DEFAULTS := {"record": false, "history_seconds": 30.0, "history_mb": 8.0, "checkpoint_seconds": 1.0, "metrics_per_second": 4.0, "keep_captures": 20, "ui_scale": 1.0, "touch_button": true, "scenes": [],
 	"shortcuts": {"capture": "F2", "panel": "F3", "keyboard": "Shift+F3", "metrics": "F4", "pause": "F9", "step": "F10"}}
 const SCENARIO_KEYS: Array[String] = ["about", "tags", "scene", "start", "seed", "ticks", "until", "commands"]
@@ -27,14 +27,14 @@ const SCENARIO_KEYS: Array[String] = ["about", "tags", "scene", "start", "seed",
 var project_id := ""
 var config := DEFAULTS.duplicate(true)
 var problems: Array[String] = []
-var values := Values.new()
-var metrics := Metrics.new()
-var recorder := Recorder.new(values)
-var presets: Presets
-var player: Player
-var clock: Clock
-var errors: ErrorLog
-var sim: Simulation
+var values := DevValues.new()
+var metrics := DevMetrics.new()
+var recorder := DevRecorder.new(values)
+var presets: DevPresets
+var player: DevPlayer
+var clock: DevClock
+var errors: DevErrorLog
+var sim: DevSimulation
 var scenarios := {}
 var checks := {}
 var conditions := {}
@@ -67,29 +67,29 @@ func _ready() -> void:
 	if not OS.is_debug_build():
 		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	errors = ErrorLog.new()
+	errors = DevErrorLog.new()
 	OS.add_logger(errors)
-	clock = Clock.new(get_tree())
-	player = Player.new(self)
+	clock = DevClock.new(get_tree())
+	player = DevPlayer.new(self)
 	_read_config()
-	presets = Presets.new(values, project_id)
+	presets = DevPresets.new(values, project_id)
 	values.changed.connect(_on_value_changed)
 	set_process(false)
 	get_tree().scene_changed.connect(_on_scene_changed)
-	if ResourceLoader.exists(Files.ADAPTER):
-		var script := load(Files.ADAPTER) as GDScript
+	if ResourceLoader.exists(DevFiles.ADAPTER):
+		var script := load(DevFiles.ADAPTER) as GDScript
 		if script and script.can_instantiate():
 			_adapter = script.new()
 		if _adapter and _adapter.has_method("setup"):
 			_adapter.setup(self)
-	if CommandLine.answer_at_once(self):
+	if DevCommandLine.answer_at_once(self):
 		return
 	await get_tree().process_frame
 	if _scene == null:
 		_on_scene_changed()
 	if DisplayServer.get_name() != "headless":
 		show_overlay()
-	CommandLine.run(self)
+	DevCommandLine.run(self)
 
 
 func _exit_tree() -> void:
@@ -100,7 +100,7 @@ func _exit_tree() -> void:
 
 func _read_config() -> void:
 	recording_wanted = false
-	var read := Files.read_json(Files.CONFIG)
+	var read := DevFiles.read_json(DevFiles.CONFIG)
 	if read.has("error"):
 		problems.append("%s. Run devtools.ps1 -Status" % read.error)
 		return
@@ -143,7 +143,7 @@ func metric(id: String, about: Dictionary) -> void:
 
 ## A start position: about, tags, scene, start func(root, run) with run.seed, seed, ticks, until, commands [[tick, name, data]]
 func scenario(id: String, about: Dictionary) -> void:
-	var wrong := _known(about, SCENARIO_KEYS) if Files.is_id(id) else "this isn't a usable id"
+	var wrong := _known(about, SCENARIO_KEYS) if DevFiles.is_id(id) else "this isn't a usable id"
 	if not wrong and about.has("scene") and not ResourceLoader.exists(str(about.scene), "PackedScene"):
 		wrong = "there is no scene %s" % about.scene
 	if not wrong:
@@ -154,7 +154,7 @@ func scenario(id: String, about: Dictionary) -> void:
 ## A rule that must always hold: get func() -> String, "" while it does. Looked at after every tick, or every `every` ticks.
 func check(id: String, about: Dictionary) -> void:
 	var every: Variant = about.get("every", 1)
-	if not Files.is_whole(every) or every < 1:
+	if not DevFiles.is_whole(every) or every < 1:
 		_told("check", id, "'every' is a number of ticks, so a whole number from 1 on, not %s" % every)
 		return
 	about = about.duplicate()
@@ -174,7 +174,7 @@ func view(id: String, about: Dictionary) -> void:
 
 ## Ticks, state and commands of the game: see simulation.gd. Call ticked() after each tick, and command() when a tick uses a command.
 func simulation(about: Dictionary) -> void:
-	var made := Simulation.new()
+	var made := DevSimulation.new()
 	var wrong := made.setup(about)
 	_told("simulation", "", wrong)
 	if wrong:
@@ -252,7 +252,7 @@ func _known(about: Dictionary, keys: Array) -> String:
 
 
 func _offer(what: String, list: Dictionary, id: String, about: Dictionary, needed: String, keys: Array) -> void:
-	var wrong := _known(about, keys) if Files.is_id(id) else "this isn't a usable id"
+	var wrong := _known(about, keys) if DevFiles.is_id(id) else "this isn't a usable id"
 	if not wrong and list.has(id):
 		wrong = "it is already registered"
 	if not wrong and not Callable(about.get(needed, Callable())).is_valid():
@@ -469,7 +469,7 @@ func capture(note := "") -> Dictionary:
 		clock.release()
 	evidence.report.took = {"state_ms": snappedf(gathered / 1000.0, 0.01), "with_picture_ms": snappedf((Time.get_ticks_usec() - from) / 1000.0, 0.01)}
 	var done := {}
-	var task := WorkerThreadPool.add_task(func() -> void: done.merge(Captures.write(evidence, image, int(config.keep_captures))))
+	var task := WorkerThreadPool.add_task(func() -> void: done.merge(DevCaptures.write(evidence, image, int(config.keep_captures))))
 	while not WorkerThreadPool.is_task_completed(task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(task)
@@ -492,9 +492,9 @@ func _collect(note: String, paused: bool) -> Dictionary:
 	var screen := DisplayServer.window_get_current_screen()
 	var frame := metrics.frame_stats()
 	var report := {
-		"schema": Captures.SCHEMA, "kind": "godotkit.capture", "id": Files.new_id(), "time": Files.now_text(), "note": note, "protected": false,
+		"schema": DevCaptures.SCHEMA, "kind": "godotkit.capture", "id": DevFiles.new_id(), "time": DevFiles.now_text(), "note": note, "protected": false,
 		"project": {"id": project_id, "name": str(ProjectSettings.get_setting("application/config/name", "")), "version": str(ProjectSettings.get_setting("application/config/version", ""))},
-		"tools": Files.VERSION, "engine": Engine.get_version_info().string, "debug_build": OS.is_debug_build(), "scene": _scene.scene_file_path if _scene else "",
+		"tools": DevFiles.VERSION, "engine": Engine.get_version_info().string, "debug_build": OS.is_debug_build(), "scene": _scene.scene_file_path if _scene else "",
 		"scenario": active.get("id"), "seed": active.get("seed") if active else sim.current_seed() if sim else null, "preset": active.get("preset") if active else null, "changed_settings": {},
 		"tick": sim.tick() if sim else null, "paused": paused, "speed": Engine.time_scale,
 		"failure": failure if failure else null,
@@ -564,7 +564,7 @@ func run(what: String, with := {}) -> Dictionary:
 			var wrong: String = value[1] if value[1] else values.apply(with.id, value[0])
 			result = {"error": wrong} if wrong else {"id": with.id, "value": values.to_json(with.id, values.read(with.id)), "after_restart": values.pending.has(with.id)}
 		"reset": result = {"failed": values.reset(with.get("ids", values.changed_ids()))}
-		"presets": result = {"presets": Presets.names()}
+		"presets": result = {"presets": DevPresets.names()}
 		"save_preset":
 			var wrong := presets.save(str(with.get("name")), {"note": str(with.get("note", ""))})
 			result = {"error": wrong} if wrong else {"name": with.name, "changed": values.changed_ids()}
@@ -585,7 +585,7 @@ func run(what: String, with := {}) -> Dictionary:
 			metrics.sample()
 			result = {"metrics": metrics.summary()}
 		"capture": result = await capture(str(with.get("note", "")))
-		"captures": result = {"captures": Captures.list(project_id).map(func(one: Dictionary) -> Dictionary: return {"id": one.id, "note": one.report.get("note", ""), "tick": one.report.get("tick"), "failure": one.report.get("failure"), "error": one.error})}
+		"captures": result = {"captures": DevCaptures.list(project_id).map(func(one: Dictionary) -> Dictionary: return {"id": one.id, "note": one.report.get("note", ""), "tick": one.report.get("tick"), "failure": one.report.get("failure"), "error": one.error})}
 		"replay": result = await replay(str(with.get("id")), int(with.get("stop_at", -1)), float(with.get("timeout", 60.0)), float(with.get("pace", 0.0)))
 		"result": return last_result
 		_: result = {"error": "there is no '%s'. There are: status, values, set, reset, presets, save_preset, load_preset, compare_presets, scenarios, start, restart, pause, resume, speed, step, run, stop, record, metrics, capture, captures, replay, result" % what}
@@ -602,7 +602,7 @@ func _run_ticks(with: Dictionary, usual: int) -> Dictionary:
 
 
 func status() -> Dictionary:
-	return {"game": str(ProjectSettings.get_setting("application/config/name", "")), "project_id": project_id, "tools": Files.VERSION, "scene": _scene.scene_file_path if _scene else "", "scenario": active, "tick": sim.tick() if sim else null,
+	return {"game": str(ProjectSettings.get_setting("application/config/name", "")), "project_id": project_id, "tools": DevFiles.VERSION, "scene": _scene.scene_file_path if _scene else "", "scenario": active, "tick": sim.tick() if sim else null,
 		"paused": get_tree().paused, "held_by_tools": clock.held, "speed": clock.speed, "changed": values.changed_ids(), "after_restart": values.pending.keys(), "failure": failure, "support": sim.support() if sim else {}, "recording": recorder.window(),
 		"counts": {"settings": values.ids().size(), "metrics": metrics.ids().size(), "scenarios": scenarios.size(), "checks": checks.size()}, "conditions": conditions.keys(), "errors": errors.count(), "problems": problems}
 
@@ -618,13 +618,13 @@ func replay(id: String, stop_at := -1, timeout := 60.0, pace := 0.0) -> Dictiona
 	if player.running or _capturing:
 		return {"verdict": "incompatible", "error": "something is running already"}
 	# Whatever is wrong with the capture is found before the running game is touched
-	var found := Captures.find(id, project_id)
+	var found := DevCaptures.find(id, project_id)
 	if found.error:
 		return {"verdict": "incompatible", "error": found.error if not found.folder else "%s: %s" % [id, found.error]}
-	var data := Files.read_json(found.folder + "/replay.json")
+	var data := DevFiles.read_json(found.folder + "/replay.json")
 	if data.has("error"):
 		return {"verdict": "incompatible", "error": "it has no recording: %s" % (found.report.support.get("reason") if found.report.support.get("reason") else data.error)}
-	var unusable := Captures.judge_replay(data.data, project_id)
+	var unusable := DevCaptures.judge_replay(data.data, project_id)
 	var scene := str(data.data.get("scene", ""))
 	if not unusable and str(data.data.get("capture")) != id:
 		unusable = "its recording is that of another capture (%s)" % data.data.get("capture")
@@ -641,10 +641,10 @@ func replay(id: String, stop_at := -1, timeout := 60.0, pace := 0.0) -> Dictiona
 		return {"verdict": "incompatible", "error": wrong}
 	clock.hold()
 	var recorded := recording_wanted
-	var result := await player.replay(data.data, Files.read_json(found.folder + "/states.json").get("data", {}), stop_at, timeout, pace)
+	var result := await player.replay(data.data, DevFiles.read_json(found.folder + "/states.json").get("data", {}), stop_at, timeout, pace)
 	recording_wanted = recorded
 	result.errors = errors.watched()
-	result.merge(CommandLine.judge(result, data.data, Files.identify_code()))
+	result.merge(DevCommandLine.judge(result, data.data, DevFiles.identify_code()))
 	result.id = id
 	last_result = result
 	updated.emit()

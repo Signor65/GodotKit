@@ -6,9 +6,9 @@ extends RefCounted
 ## its entries, and what is left always starts with a checkpoint. If memory runs short the window gets shorter, and says so. After a failed check it runs on
 ## for a third of its length and then keeps what it has, so that the ticks before the failure can't roll out.
 
-const Files := preload("files.gd")
-const Simulation := preload("simulation.gd")
-const Values := preload("values.gd")
+const DevFiles := preload("files.gd")
+const DevSimulation := preload("simulation.gd")
+const DevValues := preload("values.gd")
 
 var seconds := 30.0
 var limit := 8 * 1024 * 1024
@@ -26,27 +26,27 @@ var events: Array[Array] = []
 ## Events have an allowance of their own, an eighth of the limit
 var event_bytes := 0
 
-var _sim: Simulation
-var _values: Values
+var _sim: DevSimulation
+var _values: DevValues
 var _close_at := -1
 var _end := {}
 ## Events that were refused, so that one in every tick doesn't fill the log
 var _refused := {}
 
 
-func _init(values: Values) -> void:
+func _init(values: DevValues) -> void:
 	_values = values
 
 
 ## Starts afresh at the current tick. Returns "" or why it can't.
-func begin(sim: Simulation, why := "") -> String:
+func begin(sim: DevSimulation, why := "") -> String:
 	stop("")
 	_sim = sim
 	if sim == null:
 		return _fail("the game has registered no simulation")
 	if not sim.can("save"):
 		return _fail("the game's adapter gives no save, so there is nothing to replay from")
-	var lost := Files.find_unsaveable(sim.save())
+	var lost := DevFiles.find_unsaveable(sim.save())
 	if lost:
 		return _fail("save() must return plain data: " + lost)
 	reason = why
@@ -78,7 +78,7 @@ func add(kind: String, name: String, data: Variant) -> String:
 		return ""
 	var kept: Variant = data
 	if kind == "command":
-		var wrong := Files.find_unsaveable(data, "data")
+		var wrong := DevFiles.find_unsaveable(data, "data")
 		if wrong:
 			# Without this command a replay would take another course
 			stop("the command '%s' can't be recorded: %s" % [name, wrong])
@@ -95,7 +95,7 @@ func add(kind: String, name: String, data: Variant) -> String:
 func note_event(name: String, data: Variant) -> String:
 	if not on or _end:
 		return ""
-	var wrong := Files.find_unsaveable(data, "data")
+	var wrong := DevFiles.find_unsaveable(data, "data")
 	if wrong:
 		if _refused.has(name):
 			return ""
@@ -155,13 +155,13 @@ func ticked(tick: int) -> void:
 
 func _now() -> Dictionary:
 	var state := var_to_bytes(_sim.save())
-	return {"tick": last_tick, "state": state, "fingerprint": Files.fingerprint(state)}
+	return {"tick": last_tick, "state": state, "fingerprint": DevFiles.fingerprint(state)}
 
 
 func _checkpoint() -> void:
 	var from := Time.get_ticks_usec()
 	var state := var_to_bytes(_sim.save())
-	var part := {"tick": last_tick, "state": state, "fingerprint": Files.fingerprint(state), "values": _values.snapshot(), "entries": [], "hashes": PackedInt64Array(), "bytes": state.size() + 200}
+	var part := {"tick": last_tick, "state": state, "fingerprint": DevFiles.fingerprint(state), "values": _values.snapshot(), "entries": [], "hashes": PackedInt64Array(), "bytes": state.size() + 200}
 	parts.append(part)
 	bytes += part.bytes
 	cost = Time.get_ticks_usec() - from

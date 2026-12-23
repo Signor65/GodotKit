@@ -3,13 +3,13 @@ extends CanvasLayer
 ## and everything else stays with the game, also while the panel is open. For that this layer is the last child of the root, where input arrives first.
 ## While nothing of it is on the screen it does nothing between two events.
 
-const Look := preload("look.gd")
-const Hud := preload("hud.gd")
+const DevLook := preload("look.gd")
+const DevHud := preload("hud.gd")
 
 const TAB := Vector2(26, 58)
 
 var tools: Node
-var hud: Hud
+var hud: DevHud
 var panel: Control
 
 var _frame: TextureRect
@@ -39,7 +39,7 @@ func _ready() -> void:
 	name = "GodotKitDevtoolsOverlay"
 	layer = 120
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	hud = Hud.new()
+	hud = DevHud.new()
 	hud.tools = tools
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -58,7 +58,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	get_tree().root.child_order_changed.disconnect(_stay_last)
-	Look.forget_icons()
+	DevLook.forget_icons()
 
 
 ## Whoever is last gets input first. Scenes and pop-ups of the game come after this one otherwise.
@@ -141,15 +141,15 @@ func _keep_in_view(field: LineEdit) -> void:
 
 func _draw_tab() -> void:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(Look.BACK, 0.55)
+	style.bg_color = Color(DevLook.BACK, 0.55)
 	style.corner_radius_top_right = roundi(10 * _unit)
 	style.corner_radius_bottom_right = style.corner_radius_top_right
 	_tab.draw_style_box(style, Rect2(Vector2.ZERO, _tab.size))
 	for i in 3:
 		var y := (17 + i * 12) * _unit
 		var knob := (17 if i == 1 else 10) * _unit
-		_tab.draw_line(Vector2(6 * _unit, y), Vector2(20 * _unit, y), Color(Look.TEXT, 0.55), 1.6 * _unit, true)
-		_tab.draw_circle(Vector2(knob, y), 3 * _unit, Look.TEXT, true, -1.0, true)
+		_tab.draw_line(Vector2(6 * _unit, y), Vector2(20 * _unit, y), Color(DevLook.TEXT, 0.55), 1.6 * _unit, true)
+		_tab.draw_circle(Vector2(knob, y), 3 * _unit, DevLook.TEXT, true, -1.0, true)
 
 
 func _process(delta: float) -> void:

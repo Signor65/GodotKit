@@ -92,8 +92,10 @@ return await get_node("/root/GodotKitDevtools").run("capture", {"note": "grains 
 ```
 Every answer has `error` if it failed. An unknown name lists the operations. Keep a call under about 8 s, or start it without `await` and read `run("result")` later.
 
-## Updating from 2.5.0
-`devtools.ps1 -Update` in each game, then add `hash` to the adapter. Old captures still open and replay. They can show `REPRODUCED`, but `FIXED` only if their adapter had a `hash`, or a checkpoint lies one tick before the failure. For proof, capture
+## Updating
+Parse errors in `addons/godotkit_devtools` such as `cannot be assigned to a variable of type "Hud"` mean an addon before 1.1.1 and a game class with the name of one of its scripts. `devtools.ps1 -Update` fixes it; don't rename the game's class.
+
+From 2.5.0: `devtools.ps1 -Update` in each game, then add `hash` to the adapter. Old captures still open and replay. They can show `REPRODUCED`, but `FIXED` only if their adapter had a `hash`, or a checkpoint lies one tick before the failure. For proof, capture
 again with the defect in place; `-Scenario <id> -Headless` does it when the scenario fails.
 
 ## Releases

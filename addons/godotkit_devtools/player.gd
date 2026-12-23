@@ -1,9 +1,9 @@
 extends RefCounted
 ## Runs ticks by hand, as fast as asked and never without a limit: a number of ticks, until a condition holds, or a recording once more.
 
-const Files := preload("files.gd")
-const Simulation := preload("simulation.gd")
-const Captures := preload("captures.gd")
+const DevFiles := preload("files.gd")
+const DevSimulation := preload("simulation.gd")
+const DevCaptures := preload("captures.gd")
 
 var running := false
 var replaying := false
@@ -26,7 +26,7 @@ func saw_tick() -> void:
 
 
 ## One tick. Returns "" or what is wrong with step().
-func advance(sim: Simulation) -> String:
+func advance(sim: DevSimulation) -> String:
 	var before := sim.tick()
 	_reported = false
 	sim.step()
@@ -39,7 +39,7 @@ func advance(sim: Simulation) -> String:
 
 ## Runs up to `ticks` ticks, and less if `until` holds, a check fails or `timeout` seconds pass. pace: ticks per second, 0 for as fast as possible.
 func run(ticks: int, until := "", timeout := 60.0, pace := 0.0) -> Dictionary:
-	var sim: Simulation = _tools.sim
+	var sim: DevSimulation = _tools.sim
 	if running:
 		return {"error": "something is running already"}
 	if sim == null:
@@ -58,7 +58,7 @@ func run(ticks: int, until := "", timeout := 60.0, pace := 0.0) -> Dictionary:
 	var from := sim.tick()
 	var clock := Time.get_ticks_msec()
 	var why := ""
-	var pacer := Pacer.new(sim.rate if pace == 0.0 else pace, pace == 0.0)
+	var pacer := DevPacer.new(sim.rate if pace == 0.0 else pace, pace == 0.0)
 	while not why:
 		if by_hand:
 			pacer.start_frame()
@@ -87,7 +87,7 @@ func run(ticks: int, until := "", timeout := 60.0, pace := 0.0) -> Dictionary:
 		result.ticks = sim.tick() - from
 		result.tick = sim.tick()
 		if sim.can("save"):
-			result.fingerprint = Files.fingerprint(var_to_bytes(sim.save()))
+			result.fingerprint = DevFiles.fingerprint(var_to_bytes(sim.save()))
 	return result
 
 
@@ -104,7 +104,7 @@ func _end_of_run(all: bool, until: String) -> String:
 ## What was compared is kept apart from what that shows. "until" is the last tick up to which the course is proven to be the recorded one: a checkpoint is the
 ## whole state, so everything before it is settled when it agrees. A number for one tick only counts if the tick before it is settled already.
 func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0, pace := 0.0) -> Dictionary:
-	var sim: Simulation = _tools.sim
+	var sim: DevSimulation = _tools.sim
 	var wrong := _prepare(data, sim)
 	if wrong:
 		return {"verdict": "incompatible", "error": wrong}
@@ -119,11 +119,11 @@ func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0
 	var loaded: Dictionary = _tools.presets.load_values(data.start["values"])
 	wrong = loaded.get("error", "")
 	if not wrong:
-		wrong = sim.restore(Files.unpack(data.start.state))
+		wrong = sim.restore(DevFiles.unpack(data.start.state))
 	if not wrong and sim.tick() != int(data.start.tick):
 		wrong = "after load() the game is at tick %d, not %d" % [sim.tick(), data.start.tick]
-	if not wrong and not _agrees(sim, data.start.fingerprint, Files.unpack(data.start.state)):
-		wrong = "save() after load() gives another state than the checkpoint: " + Simulation.first_difference(Files.unpack(data.start.state), sim.save(), sim.tolerance)
+	if not wrong and not _agrees(sim, data.start.fingerprint, DevFiles.unpack(data.start.state)):
+		wrong = "save() after load() gives another state than the checkpoint: " + DevSimulation.first_difference(DevFiles.unpack(data.start.state), sim.save(), sim.tolerance)
 	if wrong:
 		running = false
 		replaying = false
@@ -149,7 +149,7 @@ func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0
 	var difference := {}
 	var from := sim.tick()
 	var clock := Time.get_ticks_msec()
-	var pacer := Pacer.new(sim.rate if pace == 0.0 else pace, pace == 0.0)
+	var pacer := DevPacer.new(sim.rate if pace == 0.0 else pace, pace == 0.0)
 	while sim.tick() < last and not wrong and not cancelled:
 		pacer.start_frame()
 		while sim.tick() < last and not wrong and pacer.more():
@@ -169,7 +169,7 @@ func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0
 			if difference:
 				# A number for the whole state doesn't say what differs, but the next kept state does
 				if difference.what == "" and kept.has(tick):
-					var what := Simulation.first_difference(Files.unpack(kept[tick]), sim.save(), sim.tolerance)
+					var what := DevSimulation.first_difference(DevFiles.unpack(kept[tick]), sim.save(), sim.tolerance)
 					difference.what = "at tick %d %s" % [tick, what if what else "they agree, so `hash` may be another function now"]
 				continue
 			var i := tick - hashes_from
@@ -182,7 +182,7 @@ func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0
 			# Within a tolerance only the state itself says something, not its fingerprint
 			if checkpoints.has(tick) and (sim.exact or kept.has(tick)):
 				compared += 1
-				if _agrees(sim, checkpoints[tick], Files.unpack(kept[tick]) if kept.has(tick) else null):
+				if _agrees(sim, checkpoints[tick], DevFiles.unpack(kept[tick]) if kept.has(tick) else null):
 					if not difference:
 						agreed = tick
 				else:
@@ -192,7 +192,7 @@ func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0
 							agreed = _checkpoint_before(checkpoints, tick, int(data.start.tick))
 						difference = {"tick": tick, "agreed_until": agreed, "precise": tick == agreed + 1, "what": ""}
 					if kept.has(tick):
-						difference.what = Simulation.first_difference(Files.unpack(kept[tick]), sim.save(), sim.tolerance)
+						difference.what = DevSimulation.first_difference(DevFiles.unpack(kept[tick]), sim.save(), sim.tolerance)
 		progress = float(sim.tick() - from) / maxi(1, last - from)
 		if wrong:
 			break
@@ -244,10 +244,10 @@ static func _checkpoint_before(checkpoints: Dictionary, tick: int, start: int) -
 
 
 ## Everything that can be known before the game is touched
-func _prepare(data: Dictionary, sim: Simulation) -> String:
+func _prepare(data: Dictionary, sim: DevSimulation) -> String:
 	if running:
 		return "something is running already"
-	var wrong := Captures.judge_replay(data, _tools.project_id)
+	var wrong := DevCaptures.judge_replay(data, _tools.project_id)
 	if wrong:
 		return wrong
 	if sim == null:
@@ -263,11 +263,11 @@ func _prepare(data: Dictionary, sim: Simulation) -> String:
 	return ""
 
 
-func _enter(sim: Simulation, entry: Array) -> String:
+func _enter(sim: DevSimulation, entry: Array) -> String:
 	var before: int = _tools.errors.mine
 	var wrong := ""
 	if entry[1] == "command":
-		sim.apply(entry[2], Files.unpack(entry[3]))
+		sim.apply(entry[2], DevFiles.unpack(entry[3]))
 	else:
 		var id: String = _tools.values.resolve(entry[2])
 		if not id:
@@ -279,16 +279,16 @@ func _enter(sim: Simulation, entry: Array) -> String:
 	return wrong
 
 
-func _agrees(sim: Simulation, fingerprint: String, state: Variant) -> bool:
+func _agrees(sim: DevSimulation, fingerprint: String, state: Variant) -> bool:
 	var now: Variant = sim.save()
-	if Files.fingerprint(var_to_bytes(now)) == fingerprint:
+	if DevFiles.fingerprint(var_to_bytes(now)) == fingerprint:
 		return true
 	# The same content in another order, or within the tolerance
-	return state != null and Simulation.first_difference(state, now, 0.0 if sim.exact else sim.tolerance) == ""
+	return state != null and DevSimulation.first_difference(state, now, 0.0 if sim.exact else sim.tolerance) == ""
 
 
 ## Says how many ticks fit into this frame
-class Pacer:
+class DevPacer:
 	var _rate: float
 	var _fast: bool
 	var _left := 0.0
