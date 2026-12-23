@@ -1,6 +1,6 @@
 # Runs headless Godot stages for check.ps1 and verify.ps1. Godot exits 0 on script errors, so the output decides.
 # Full logs go to <project>/.godot/godotkit/<time-pid>, which Git, the importer and exports all ignore. Each run gets its
-# own folder, so two sessions in one project can't read each other's results. The last ten are kept.
+# own folder, so two sessions in one project can't read each other's results. The last ten are kept, and all that still run.
 . "$PSScriptRoot\godot-path.ps1"
 . "$PSScriptRoot\bounded-process.ps1"
 $script:printed = [System.Collections.Generic.HashSet[string]]::new()
@@ -8,17 +8,47 @@ $script:printed = [System.Collections.Generic.HashSet[string]]::new()
 # verify.ps1 replaces this to answer in JSON.
 function Stop-Setup([string]$Reason) { Write-Output "CANNOT RUN: $Reason"; exit 2 }
 
+# Opens a file that nobody else can open until it is closed. Windows then deletes it, also when this process was killed.
+# Returns nothing if it stays taken for longer than -WaitMs. Being a file, it also works for one folder with two drive letters.
+function Open-Lock([string]$Path, [int]$WaitMs = 0) {
+	$clock = [System.Diagnostics.Stopwatch]::StartNew()
+	while ($true) {
+		try { return [IO.FileStream]::new($Path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose) }
+		catch [IO.IOException], [UnauthorizedAccessException] { if ($clock.ElapsedMilliseconds -ge $WaitMs) { return } }
+		Start-Sleep -Milliseconds 50
+	}
+}
+
+# Makes a folder for this run in $Root and removes the ones beyond the newest $Keep. A run holds .active open until its
+# process ends, so a running one is never removed, however old. -Spare: a check on a folder, true to keep that one too.
+function New-RunFolder([string]$Root, [int]$Keep, [scriptblock]$Spare = { $false }) {
+	[void](New-Item -ItemType Directory -Force -Path $Root)
+	$gate = Open-Lock (Join-Path $Root '.godotkit-lock') 10000
+	$stem = Join-Path $Root "$(Get-Date -Format 'yyyyMMdd-HHmmss')-$PID"
+	$run = $stem
+	for ($n = 2; Test-Path -LiteralPath $run; $n++) { $run = "$stem-$n" }
+	[void](New-Item -ItemType Directory -Path $run)
+	$script:active = Open-Lock (Join-Path $run '.active')
+	if ($gate) {  # otherwise another run is cleaning up
+		Get-ChildItem -LiteralPath $Root -Directory | Where-Object Name -match '^\d{8}-\d{6}-[\d-]+$' | Sort-Object Name -Descending | Select-Object -Skip $Keep | ForEach-Object {
+			$free = Open-Lock (Join-Path $_.FullName '.active')
+			if (-not $free) { return }
+			$free.Dispose()
+			if (-not (& $Spare $_.FullName)) { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Ignore }
+		}
+		$gate.Dispose()
+	}
+	return $run
+}
+
 function Initialize-GodotRun([string]$Project, [string]$Godot) {
 	if (-not (Test-Path -LiteralPath $Project -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $Project 'project.godot'))) { Stop-Setup "no project.godot in $Project" }
 	$script:project = (Resolve-Path -LiteralPath $Project).ProviderPath.TrimEnd('\')
 	$script:exe = Find-Godot $Godot
 	if (-not $script:exe) { Stop-Setup 'Godot not found. Pass -Godot <path> or set the GODOT environment variable.' }
 	$script:runRoot = Join-Path $script:project '.godot\godotkit'
-	$script:runName = "$(Get-Date -Format 'yyyyMMdd-HHmmss')-$PID"
-	$script:logDir = Join-Path $script:runRoot $script:runName
-	New-Item -ItemType Directory -Force -Path $script:logDir | Out-Null
-	Get-ChildItem -LiteralPath $script:runRoot -Directory | Where-Object Name -match '^\d{8}-\d{6}-\d+$' | Sort-Object Name -Descending |
-		Select-Object -Skip 10 | Remove-Item -Recurse -Force -ErrorAction Ignore
+	$script:logDir = New-RunFolder $script:runRoot 10
+	$script:runName = Split-Path $script:logDir -Leaf
 }
 
 # Returns name, status (PASS, FAIL, SKIP), detail, seconds, errors (list), log (path), lines (raw output) and exit.
@@ -64,10 +94,11 @@ function Write-Stage($Stage, [int]$MaxErrors = 20) {
 	if ($Stage.log) { "  log: $($Stage.log)" }
 }
 
-# Number and newest write time of the project's files, to skip an import when nothing changed.
+# Number of the project's files, and the sums of their write times and sizes, to skip an import when nothing changed. The newest
+# time alone would miss an older file that is put back.
 function Get-ProjectStamp {
 	$count = 0
-	$newest = [datetime]::MinValue
+	$times = $sizes = [decimal]0
 	$pending = [System.Collections.Generic.Stack[string]]::new()
 	$pending.Push($script:project)
 	while ($pending.Count) {
@@ -75,10 +106,11 @@ function Get-ProjectStamp {
 		foreach ($sub in $dir.GetDirectories()) { if ($sub.Name[0] -ne '.' -and $sub.Name -ne 'builds') { $pending.Push($sub.FullName) } }
 		foreach ($file in $dir.GetFiles()) {
 			$count++
-			if ($file.LastWriteTimeUtc -gt $newest) { $newest = $file.LastWriteTimeUtc }
+			$times += $file.LastWriteTimeUtc.Ticks
+			$sizes += $file.Length
 		}
 	}
-	return "$($script:exe)|$count|$($newest.Ticks)"
+	return "$($script:exe)|$count|$times|$sizes"
 }
 
 function Invoke-ImportStage([int]$TimeoutSec) {

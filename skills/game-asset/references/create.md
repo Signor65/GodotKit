@@ -46,4 +46,5 @@ library around it. A helper shared by several assets may be a module in the same
 ## Rounds
 Round 1: silhouette, camera view and gross errors. Round 2: the one or two largest remaining problems. More only if the user asks. For variants, change parameters, not copies of the file.
 
-To work interactively instead, the user opens `model.blend` from the run folder, saves it in the art folder, and it becomes the source.
+To finish it by hand instead, `-Mode promote` saves an editable `.blend` in the art folder, which then becomes the source: see "Whose file is it" in `export.md`.
+Never point the user at `model.blend` in the run folder for that. It is temporary.

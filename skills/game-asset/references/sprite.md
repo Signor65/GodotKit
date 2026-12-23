@@ -14,5 +14,7 @@ Look at `sprite_preview.png`: the picture on light and on dark, and below it at 
 **Size.** Render at the largest size it is shown at on the phone, not far above: below half its size a 2D texture flickers and gets jagged edges, unless Mipmaps is on
 in the Import dock and the node's filter uses them. Pixel art needs its own drawing; a shrunken render isn't pixel art.
 
+**Replacing one.** The rules in `export.md` hold for pictures too: another source, or a picture that someone retouched, is refused without `-Replace`.
+
 **A set** (icons, or states of one object): same `-View` and `-Size` for all. Each picture is framed by itself, so objects of different size come out equally large, and an animation would
 jitter. Sprite sheets and fixed framing aren't built in; say so instead of improvising one.

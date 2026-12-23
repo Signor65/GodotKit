@@ -4,7 +4,7 @@
 three-quarter and the game's camera, and below them the game's camera at the size the asset has on screen. Give the real camera with `VIEW` in the
 generator or `-View yaw=,pitch=,fov=,pixels=`; otherwise the fourth picture is a guess and says so.
 
-A `.blend` is opened as a copy. What counts as the asset is the collection `Asset` or `-Collection`; without one, everything visible in renders.
+A `.blend` is opened with its scripts off and at once saved as a copy in the run folder; the original is never saved. What counts as the asset is the collection `Asset` or `-Collection`; without one, everything visible in renders.
 Cameras, lights and objects hidden in renders (such as boolean cutters) are left out and listed.
 
 ## What the lines mean

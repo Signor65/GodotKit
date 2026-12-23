@@ -17,6 +17,9 @@
   in the output; `new-game.ps1` only removes what it made and refuses `3d-mobile` without its scene. The README lists what the runners rely on in GUT and gdUnit4.
 - 2.2.0: the optional Blender workflow. A seventh skill, `game-asset`, typed only; `scripts/asset.ps1` with `blender-path.ps1`, `blender/run_asset.py` and
   `asset_check.gd`; `tests/asset.ps1`; an example generator. Nothing else in the kit refers to Blender, and a test checks that. Pictures of the demo are in `docs/blender-demo`.
+- 2.3.0, after a review of the Blender workflow. A published file carries a fingerprint and a hash of its source's path; node paths and roles are compared as Godot names them, materials separately;
+  publishing takes a lock, uses its own temporary file and compares the target again just before; running and hand-edited run folders are never cleaned up, also those of `verify.ps1`; `asset_check.gd` compares
+  every node, allows for import settings and reports by its exit code; new mode `promote`. The import step no longer misses an older file that is put back. A GLB or PNG from 2.2.0 needs `-Replace` once.
 
 ## Validated
 | What | How | Result |
@@ -38,6 +41,9 @@
 | `tests/new-game.ps1` | Three starters, refusals, extras against stand-ins, `verify.ps1` with no, a passing and a failing test | Pass, twice |
 | The same suite (2.1.1) | 45 checks, now also staging folders, a half-finished move, a missing 3D scene, brackets in the path | Pass; 2.1.0 failed 4 |
 | `tests/asset.ps1` | 70 checks with Blender 5.3.1, glTF exporter 5.3.43 and Godot 4.8: no Blender, several, broken and hanging scripts, bad geometry, an artist's file, refusals, reimport, sprites | Pass |
+| The same suite (2.3.0) | 140 checks, now also parents, roles, equal names, sources on two drives, edited and 2.2.0 files, four exports to one file, targets that change or are locked meanwhile, running and hand-edited runs, `promote` with links, 17 cases for `asset_check.gd` | Pass, 96 s; 2.2.0 replaced a file whose gate had another parent, one edited by hand and one from another drive, and deleted a foreign `.tmp` |
+| `tests/verify.ps1`, `tests/new-game.ps1` (2.3.0) | Run folders and the import step are shared | Pass: 70 runs with the real frameworks, and all starters |
+| Dispenser demo again (2.3.0) | From the GLB that 2.2.0 made: `-Replace` once, two widths, verify without Blender, gate test, icon, pictures. Then the gate under Body | Pass. The moved gate is refused; forced, the game's gate test fails |
 | Blender demo | A dispenser of 2,228 triangles, 1,132 vertices, 3 surfaces, 2 materials: contact sheets, Godot pictures, a gate test, four sizes, an icon on light and dark, the API 37 emulator | Pass; the art folder with `.gdignore` was not in the APK |
 | `game-asset` in Claude Code 2.1.357 | Headless session that lists its skills | It can be typed, and Claude itself sees only `game-verify` and `game-release` |
 | Starters, desktop | 15 pictures looked at: 16:9, 20:9 and 4:3 each, 2D with a throwaway layout scene | Framing, anchors, camera and light right |
@@ -68,6 +74,10 @@
 - A mouth or plate that faces the ground can't be read from a camera above. The first contact sheet showed that, and no measurement would have.
 - Blender keeps separate modifier settings for viewport and render. The exporter takes the viewport's, a picture the render's, so the first contact sheets could show a smoother model than the file held.
 - Godot only warns when a scene changes a node that a new import no longer has ("has vanished"). `asset.ps1 -Mode verify` fails on it.
+- Godot numbers equal node names in the whole file, in file order, and Blender writes equal names for two copies of one collection. So a new copy in front renames the ones behind it.
+- `GLTFState.json` isn't the file: Godot adds empty entries while it reads. `asset_check.gd` takes only the names from it.
+- A script error ends only the function it happens in. A `--script` check then goes on and can exit 0 having compared nothing, or never quit. A `Logger` that counts errors settles it.
+- Windows can't replace a file while anyone, also this process, holds it open. So the last comparison and the replacing can't be one step, and a lock only holds off this kit's own scripts.
 - A 256 px icon shown at 64 px gets jagged edges in 2D unless Mipmaps is on in its import settings.
 
 ## Remaining
@@ -80,7 +90,7 @@
 - godot-ai on a 3D scene, and its update button.
 - The installed plugin in an interactive session. A headless session in Sandemonium loaded and ran it.
 - A live Claude session that makes an asset with `/godotkit:game-asset create`: auto mode refused to start one with its tools approved in advance.
-- Rigged characters, baked textures and `.blend` files with linked libraries. Blender versions other than 5.3.1.
+- Rigged characters beyond one bone, and baked textures. Blender versions other than 5.3.1. Publishing to a network drive, and from two PCs at once.
 - A release AAB, a physical phone, real performance, touch, haptics and sound.
 - Status bar, chat sidebar, notifications and herdr in an interactive session.
 - ERP repo behaviour: no ERP Git repo was found under `C:\Dev`. Gitflow and Superpowers still show as enabled in `status-bar`.

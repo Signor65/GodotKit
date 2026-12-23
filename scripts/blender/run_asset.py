@@ -3,13 +3,16 @@
 Loads one source, checks it, and writes into the run folder: model.blend, model.glb, sheet.png or sprite.png, and
 report.json last. asset.ps1 trusts nothing without report.json, and is the only one that copies anything into a game.
 
-Sources: a generator (.py with PARAMS and build(p) returning the objects to export), an artist's .blend (a working copy is
-made first and the original is never saved), or a finished .glb (looked at only).
+Sources: a generator (.py with PARAMS and build(p) returning the objects to export), an artist's .blend (opened, and at once
+saved as a working copy in the run folder; the original is never saved), or a finished .glb (looked at only).
+Mode promote is the exception: it writes a new .blend next to the place that asset.ps1 then gives it.
 """
+import hashlib
 import importlib.util
 import json
 import math
 import os
+import re
 import struct
 import sys
 import zlib
@@ -24,7 +27,11 @@ MESHLIKE = {"MESH", "CURVE", "SURFACE", "FONT", "META"}
 # Nodes the glTF exporter can follow from a Principled BSDF input to a texture, colour or number.
 EXPORTABLE = {"TEX_IMAGE", "NORMAL_MAP", "SEPARATE_COLOR", "SEPRGB", "COMBINE_COLOR", "UVMAP", "MAPPING", "TEX_COORD",
               "VERTEX_COLOR", "ATTRIBUTE", "MIX", "MIX_RGB", "MATH", "RGB", "VALUE", "REROUTE"}
+BUILT_IN = bpy.utils.resource_path("LOCAL")  # Blender's own folder: brushes and the like
+BLANK = "0" * 64  # where a file's fingerprint goes
 CHANNELS = {"Base Color": True, "Emission Color": True, "Metallic": False, "Roughness": False, "Alpha": None, "Normal": False}
+# Ends of node names that Godot's importer acts on, and then takes off the name
+HINT = re.compile(r"[-_$](noimp|col|convcol|colonly|convcolonly|rigid|navmesh|occ|occonly|vehicle|wheel)(?=[_\d]*$)", re.IGNORECASE)
 VIEW = {"pitch": 35.0, "yaw": 30.0, "fov": 40.0, "pixels": 160}
 
 report = {"problems": [], "warnings": [], "notes": []}
@@ -103,6 +110,63 @@ def load_blend(job):
     if not math.isclose(scene.unit_settings.scale_length, 1.0):
         warn(f"the scene's unit scale is {scene.unit_settings.scale_length:g}; the exporter writes 1 Blender unit as 1 metre anyway")
     return objects, {}, {}
+
+
+def promote(job):
+    """An editable .blend outside the run folders. job["target"] is a new file in the folder where it is going to stay, because
+    relative links are kept relative to that folder."""
+    generated = report["kind"] == "generated"
+    if generated:
+        gather(load_generator(job)[0])
+    else:
+        bpy.ops.wm.open_mainfile(filepath=job["source"], load_ui=False, use_scripts=False)
+        if job["temporary"] and "Asset" not in bpy.data.collections:
+            report["notes"].append("there is no collection called Asset, so export needs -Collection")
+    for image in bpy.data.images:
+        # Painted or made by a script, or saved in a run folder: such a picture would be lost, so it goes into the .blend
+        doomed = image.filepath and job["temporary"] and inside(bpy.path.abspath(image.filepath), job["temporary"])
+        if not image.library and not image.packed_file and (image.is_dirty or doomed) and image.type not in {"RENDER_RESULT", "COMPOSITING"}:
+            image.pack()
+            report["notes"].append(f"the picture {image.name} is now inside the .blend")
+    before = links()
+    bpy.ops.wm.save_as_mainfile(filepath=job["target"], relative_remap=True)
+    if generated and before:
+        bpy.ops.file.make_paths_relative()  # an artist's absolute links stay as they are
+        bpy.ops.wm.save_mainfile()
+    if links() != before:
+        problem("saving it in another folder changed where its links point")
+    full = {os.path.basename(p) for p in bpy.utils.blend_paths(absolute=False, packed=True) if not p.startswith("//") and not inside(p, BUILT_IN)}
+    if full:
+        report["notes"].append(f"links with a full path, which break when that folder moves: {', '.join(sorted(full))}")
+    for path in sorted(before):
+        if not os.path.exists(path):
+            warn(f"it links to {path}, which isn't there")
+        elif job["temporary"] and inside(path, job["temporary"]):
+            warn(f"it links to {path}, which is in a run folder and will be deleted. Save that file elsewhere")
+    report["links"] = len(before)
+    report["objects"] = sorted(ob.name for ob in (bpy.data.collections["Asset"].all_objects if "Asset" in bpy.data.collections else bpy.context.scene.objects))
+
+
+def inside(path, folder):
+    return (os.path.normcase(os.path.realpath(path)) + os.sep).startswith(os.path.normcase(os.path.realpath(folder)) + os.sep)
+
+
+def links():
+    """Every file that this .blend needs, apart from Blender's own."""
+    return {os.path.normcase(os.path.normpath(p)) for p in bpy.utils.blend_paths(absolute=True, packed=True) if not inside(p, BUILT_IN)}
+
+
+def gather(objects):
+    """Puts what a generator returned into a collection called Asset, which is where export looks in a .blend."""
+    asset = bpy.data.collections.get("Asset") or bpy.data.collections.new("Asset")
+    root = bpy.context.scene.collection
+    if asset not in root.children_recursive:
+        root.children.link(asset)
+    for ob in objects:
+        if ob.name not in asset.all_objects:
+            asset.objects.link(ob)
+        if ob.name in root.objects:
+            root.objects.unlink(ob)
 
 
 def load_glb(job):
@@ -301,13 +365,67 @@ def read_glb(path):
     return json.loads(data[20:20 + length]), data[20 + length:]
 
 
+def seal(blank):
+    """The fingerprint of a published file: of all its bytes, with zeros where the fingerprint itself goes."""
+    return hashlib.sha256(blank).hexdigest()
+
+
 def mark_glb(path, marker):
+    """Notes in the file what made it, and a fingerprint, so that a later export can tell whether anyone changed it since."""
     doc, rest = read_glb(path)
-    doc["asset"].setdefault("extras", {})["godotkit"] = marker
+    doc["asset"].setdefault("extras", {})["godotkit"] = {**marker, "content": BLANK}
     text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode()
     text += b" " * (-len(text) % 4)
+    data = b"glTF" + struct.pack("<II", 2, 20 + len(text) + len(rest)) + struct.pack("<I4s", len(text), b"JSON") + text + rest
     with open(path, "wb") as file:
-        file.write(b"glTF" + struct.pack("<II", 2, 20 + len(text) + len(rest)) + struct.pack("<I4s", len(text), b"JSON") + text + rest)
+        file.write(data.replace(BLANK.encode(), seal(data).encode(), 1))
+
+
+def contract(doc):
+    """What scenes and scripts can refer to: the path of every node, as Godot will name it, with its role, and the materials."""
+    nodes, taken, names = doc.get("nodes", []), set(), []
+    joints = {j for skin in doc.get("skins", []) for j in skin["joints"]}
+    for i, node in enumerate(nodes):
+        name = plain = re.sub(r'[.:@/"%]', "_", node.get("name") or ("Mesh" if "mesh" in node else "Node"))
+        if i not in joints:
+            count = 1
+            while name in taken:  # Godot numbers equal names, in the whole file and in this order
+                count += 1
+                name = f"{plain}{count}"
+            taken.add(name)
+        names.append(name)
+    paths = {}
+
+    def walk(i, above):
+        hint = HINT.search(names[i])
+        if hint and hint[1].lower() == "noimp":
+            return
+        path = above + (names[i][:hint.start()] + names[i][hint.end():] if hint else names[i])
+        node = nodes[i]
+        paths[path] = (("bone" if i in joints else "skinned mesh" if "skin" in node else "mesh" if "mesh" in node else "empty")
+                       + (f" -{hint[1].lower()}" if hint else ""))
+        for child in node.get("children", []):
+            walk(child, path + "/")
+    scenes = doc.get("scenes", [])
+    for i in scenes[doc.get("scene", 0)].get("nodes", []) if scenes else []:
+        walk(i, "")
+    return paths, {m["name"] for m in doc.get("materials", []) if m.get("name")}
+
+
+def broken(old, new):
+    """What scenes that use the old file would lose with the new one. More nodes and materials, collision added to a mesh,
+    or a mesh in place of an empty are fine."""
+    (paths, materials), (now, still) = contract(old), contract(new)
+    lost = []
+    for path, role in paths.items():
+        name = path.rsplit("/", 1)[-1]
+        if path not in now:
+            other = [p for p in now if p.rsplit("/", 1)[-1] == name and p not in paths]
+            lost.append(f"node {path} disappears{f' (there is a new {other[0]})' if other else ''}")
+        elif now[path] != role and not (role == "empty" and now[path].startswith("mesh") or role == "mesh" and now[path] in ("mesh -col", "mesh -convcol", "mesh -occ")):
+            lost.append(f"node {path} changes from {role} to {now[path]}")
+    lost += [f"material {name} disappears" for name in sorted(materials - still)]
+    return lost[:10] + ([f"... and {len(lost) - 10} more"] if len(lost) > 10 else [])
 
 
 def measure_glb(path, run):
@@ -337,7 +455,7 @@ def measure_glb(path, run):
     return {"file_bytes": os.path.getsize(path), "vertices": sum(m[0] for m in meshes), "triangles": sum(m[1] for m in drawn),
             "surfaces": sum(m[2] for m in drawn), "materials": len(doc.get("materials", [])), "textures": textures,
             "texture_mb_uncompressed": round(texels * 4 / 2 ** 20, 2), "texture_mb_etc2_astc": round(texels / 2 ** 20, 2),
-            "names": sorted({n.get("name", "") for n in doc.get("nodes", []) + doc.get("materials", [])})}
+            "nodes": contract(doc)[0]}
 
 
 # --- Pictures --------------------------------------------------------------------------------------------------------
@@ -472,22 +590,26 @@ def sprite(objects, points, view, job, marker):
     mark_png(path, marker)
 
 
+def text_chunk(text):
+    return struct.pack(">I", len(text)) + b"tEXt" + text + struct.pack(">I", zlib.crc32(b"tEXt" + text))
+
+
 def mark_png(path, marker):
-    """Says where the picture comes from, and drops what Blender adds: file names, dates, resolution and colour profiles."""
+    """The same note and fingerprint as in a GLB, and drops what Blender adds: file names, dates, resolution and colour profiles."""
     with open(path, "rb") as file:
         data = file.read()
-    text = b"godotkit\0" + json.dumps(marker, separators=(",", ":")).encode("ascii")
-    kept, at = [], 8
+    text = b"godotkit\0" + json.dumps({**marker, "content": BLANK}, separators=(",", ":")).encode("ascii")
+    kept, at = data[:8], 8
     while at < len(data):
         size = struct.unpack_from(">I", data, at)[0]
         kind = data[at + 4:at + 8]
         if kind in (b"IHDR", b"sRGB", b"IDAT", b"IEND"):
-            kept.append(data[at:at + 12 + size])
+            kept += data[at:at + 12 + size]
         if kind == b"IHDR":
-            kept.append(struct.pack(">I", len(text)) + b"tEXt" + text + struct.pack(">I", zlib.crc32(b"tEXt" + text)))
+            kept += text_chunk(text)
         at += 12 + size
     with open(path, "wb") as file:
-        file.write(data[:8] + b"".join(kept))
+        file.write(kept.replace(text_chunk(text), text_chunk(text.replace(BLANK.encode(), seal(kept).encode())), 1))
 
 
 def shrink(pixels, to):
@@ -500,29 +622,43 @@ def shrink(pixels, to):
 
 # --- What is at the target now ---------------------------------------------------------------------------------------
 
-def compare_target(target, marker, names):
-    """Reasons not to replace the file that is there. -Replace overrules them."""
-    if not os.path.exists(target):
+def read_mark(path):
+    """The note in a published file, whether the file is still as it was published, and a GLB's contents."""
+    with open(path, "rb") as file:
+        data = file.read()
+    if path.lower().endswith(".glb"):
+        doc, _ = read_glb(path)
+        mark = doc["asset"].get("extras", {}).get("godotkit")
+        blank = data.replace(str((mark or {}).get("content")).encode(), BLANK.encode(), 1)
+    else:
+        doc, mark, blank = {}, None, b""
+        at = data.find(b"tEXtgodotkit\0")
+        if at > 0:
+            text = data[at + 4:at + 4 + struct.unpack_from(">I", data, at - 4)[0]]
+            mark = json.loads(text[9:])
+            blank = data.replace(text_chunk(text), text_chunk(text.replace(str(mark.get("content")).encode(), BLANK.encode())), 1)
+    return mark, bool(mark) and seal(blank) == mark.get("content"), doc
+
+
+def compare_target(old, marker, new):
+    """Every reason not to replace the published file, of which old is a copy. -Replace overrules them."""
+    if not old:
         return []
     try:
-        if target.lower().endswith(".glb"):
-            doc, _ = read_glb(target)
-            old = doc["asset"].get("extras", {}).get("godotkit")
-        else:
-            doc, old = {}, None
-            with open(target, "rb") as file:
-                data = file.read(4096)
-            at = data.find(b"tEXtgodotkit\0")
-            if at > 0:
-                old = json.loads(data[at + 13:at + 4 + struct.unpack_from(">I", data, at - 4)[0]])
-    except (SystemExit, ValueError, KeyError):
+        mark, intact, doc = read_mark(old)
+        reasons = []
+        if not mark:
+            reasons.append("the file there wasn't made by asset.ps1, or another program saved it since")
+        elif "content" not in mark:
+            reasons.append(f"GodotKit 2.2.0 made the file there, from {mark.get('source')}, and kept no fingerprint: edits since then can't be ruled out. "
+                           "If there were none, use -Replace this once. Later exports can tell")
+        elif not intact:
+            reasons.append("the file there was changed after asset.ps1 published it")
+        if mark and "id" in mark and mark["id"] != marker["id"]:
+            reasons.append(f"the file there comes from another source, {mark.get('source')}{' in another folder' if mark.get('source') == marker['source'] else ''}")
+        return reasons + (broken(doc, new) if new else [])
+    except (SystemExit, ValueError, KeyError, IndexError, TypeError, AttributeError, struct.error):
         return ["the file there can't be read"]
-    if not old:
-        return ["the file there wasn't made by asset.ps1, or was edited since"]
-    if old.get("source") != marker["source"]:
-        return [f"the file there comes from {old.get('source')}"]
-    lost = {n.get("name", "") for n in doc.get("nodes", []) + doc.get("materials", [])} - set(names)
-    return [f"nodes or materials that scenes may refer to would disappear: {', '.join(sorted(lost))}"] if lost else []
 
 
 def doctor(job):
@@ -543,8 +679,8 @@ def doctor(job):
 
 
 def main(job):
-    if job["mode"] == "doctor":
-        return doctor(job)
+    if job["mode"] in ("doctor", "promote"):
+        return doctor(job) if job["mode"] == "doctor" else promote(job)
     kind = os.path.splitext(job["source"])[1].lower()
     objects, view, limits = {".py": load_generator, ".blend": load_blend, ".glb": load_glb}[kind](job)
     if not any(ob.type in MESHLIKE for ob in objects):
@@ -588,12 +724,14 @@ def main(job):
         high=godot(Vector((high.x, low.y, high.z))), view=view, limits=limits,
         origin=godot(-Vector((middle.x, middle.y, low.z))))
 
-    marker = {"source": job["origin"], "kind": report["kind"], "blender": bpy.app.version_string}
-    if job["set"]:
-        marker["set"] = job["set"]
+    # Goes into the published file, so it says nothing about where things are on this PC
+    marker = {"source": os.path.basename(job["source"]), "id": job["id"], "kind": report["kind"], "blender": bpy.app.version_string}
+    shown = {k: v for k, v in job["set"].items() if not re.search(r"[\\/]", v)}
+    if shown:
+        marker["set"] = shown
     if job["mode"] == "sprite":
         sprite(objects, points, view, job, marker)
-        report["refusals"] = compare_target(job["target"], marker, []) if job["target"] else []
+        report["refusals"] = compare_target(job["previous"], marker, None)
         return
     if kind == ".glb":
         report["glb"] = measure_glb(job["source"], job["run"])
@@ -603,6 +741,7 @@ def main(job):
         mark_glb(path, marker)
         report["glb"] = measure_glb(path, job["run"])
         if kind == ".py":
+            gather(objects)
             bpy.ops.wm.save_as_mainfile(filepath=os.path.join(job["run"], "model.blend"))
         if report["glb"]["triangles"] != report["triangles"] and not any(ob.instance_type == "COLLECTION" for ob in objects):
             warn(f"the file holds {report['glb']['triangles']} triangles, but the model has {report['triangles']}")
@@ -610,8 +749,8 @@ def main(job):
     for name, value in {"triangles": report["glb"]["triangles"], "materials": report["glb"]["materials"], "texture": biggest}.items():
         if limits[name] and value > limits[name]:
             problem(f"{value} {'px texture' if name == 'texture' else name}, over this asset's limit of {limits[name]:g}")
-    if job["target"]:
-        report["refusals"] = compare_target(job["target"], marker, report["glb"]["names"])
+    if job["previous"]:
+        report["refusals"] = compare_target(job["previous"], marker, read_glb(path)[0])
     contact_sheet(objects, points, view, job["run"])
 
 

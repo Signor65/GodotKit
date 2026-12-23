@@ -112,7 +112,7 @@ Checked with godot-ai 4.6.2, Godot 4.8, uv 0.14 and Claude Code 2.1.356. The scr
 ## Blender assets (optional)
 
 For 3D models and rendered icons. Needs [Blender](https://www.blender.org/download/) 5.3 (`winget install BlenderFoundation.Blender`); nothing else in GodotKit uses it, and a game
-without it misses nothing. Blender runs in the background, only when you type `game-asset` or run the script.
+without it misses nothing. Blender runs in the background, only when you type `game-asset` or run the script. `verify` needs only Godot.
 
 ```
 /godotkit:game-asset doctor
@@ -121,6 +121,7 @@ without it misses nothing. Blender runs in the background, only when you type `g
 /godotkit:game-asset export the dispenser into the game
 /godotkit:game-asset verify the exported dispenser in the actual gameplay camera
 /godotkit:game-asset sprite render the dispenser as a transparent 2D icon
+/godotkit:game-asset promote the dispenser, I want to finish it by hand
 ```
 
 The same without Claude:
@@ -131,12 +132,17 @@ pwsh -File $asset -Mode inspect -Source C:\Dev\MyGame-art\dispenser.py -Set widt
 pwsh -File $asset -Mode export -Source C:\Dev\MyGame-art\dispenser.py -To C:\Dev\MyGame\assets\dispenser.glb
 pwsh -File $asset -Mode verify -Project C:\Dev\MyGame -Asset res://assets/dispenser.glb -Scene res://props/dispenser.tscn
 pwsh -File $asset -Mode sprite -Source C:\Dev\MyGame-art\dispenser.py -Size 256 -Display 64 -To C:\Dev\MyGame\icons\dispenser.png
+pwsh -File $asset -Mode promote -Source C:\Dev\MyGame-art\dispenser.py -To C:\Dev\MyGame-art\dispenser.blend   # to finish it by hand
 ```
 
 - **Sources** live in a folder next to the game: a generator (a Python script such as
-  [sand_dispenser.py](skills/game-asset/examples/sand_dispenser.py)) or your own `.blend`, of which only a copy is ever opened. In a `.blend`, put what belongs to the asset in a collection called `Asset`.
-- **You get** a summary with measured triangles, vertices, surfaces and textures, a contact sheet, and a GLB or PNG in the game once every check passed. A file
-  that something else made, or whose node names would change, is replaced only with `-Replace`.
+  [sand_dispenser.py](skills/game-asset/examples/sand_dispenser.py)) or your own `.blend`, which is opened with its scripts off, at once saved as a copy in the run folder, and never saved itself. In a `.blend`, put what belongs to the asset in a collection called `Asset`.
+- **You get** a summary with measured triangles, vertices, surfaces and textures, a contact sheet, and a GLB or PNG in the game once every check passed.
+- **Replacing a file** takes `-Replace` if it came from another source, was changed since it was published, or has node paths, node types or material names that the new one lacks. The script lists every reason first. A file that changes while
+  the script runs is never overwritten. What that covers and what not is in [export.md](skills/game-asset/references/export.md).
+- **Run folders are temporary.** `.asset` keeps the last five runs per asset. To finish a generated model by hand, don't edit the `model.blend` in there: `-Mode promote` saves it, or a fresh build
+  of the generator, as a file of yours, which nothing here overwrites. From then on export that file instead of the generator.
+- **After updating from 2.2.0**, the first export over an existing GLB or PNG is refused once, because 2.2.0 left no fingerprint in it. If you didn't edit the file by hand, repeat it with `-Replace`.
 - **Scripts run with your rights.** Blender doesn't sandbox them, so use only ones you wrote or trust.
 - **Which Blender:** `-Blender`, then `BLENDER_EXE`, `PATH`, and the usual folders. With several installed and none named, it stops and lists them.
 - **Not included:** sprite sheets, baking, rigs and characters. Those need Blender itself, or an artist.
@@ -170,7 +176,7 @@ The first word can be a mode; leave it out and Claude infers it. Each mode loads
 | `game-polish` | art, ui, critique, feel, audio | No |
 | `game-verify` | test, scenario, regression, runtime, perf, compare, visual, device, playtest | Yes, for testing, investigation and performance questions |
 | `game-release` | doctor, debug, install, release, readiness | Yes, for Android builds and readiness |
-| `game-asset` | doctor, create, inspect, export, verify, sprite | No |
+| `game-asset` | doctor, create, inspect, export, verify, sprite, promote | No |
 
 The five marked No run only when you type them, so they cost no context otherwise. The other two start by themselves because
 guessing goes wrong there: measuring correctly and exporting for Android both have traps.
@@ -206,7 +212,7 @@ They also work without Claude. Godot is found through `-Godot`, `$env:GODOT`, `C
 | `scripts/android-doctor.ps1 -Project <dir>` | Lists what is missing for an Android export. Read-only. |
 | `scripts/android-test.ps1 -Project <dir> -Avd <name>` | Exports, installs, starts and checks a debug APK on an emulator without a window, or on a phone with `-Serial`. |
 | `scripts/mcp-setup.ps1 -Project <dir>` | Sets up the editor connection above. |
-| `scripts/asset.ps1 -Mode <mode>` | Builds, checks, draws and publishes Blender assets, and compares the imported result with the file. See above. |
+| `scripts/asset.ps1 -Mode <mode>` | Builds, checks, draws and publishes Blender assets, saves editable copies, and compares the imported result with the file. See above. |
 | `templates/tests/harness.gd` | Test base for a game without a framework: copy to `test/`. |
 
 **`verify.ps1` exit codes:** 0 passed. 1 something failed. 2 it could not run: bad arguments, no project, no Godot, or tests were asked for and nothing shows that any ran. 1 wins over 2.
@@ -241,7 +247,7 @@ claude plugin validate C:\Dev\GodotKit
 claude --plugin-dir C:\Dev\GodotKit
 pwsh -File tests\verify.ps1          # after a change to verify.ps1 or what it uses, about a minute
 pwsh -File tests\new-game.ps1        # after a change to new-game.ps1 or templates, under a minute
-pwsh -File tests\asset.ps1           # after a change to asset.ps1 or what it uses, about a minute; needs Blender
+pwsh -File tests\asset.ps1           # after a change to asset.ps1 or what it uses, about a minute and a half; needs Blender
 ```
 
 All three build throwaway projects in the temp folder. For the `verify.ps1` cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.

@@ -1,7 +1,7 @@
 ---
 name: game-asset
 description: Make, inspect, export and verify 3D models and rendered sprites for a Godot game with Blender in the background.
-argument-hint: "[doctor|create|inspect|export|verify|sprite] [asset, file or question]"
+argument-hint: "[doctor|create|inspect|export|verify|sprite|promote] [asset, file or question]"
 disable-model-invocation: true
 ---
 
@@ -22,15 +22,19 @@ background through one script, in batches: it builds, checks, measures and draws
 | export | Put a GLB in the game, or update one | `-Mode export -Source <file> -To <game>/assets/x.glb` | `${CLAUDE_SKILL_DIR}/references/export.md` |
 | verify | Did it arrive right, and how does it look in the game's camera? | `-Mode verify -Project <game> -Asset res://assets/x.glb` | `${CLAUDE_SKILL_DIR}/references/verify.md` |
 | sprite | A transparent PNG of a model | `-Mode sprite -Source <file>` | `${CLAUDE_SKILL_DIR}/references/sprite.md` |
+| promote | Finish a generated model by hand | `-Mode promote -Source <run>/model.blend -To <art>/x.blend` | "Whose file is it" in `${CLAUDE_SKILL_DIR}/references/export.md` |
 
 Without a mode, infer it. "Make me an X for the game" is create, export and verify. All options: the comment at the top of the script.
-If Blender is missing, say so and stop. Don't install, update or download it, or `pip install bpy`. If several are found, ask which.
+Everything but verify needs Blender. If it is missing, say so, and still offer verify: that needs only Godot and the GLB in the game.
+Don't install, update or download Blender, or `pip install bpy`. If several are found, ask which.
 
 ## Rules
-- **Whose file is it?** `.py` generators are ours to edit. A `.blend` belongs to its artist: the script opens a copy, and you never
-  save, rename or overwrite the original. If a model was built by a generator and then edited by hand, the `.blend` is the source from then on.
+- **Whose file is it?** `.py` generators are ours to edit. A `.blend` outside `.asset` belongs to its artist: the script reads it and works on a copy,
+  and you never save, rename or overwrite it. `model.blend` in a run folder is temporary: before anyone edits it by hand, promote it. From then on the
+  promoted file is the source, and the generator isn't.
 - Run only scripts that you wrote or the user trusts. Blender's flags don't sandbox a script. No downloaded scripts, assets or services.
-- Nothing reaches the game unless its checks pass. If the script refuses to replace a file, find out why before `-Replace`.
+- Nothing reaches the game unless its checks pass. If the script refuses to replace a file, settle each reason it lists before `-Replace`, which
+  overrides all of them. If the file is one that someone edited, ask first. "Changed while this ran" needs a new run, not `-Replace`.
 - Look at `sheet.png` once per round before judging. Read the summary, not `report.json` or the log, unless something is unclear.
   Never print vertices or whole scenes.
 - At most two rounds of visual corrections, the largest problem first. Stop early when the brief is met.
