@@ -33,7 +33,9 @@ library around it. A helper shared by several assets may be a module in the same
 - `-Node ShaderNodeBsdfPrincipled` lists sockets with index, type and default. Sockets that depend on a setting: `-Node ShaderNodeMix -Set data_type=RGBA`.
 - `-CheckScript <generator.py>` compares a script's operators, keywords, enum values, node types and socket names with this Blender, without running it. Worth it for a new generator with nodes or
   exporter arguments. It is no replacement for `-Mode inspect`, which really runs it.
-- Exit code 3: repeat with `-Build` (once per Blender version, a few seconds).
+- `UNKNOWN (inconclusive)`, in JSON `conclusive: false`: the data never has such names (panels, `bpy.app`, `bpy.data...`, `gpu`, `bpy_extras`, sockets of node groups), so it doesn't mean that Blender lacks them. Look in the official docs
+  or try it. "Not checked" from `-CheckScript` is the same: neither right nor wrong.
+- Exit code 3: run the command that the answer gives (once per Blender version, a few seconds). One question per call.
 
 ## Shape
 1. **Silhouette first.** Block out the large forms and look at the sheet. At actual size (the strip below the four views), can you tell what it is and where

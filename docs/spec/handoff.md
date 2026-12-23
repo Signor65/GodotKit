@@ -23,6 +23,9 @@
 - 2.4.0: local API lookups (Phase 1 of two; the brief isn't in this repo). `scripts/api.ps1` for Godot, `scripts/blender-api.ps1` for Blender, both on `scripts/api-cache.ps1`, with `api_extract.gd`,
   `blender/extract_api.py` and `blender/check_script.py` (the preflight). One line in the games' `CLAUDE.md`, examples in `godot.md` and `create.md`. `asset.ps1` and `blender-api.ps1` start Blender through one function in
   `blender-path.ps1`. The isolation check in `tests/asset.ps1` now allows `blender-api.ps1`, and also checks that the Godot lookup and the shared file don't mention Blender and that only the two Blender commands look for it.
+- 2.4.1, a correctness pass on the lookups. The default of a property is that of the class asked for, with who declares it and who changed it as separate facts. An unknown name says whether that is conclusive, and what the
+  data lacks. The preflight follows node settings in order of execution. Advice to build or refresh names the engine that was chosen. Conflicting questions are refused. Also fixed: a class name as `-Member` and a search in
+  node groups crashed, damaged data was answered with advice that did nothing, and Blender's data lacked members written in C or taken from Python mixins. The data's form is `schema` 2, so data from 2.4.0 needs `-Build` once.
 
 ## Validated
 | What | How | Result |
@@ -58,6 +61,11 @@
 | Speed (this PC, medians) | Shell start included; an empty `pwsh` takes 203 ms | Building 3.7 s and 13.8 MB for Godot, 4.8 s and 9.9 MB for Blender. Lookups 450 to 560 ms, preflight 770 ms |
 | Length of answers | Counted in characters, not tokens | One member 250 to 500, a search for five 550 to 600, a class 1,850, with ancestors 4,900, Principled BSDF 2,100 |
 | The other suites after that | `tests/asset.ps1` 141 checks, `tests/verify.ps1` 70 runs with the real frameworks, `tests/new-game.ps1` | Pass |
+| `tests/api.ps1` (2.4.1) | 217 checks, new ones for each finding of the review, several engines in folders with quotes, `$`, `&`, brackets and `%`, and a real Godot whose complete reference is withheld | Pass, 39 s alone. The scripts of 2.4.0 fail 73 of them |
+| Defaults against the engine (2.4.1) | 15,577 defaults of every class that can be made, ancestors included, 216 of them changed by an ancestor; a new `Button` and `MenuButton` | Agree, but for `ViewportTexture.resource_local_to_scene`: true in the engine, false in Godot's own reference |
+| Preflight against Blender (2.4.1) | 1,000 random functions with settings, branches, loops, `try`, aliases and calls, 11,767 socket lookups, run in Blender 5.3.1 and compared. Not in the suite, which has 27 such places | All 624 warnings were real failures, and every failure was warned about or listed as not checked |
+| Speed and length (2.4.1, this PC, medians) | As for 2.4.0. An empty `pwsh` takes 204 ms | Building 3.7 and 4.8 s. Lookups 450 to 570 ms, preflight 775 ms. `Button.focus_mode` 523 ms and 669 characters, an unknown name 465 ms and 164, a class 1,842 |
+| The other suites (2.4.1) | `tests/asset.ps1` 141 checks, `tests/verify.ps1` 70 runs with the real frameworks, `tests/new-game.ps1` | Pass |
 
 ## Findings
 - GUT ignores engine errors in `before_all`, `after_each` and autoloads, and reports a test that fails and then calls `pending()` as pending. gdUnit4 ignores `push_error` and engine errors by default.
@@ -93,6 +101,8 @@
   to the editor's cache, `editor_doc_cache-4.8.res`, which is what `api_extract.gd` reads. If a later Godot stops doing that, it falls back to the dump and calls the answers `partial`. Both commands write to the user's
   Godot folders, so they run with `APPDATA` and `LOCALAPPDATA` set to a folder of their own.
 - Blender finds a socket by name only if it is switched on, and then the first one of that name. `inputs["A"]` of a Mix node set to RGBA is the colour, not the float. An index counts all sockets.
+- `ClassDB.class_get_property_default_value` crashes Godot 4.8 for some object properties, so a script that compares defaults must leave those types out.
+- Blender finds most sockets by name or by identifier, but those of a Mix node only by name: `inputs["A_Color"]` fails even when that socket is on.
 - Some nodes don't return to their first sockets when a setting is set back, so each variation is measured on a new node. Godot's ClassDB lists a `Vector2` of OpenXR as an `int`.
 
 ## Phase 2 handoff
@@ -113,7 +123,9 @@ In-game development tools: runtime addon, tuning, capture, replay. Not started.
 - The installed plugin in an interactive session. A headless session in Sandemonium loaded and ran it.
 - A live Claude session that makes an asset with `/godotkit:game-asset create`: auto mode refused to start one with its tools approved in advance.
 - Whether Claude reaches for the lookup by itself in a live session, and only when it should. The command was run as written in the game's `CLAUDE.md`, not by a model.
-- API lookups for other versions than Godot 4.8 and Blender 5.3.1, for a Godot with C#, and two installs of Blender side by side with real ones. The preflight against scripts other than the kit's own and the test files.
+- API lookups for other versions than Godot 4.8 and Blender 5.3.1, for a Godot with C#, and two installs of Blender side by side with real ones. The preflight against scripts other than the kit's own, the test files and generated ones.
+- Preflight limits: two settings of one node that change its sockets together aren't recorded, so the second makes its sockets "not checked". An operator inside a version test is still reported if this Blender lacks it.
+  In text output, letters outside ASCII in a path depend on the console; `-Json` is exact.
 - Rigged characters beyond one bone, and baked textures. Blender versions other than 5.3.1. Publishing to a network drive, and from two PCs at once.
 - A release AAB, a physical phone, real performance, touch, haptics and sound.
 - Status bar, chat sidebar, notifications and herdr in an interactive session.

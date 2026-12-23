@@ -8,14 +8,28 @@
 #   <guid>\symbols.tsv   name, scope, kind, signature, first sentence, keywords: what a search reads
 # A refresh writes a new data folder and then points the manifest to it, so readers see the old one or the new one, whole.
 
-$script:schema = 1  # raise it when the files above change
+$script:schema = 2  # raise it when the files above change, or what they contain
 $script:shared = [IO.FileShare]'ReadWrite, Delete'
 $script:utf8 = [Text.UTF8Encoding]::new($false)
 $script:exitCodes = @{ ok = 0; partial = 0; unknown = 1; problems = 1; cannot_run = 2; no_cache = 3; stale_cache = 3; damaged_cache = 3; ambiguous = 4; build_failed = 5 }
 
+# How a command line writes an argument. In double quotes, which PowerShell, Bash and cmd all read, unless something in it means more to them;
+# then as PowerShell's literal string.
+function Format-Argument([string]$Text) {
+	if ($Text -notmatch '[$`%!"\u201C-\u201E]|^\\\\') { return "`"$Text`"" }
+	return "'$([Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Text))'"
+}
+
+# This script again with $Switch, for the engine that was asked for: $script:engine is @('-Name', path) if the user named one.
+$script:engine = @()
+function Format-Command([string]$Switch) {
+	return "pwsh -NoProfile -File $(Format-Argument $script:self) $Switch$(if ($script:engine) { " $($script:engine[0]) $(Format-Argument $script:engine[1])" })"
+}
+
 # Prints the answer and ends the script. With -Json one object, always with status and exit; otherwise the lines.
 # Each script has $Json, and sets $script:about: what every answer says about its source.
 $script:about = [ordered]@{}
+$script:paths = @()
 function Stop-Answer([string]$Status, [string[]]$Lines, [Collections.IDictionary]$Data = @{}) {
 	$code = $script:exitCodes[$Status]
 	if ($Json) {
@@ -25,11 +39,29 @@ function Stop-Answer([string]$Status, [string[]]$Lines, [Collections.IDictionary
 	} else {
 		# Pipes on Windows rarely carry more than ASCII: multiplication sign, powers, degree, dots, dashes, quotes, arrow, comparisons, bullet
 		foreach ($line in $Lines) {
+			if ($script:paths | Where-Object { $line.Contains($_) }) { $line; continue }  # a path stays as it is
 			foreach ($pair in (0xD7, 'x'), (0xB2, '^2'), (0xB3, '^3'), (0xB0, ' deg'), (0x2026, '...'), (0x2013, '-'), (0x2014, '-'), (0x2018, "'"), (0x2019, "'"), (0x201C, '"'), (0x201D, '"'), (0x2192, '->'), (0x2265, '>='), (0x2264, '<='), (0x2022, '-')) { $line = $line.Replace([string][char]$pair[0], $pair[1]) }
 			$line
 		}
 	}
 	exit $code
+}
+
+# No such name. That only says something about the engine if the data has every kind of thing that the name could be, so the answer always tells whether
+# it has: coverage (complete or partial), missing (what this engine's data should have and lacks), not_covered (what it never has) and conclusive.
+# $What without "there is", $Of what the data is, $Open why it proves nothing for this name.
+function Stop-Missing([string]$What, [string]$Of, [string[]]$Similar = @(), [string]$Open = '') {
+	$info = $cache.manifest.info
+	$lacks = @($info.missing | Where-Object { $_ })
+	$never = @($info.not_covered | Where-Object { $_ })
+	$Similar = @($Similar | Where-Object { $_ } | Select-Object -Unique)
+	if ($lacks) { $Open = "this data is incomplete$(if ($Open) { ", and $Open" })" }
+	$message = if ($Open) { "no $What in this data, which doesn't show that there is none: $Open" } else { "no $What in $Of" }
+	$lines = @("UNKNOWN$(if ($Open) { ' (inconclusive)' }): $message")
+	if ($lacks) { $lines += "  it lacks $($lacks -join '; ')" }
+	if ($Open) { $lines += '  Look in the official documentation, or try it in a script' }
+	if ($Similar) { $lines += "  similar: $($Similar -join ', ')" }
+	Stop-Answer 'unknown' $lines ([ordered]@{ message = $message; conclusive = -not $Open; coverage = $(if ($lacks) { 'partial' } else { 'complete' }); missing = $lacks; not_covered = $never; suggestions = $Similar })
 }
 
 # --- Which engine, and which copy ---------------------------------------------------------------------------------------
@@ -153,6 +185,8 @@ function Search-Symbols($Cache, [string]$Text, [int]$Count, [string[]]$Scopes = 
 
 # Names that look like $Name: the same letters in another case, one inside the other, or many letter pairs in common
 function Get-Similar([string]$Name, [string[]]$Among, [int]$Count = 5) {
+	$Among = @($Among | Where-Object { $_ })
+	if (-not $Among) { return }
 	$wanted = $Name.ToLowerInvariant()
 	$pairs = @(for ($i = 0; $i -lt $wanted.Length - 1; $i++) { $wanted.Substring($i, 2) }) | Select-Object -Unique
 	$scored = foreach ($other in [Collections.Generic.HashSet[string]]::new($Among)) {
@@ -267,7 +301,7 @@ function Test-Data([string]$Folder, [string[]]$Needs) {
 
 # -Build, -Refresh and -Status, then the opened data. Ends the script if there is none that fits. $Title is the engine's name for people.
 function Get-Cache([string]$Engine, [string]$Title, $Id, [scriptblock]$Extract, [string[]]$Needs) {
-	$command = "pwsh -NoProfile -File `"$($script:self)`" -Build"
+	$script:paths = @($script:self, $Id.path, (Get-CacheRoot))
 	$script:about = [ordered]@{ engine = $Engine }
 	if ($Build -or $Refresh) {
 		$made = Update-Cache $Engine $Id $Extract $Needs $TimeoutSec -Force:$Refresh
@@ -279,6 +313,8 @@ function Get-Cache([string]$Engine, [string]$Title, $Id, [scriptblock]$Extract, 
 	}
 	$cache = Open-Cache $Engine $Id
 	$script:about = [ordered]@{ engine = $Engine; version = "$($cache.manifest.version)"; cached = "$($cache.manifest.created)" }
+	# -Build leaves data alone that looks whole, and only -Status looks at every byte
+	$repair = { if ($cache.status -eq 'damaged_cache') { '-Refresh' } else { '-Build' } }
 	if ($Status) {
 		$lines = @("$($cache.status.ToUpperInvariant().Replace('_', ' ')): $Title at $($Id.path)$(if ($cache.message) { ". $($cache.message)" })")
 		$data = [ordered]@{ path = $Id.path; folder = "$($cache.folder)"; root = (Get-CacheRoot); message = "$($cache.message)" }
@@ -299,11 +335,12 @@ function Get-Cache([string]$Engine, [string]$Title, $Id, [scriptblock]$Extract, 
 				if ($cache.manifest) { Get-ChildItem -LiteralPath $cache.folder -Directory | Where-Object Name -ne $cache.manifest.data | ForEach-Object { $_.FullName } }
 			})
 		foreach ($other in $data.others) { $old = Read-Manifest $other; $lines += "  also there: $other ($(if ($old) { "$($old.version), for $($old.path)" } else { 'left over from a build that was stopped, unless one is running' }))" }
-		if ($cache.status -ne 'ok') { $lines += "  $command"; $data.command = $command }
+		if ($cache.status -ne 'ok') { $data.command = Format-Command (& $repair); $lines += "  $($data.command)" }
 		Stop-Answer $cache.status $lines $data
 	}
 	if ($cache.status -ne 'ok') {
-		Stop-Answer $cache.status @("$($cache.status.ToUpperInvariant().Replace('_', ' ')): $($cache.message)", "  Add $(if ($cache.status -eq 'damaged_cache') { '-Refresh' } else { '-Build' }) to this command, or run: $command") @{ message = $cache.message; command = $command }
+		$command = Format-Command (& $repair)
+		Stop-Answer $cache.status @("$($cache.status.ToUpperInvariant().Replace('_', ' ')): $($cache.message)", "  Add $(& $repair) to this command, or run: $command") @{ message = $cache.message; command = $command }
 	}
 	if ($Build -or $Refresh) {
 		$script:fresh = $made.built

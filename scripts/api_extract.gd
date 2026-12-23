@@ -48,7 +48,9 @@ func _initialize() -> void:
 		"docs": "%d.%d" % [version.major, version.minor] if version.status == "stable" else "",
 		"counts": {"classes": classes.size(), "members": count},
 		"source": "the documentation that the engine itself holds" if complete else "the engine's API dump",
-		"missing": [] if complete else ["property defaults", "deprecated and experimental marks", "GDScript's own functions and annotations", "theme items", "operators"],
+		"missing": [] if complete else ["GDScript's own functions, constants and annotations, and Variant", "operators", "theme items", "property defaults", "project, editor and import settings and other properties with a / in their name",
+			"free() and the virtual methods of Object such as _init", "deprecated and experimental marks"],
+		"not_covered": ["GDScript keywords", "the game's own classes and addons"],
 	}
 	FileAccess.open(out + "/info.json", FileAccess.WRITE).store_string(JSON.stringify(info))
 	print("API DONE")

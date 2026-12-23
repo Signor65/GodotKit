@@ -10,14 +10,19 @@
   -CheckScript build.py                                   compares a script with the data without running it: syntax, operator names, arguments, fixed enum
                                                           values, node types, sockets. No finding doesn't mean that it works.
   -Capabilities                                           version, Python, importers, exporters, render engines, GPU backends
+                                                          One question at a time: -Type, -Operator, -Node or -Symbol, -CheckScript or -Capabilities. Only -Search goes
+                                                          together with -Type, -Operator or -Symbol.
   -Detail                                                 whole descriptions, all arguments, every value and every set of sockets
   -Limit <n>                                              how many results or names: 10 for a search, 20 for a list
-  -Json                                                   one object: status, exit, version and result or results. Also after an error.
-  -Build, -Refresh, -Status                               make the data if none fits (about 5 seconds, starts Blender once), make it again, show it
+  -Json                                                   one object: status, exit, version and result or results. Also after an error. If there is no such name,
+                                                          conclusive says whether that means anything, and not_covered what this data never has.
+  -Build, -Refresh                                        make the data if none fits (about 5 seconds, starts Blender once), or make it again; then answer, if asked
+  -Status                                                 which data there is, and whether it is intact. Goes without a question.
   -Blender <path>                                         another Blender than the usual one; each has its own data
 
   The data comes from the installed Blender itself with factory settings, as asset.ps1 uses it, and is in %LOCALAPPDATA%\GodotKit\api. Your own add-ons and preferences
-  aren't in it. Panels, menus and other interface classes are left out. Another blender.exe is noticed by itself; after updating only an add-on that comes with it, use -Refresh.
+  aren't in it. Panels, menus and other interface classes are left out, and so are modules other than bpy.types, bpy.ops, bpy.props, bpy.utils, bpy.path, bmesh and
+  mathutils. "UNKNOWN (inconclusive)" means that a name may be one of those, not that Blender lacks it. Another blender.exe is noticed by itself; after updating only an add-on that comes with it, use -Refresh.
   Exit codes: 0 found or done, 1 no such name or the script has errors, 2 could not run, 3 no data that fits (add -Build), 4 several fit, 5 building failed.
 .EXAMPLE
   pwsh -File blender-api.ps1 -Build
@@ -157,11 +162,11 @@ function Show-Node($Record) {
 	if ($Set) {
 		if ($Set -notmatch '^\s*(\w+)\s*=\s*(.+?)\s*$') { Stop-Answer 'cannot_run' @("CANNOT RUN: -Set takes one setting=value") @{ message = '-Set takes one setting=value' } }
 		$key, $value = $Matches[1], $Matches[2]
-		if (-not $settings.Contains($key)) { Stop-Unknown "$($Record.name) has no setting $key that could change its sockets" @($settings.Keys) }
+		if (-not $settings.Contains($key)) { Stop-Unknown "setting $key of $($Record.name) that could change its sockets" @($settings.Keys) }
 		$setting = $Record.members | Where-Object name -ceq $key | Select-Object -First 1
 		$allowed = if ($setting.type -eq 'bool') { 'True', 'False' } else { @($setting.items | ForEach-Object { $_[0] }) }
 		$value = $allowed | Where-Object { $_ -eq $value } | Select-Object -First 1
-		if (-not $value) { Stop-Unknown "$key of $($Record.name) can't be $($Matches[2])" (Get-Similar $Matches[2] $allowed) }
+		if (-not $value) { Stop-Unknown "value $($Matches[2]) for $key of $($Record.name)" (Get-Similar $Matches[2] $allowed) }
 		$settings[$key] = $value
 		if ($about.changes.$key.$value) { $now = $about.changes.$key.$value }
 	}
@@ -180,7 +185,11 @@ function Show-Node($Record) {
 		$off = @($out[$side] | Where-Object { -not $_.active })
 		if ($off) { $lines += "    switched off: $(Join-Names @($off | ForEach-Object { "[$($_.index)] $($_.name) (id $($_.id))" }) 12)" }
 	}
-	if ($Member -and -not $out.inputs -and -not $out.outputs) { Stop-Unknown "$($Record.name) has no socket $Member as it is set now" (Get-Similar $Member @($now.inputs.name + $now.outputs.name)) }
+	if ($Member -and -not $out.inputs -and -not $out.outputs) {
+		# With another setting it may be there
+		$with = @(foreach ($one in $about.changes.PSObject.Properties) { foreach ($value in $one.Value.PSObject.Properties) { if (@($value.Value.inputs) + @($value.Value.outputs) | Where-Object { $_.name -eq $Member -or $_.id -eq $Member }) { "-Set $($one.Name)=$($value.Name)" } } })
+		Stop-Unknown "socket $Member of $($Record.name) as it is set here" $(if ($with) { $with | Select-Object -First 5 } else { Get-Similar $Member (@($now.inputs.name) + @($now.outputs.name)) }) $(if ($about.dynamic) { 'its sockets also depend on a node group or on items that a script adds' })
+	}
 	# Blender finds a socket by name only if it is switched on, and then the first one with that name
 	$double = @($now.inputs, $now.outputs | ForEach-Object { $_ | Where-Object active | Group-Object name -CaseSensitive | Where-Object Count -gt 1 | ForEach-Object Name } | Select-Object -Unique)
 	if ($double) { $out.same_name = $double; $lines += "  more than one is called $($double -join ', '): the name gives the first, so use the index for the others" }
@@ -198,9 +207,14 @@ function Show-Node($Record) {
 	return @{ data = $out; lines = $lines }
 }
 
-function Stop-Unknown([string]$What, [string[]]$Similar) {
-	$note = "Not in Blender $($cache.manifest.version) with factory settings."
-	Stop-Answer 'unknown' (@("UNKNOWN: $What. $note") + @(if ($Similar) { "  similar: $($Similar -join ', ')" })) ([ordered]@{ message = "$What. $note"; suggestions = @($Similar) })
+function Stop-Unknown([string]$What, [string[]]$Similar, [string]$Open = '') { Stop-Missing $What "Blender $($cache.manifest.version) with factory settings" $Similar $Open }
+
+# Why it proves nothing that this name isn't in the data, or nothing
+function Get-Gap([string]$Name) {
+	if ($Name -match '_(PT|MT|HT|UL|AST|FH|GGT|GT|KSI)_') { return 'panels, menus and other interface classes are left out of it' }
+	if ($Name -match '_OT_') { return 'operators are in it as -Operator, not as types' }
+	$modules = @('bpy.types', 'bpy.ops') + @($cache.manifest.info.modules)
+	if ($Name.Contains('.') -and -not ($modules | Where-Object { $Name.StartsWith("$_.") })) { return "it has only the modules $((@($modules | Where-Object { $_ -match '^bpy' }) + 'bmesh', 'mathutils') -join ', ')" }
 }
 
 function Stop-Found($Shown, [string[]]$Notes = @()) {
@@ -231,16 +245,19 @@ function Stop-Capabilities {
 try {
 	$targets = @($Type, $Operator, $Node, $Symbol | Where-Object { $_ })
 	$asked = $targets -or $Search -or $CheckScript -or $Capabilities
+	$questions = @(@{ '-Type' = $Type; '-Operator' = $Operator; '-Node' = $Node; '-Symbol' = $Symbol; '-CheckScript' = $CheckScript; '-Capabilities' = [bool]$Capabilities }.GetEnumerator() | Where-Object Value | ForEach-Object Key | Sort-Object)
 	$wrong = if (-not ($asked -or $Build -or $Refresh -or $Status)) { 'pass -Type, -Operator, -Node, -Symbol, -Search, -CheckScript or -Capabilities, or -Build, -Refresh or -Status' }
-	elseif ($targets.Count -gt 1) { 'pass one of -Type, -Operator, -Node and -Symbol' }
+	elseif ($questions.Count -gt 1) { "$($questions -join ' and ') are separate questions: ask one at a time" }
+	elseif ($Status -and $asked) { "-Status goes without $(@($questions + @(if ($Search) { '-Search' }))[0]). To make the data and get an answer, use -Build" }
 	elseif ($Member -and -not $targets) { '-Member needs -Type, -Operator, -Node or -Symbol' }
 	elseif ($Set -and -not $Node) { '-Set needs -Node' }
-	elseif ($Search -and ($Member -or $Node)) { '-Search goes with -Type, -Operator or -Symbol, not with -Member or -Node' }
+	elseif ($Search -and ($Member -or $Node -or $CheckScript -or $Capabilities)) { '-Search goes alone or with -Type, -Operator or -Symbol, not with -Member, -Node, -CheckScript or -Capabilities' }
 	elseif ($Limit -lt 0 -or $Limit -gt 1000) { '-Limit is 1 to 1000' }
 	if ($wrong) { Stop-Answer 'cannot_run' @("CANNOT RUN: $wrong. More: Get-Help `"$PSCommandPath`" -Full") @{ message = $wrong } }
 	$found = Find-Blender $Blender
 	if (-not $found.path) { Stop-Answer 'cannot_run' @("CANNOT RUN: $($found.problem)") @{ message = $found.problem } }
 	$exe = $found.path
+	if ($Blender) { $script:engine = '-Blender', $exe }
 	$cache = Get-Cache 'blender' 'Blender' (Get-EngineId $exe) $extract @('Object', 'bpy.ops.export_scene.gltf', 'bmesh.ops.bevel', 'mathutils.Vector', 'ShaderNodeBsdfPrincipled')
 	if ($Capabilities) { Stop-Capabilities }
 	if (-not $asked) { Stop-Answer 'ok' @($script:built) ([ordered]@{ message = $script:built; info = $cache.manifest.info }) }
@@ -280,11 +297,11 @@ try {
 		if (-not $record) {
 			$all = Get-ScopeNames $cache
 			$among = if ($Operator) { @($all | Where-Object { $_.StartsWith('bpy.ops.') }) } elseif ($Node) { @($all | Where-Object { $_ -cmatch 'Node[A-Z]' }) } elseif ($Type) { @($all | Where-Object { -not $_.Contains('.') }) } else { $all }
-			Stop-Unknown "there is no $(if ($Operator) { 'operator ' } elseif ($Node) { 'node ' } elseif ($Type) { 'type ' })$name" (Get-Similar $name $among)
+			Stop-Unknown "$(if ($Operator) { 'operator ' } elseif ($Node) { 'node ' } elseif ($Type) { 'type ' })$name" (Get-Similar $name $among) $(if (-not $Operator) { Get-Gap $targets[0].Trim() })
 		}
 		if ($record.name -cne $name -and -not $record.name.Equals($name.Substring(0, [Math]::Max(0, $name.LastIndexOf('.'))))) { $notes += "it is written $($record.name)" }
 		if ($Node) {
-			if (-not $record.node) { Stop-Unknown "$($record.name) is not a node that can be added to a tree" (Get-Similar $name @(Get-ScopeNames $cache | Where-Object { $_ -cmatch 'Node[A-Z]' })) }
+			if (-not $record.node) { Stop-Unknown "node $($record.name) that can be added to a tree" (Get-Similar $name @(Get-ScopeNames $cache | Where-Object { $_ -cmatch 'Node[A-Z]' })) }
 			Stop-Found (Show-Node $record) $notes
 		}
 		$chain = @($record)
@@ -294,7 +311,7 @@ try {
 			foreach ($exact in $true, $false) { foreach ($of in $chain) { $hit = $of.members | Where-Object { if ($exact) { $_.name -ceq $name } else { $_.name -eq $name } } | Select-Object -First 1; if ($hit) { break } }; if ($hit) { break } }
 			if (-not $hit) {
 				if ($record.node -and @($record.node.inputs + $record.node.outputs | Where-Object { $_.name -eq $name -or $_.id -eq $name })) { $Member = $name; Stop-Found (Show-Node $record) @('that is a socket, not a property') }
-				Stop-Unknown "$($record.name) has no $(if ($record.kind -eq 'operator' -or $record.name -like 'bmesh.ops.*') { 'argument' } else { 'member' }) $name" (Get-Similar $name @($chain.members | ForEach-Object name))
+				Stop-Unknown "$(if ($record.kind -eq 'operator' -or $record.name -like 'bmesh.ops.*') { 'argument' } else { 'member' }) $name of $($record.name)" (Get-Similar $name @($chain.members | ForEach-Object name))
 			}
 			if ($hit.name -cne $name) { $notes += "it is written $($hit.name)" }
 			Stop-Found (Show-Member $of $hit $record.name) $notes
@@ -305,7 +322,7 @@ try {
 	$scopes = @(if ($targets) { $chain.name })
 	$found = Search-Symbols $cache $Search $(if ($Limit) { $Limit } else { 10 }) $scopes
 	$where = if ($targets) { " in $($record.name)" } else { '' }
-	if (-not $found.total) { Stop-Unknown "nothing matches '$Search'$where" $(if (-not $targets) { Get-Similar $Search (Get-ScopeNames $cache) }) }
+	if (-not $found.total) { Stop-Unknown "match for '$Search'$where" $(if (-not $targets) { Get-Similar $Search (Get-ScopeNames $cache) }) $(if (-not $targets) { 'it leaves out panels, menus and modules such as bpy.app, gpu and bpy_extras' }) }
 	$lines = @("$($found.results.Count) of $($found.total) for '$Search'$where$(if ($found.total -gt $found.results.Count) { '. Narrow it with another word, or raise -Limit' })")
 	$lines += foreach ($one in $found.results) { "  $($one.kind) $(Limit-Text $(if ($one.name -ceq $one.scope) { "$($one.name)$(if ($one.signature) { " ($($one.signature))" })" } elseif ($one.kind -eq 'argument') { "$($one.scope): $($one.signature)" } else { "$($one.scope).$($one.signature)" }) 130)$(if ($one.brief) { "  - $(Limit-Text $one.brief 100)" })" }
 	Stop-Found @{ lines = $lines; data = [ordered]@{ total = $found.total; results = @($found.results | ForEach-Object { [ordered]@{ kind = $_.kind; scope = $_.scope; name = $_.name; signature = $_.signature; brief = $_.brief } }) } } $notes

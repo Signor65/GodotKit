@@ -195,7 +195,8 @@ def python_member(name, value, origin):
     return out
 
 
-def python_members(cls, origin):
+def python_members(cls):
+    origin = "Blender's Python code" if cls.__module__ == "_bpy_types" else "Blender's C code"
     out = []
     for name, value in sorted(vars(cls).items()):
         inner = value.__func__ if isinstance(value, (staticmethod, classmethod)) else value
@@ -213,14 +214,16 @@ def types():
         if UI.search(name) or not inspect.isclass(cls) or (rna and rna.identifier != name):
             continue
         if not rna:  # bpy_struct, bpy_prop_collection and the other bases
-            yield {"kind": "type", "name": name, "description": plain(cls.__doc__), "members": python_members(cls, "Blender's C code")}
+            base = next((c.__name__ for c in cls.__mro__[1:] if getattr(bpy.types, c.__name__, None) is c), None)
+            yield {"kind": "type", "name": name, **({"base": base} if base else {}), "description": plain(cls.__doc__), "members": python_members(cls)}
             continue
-        # Some types get methods from Blender's own Python module
-        extra = [m for c in cls.__mro__[:1] if c.__module__ == "_bpy_types" for m in python_members(c, "Blender's Python code")]
-        known = {m["name"] for m in extra}
+        # Some types get methods from Blender's C code (BlendDataLibraries.load) or its own Python module, there also through a class that has no RNA (Bone)
+        above = getattr(bpy.types, rna.base.identifier).__mro__ if rna.base else bpy.types.bpy_struct.__mro__
+        extra = {m["name"]: m for c in reversed(cls.__mro__) if c not in above for m in python_members(c)}
+        known = set(extra)
         members = [rna_property(p) for p in own(rna, "properties")] + [rna_function(f) for f in own(rna, "functions")]
         yield {"kind": "type", "name": name, "base": rna.base.identifier if rna.base else "bpy_struct", "description": rna.description,
-               "members": [m for m in members if m["name"] not in known] + extra}
+               "members": [m for m in members if m["name"] not in known] + [extra[n] for n in sorted(extra)]}
 
 
 def operators():
@@ -256,7 +259,7 @@ def natives():
                     continue
                 found = docstring(value.__doc__)
                 yield {"kind": "class", "name": full, "signature": " | ".join(found["signatures"]) or f"{name}(...)", "description": found["text"],
-                       "arguments": found["arguments"], "members": python_members(value, "Blender's C code")}
+                       "arguments": found["arguments"], "members": python_members(value)}
             elif path == "bmesh.ops":
                 yield bmesh_operator(full, name, value.__doc__ or "")
             elif callable(value):
@@ -316,7 +319,12 @@ def socket(s, index):
 
 
 def sockets(node):
-    return {side: [socket(s, i) for i, s in enumerate(getattr(node, side))] for side in ("inputs", "outputs")}
+    found = {side: [socket(s, i) for i, s in enumerate(getattr(node, side))] for side in ("inputs", "outputs")}
+    for side, those in found.items():
+        for s in those:  # node.inputs["Value_001"] works for a Math node, node.inputs["A_Color"] doesn't for a Mix node
+            if s["active"] and s["id"] != s["name"] and getattr(node, side).get(s["id"]) is None:
+                s["no_id_lookup"] = True
+    return found
 
 
 def is_dynamic(node):
@@ -418,7 +426,8 @@ def write(counts, about):
                     continue
                 symbol(member["name"], record["name"], member["kind"], member["signature"], member)
     info = {"version": f"{bpy.app.version_string.replace(' ', '-')}-{bpy.app.build_hash.decode()}", "docs": "%d.%d" % bpy.app.version[:2] if bpy.app.version_cycle == "release" else "",
-            "counts": counts, "source": "RNA, docstrings and throwaway node trees of this Blender, with factory settings", "missing": [], "python_exe": os.path.join(sys.base_prefix, "bin", "python.exe"),
+            "counts": counts, "source": "RNA, docstrings and throwaway node trees of this Blender, with factory settings", "missing": [],
+            "not_covered": ["panels, menus and other interface classes", "other Python modules, such as bpy.app, gpu or bpy_extras", "add-ons that aren't on by default"], "python_exe": os.path.join(sys.base_prefix, "bin", "python.exe"),
             "modules": MODULES, "profile": sys.argv[1:sys.argv.index("--python")], "capabilities": about}
     with open(os.path.join(OUT, "info.json"), "w", encoding="utf-8") as file:
         json.dump(info, file)

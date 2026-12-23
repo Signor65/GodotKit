@@ -33,7 +33,9 @@ versions, and after an error that names a member. Not for calls you know. It is 
 | A global function or annotation | `-Member lerp`, `-Member "@export_range"` |
 | A whole class, notes and examples | `-Class Tween`, `-Detail` |
 
-Exit code 3 means that this Godot has no data yet: repeat with `-Build` (once, a few seconds). If the answer isn't enough, open the official page it links to, which is of the same version.
+Exit code 3 means that there is no data that fits this Godot: run the command that the answer gives (once, a few seconds).
+`UNKNOWN` means that Godot's class reference doesn't have the name. `UNKNOWN (inconclusive)`, in JSON `conclusive: false`, means that the data can't tell: don't conclude that the name doesn't exist and don't
+write around it, but look in the official docs or try it in a small script. A property's default is that of the class you asked for. If the answer isn't enough, open the official page it links to, which is of the same version.
 
 ## Traps
 - `godot --headless` exits 0 after parse and runtime errors. Read the output, or use the check script.

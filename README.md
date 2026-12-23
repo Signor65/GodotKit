@@ -131,13 +131,18 @@ pwsh -File $bapi -Capabilities
 pwsh -File $bapi -CheckScript C:\Dev\MyGame-art\dispenser.py            # compares names and arguments, doesn't run the script
 ```
 
-- **Exit codes:** 0 answered. 1 no such name (with similar ones), or `-CheckScript` found errors. 2 could not run: bad arguments, engine not found. 3 no usable data: add `-Build`. 4 several classes
-  have that member: add `-Class`. 5 building failed; older data stays and is still used. `-Json` gives one object, with the same meaning in `status`, also for errors.
+- **Exit codes:** 0 answered. 1 no such name in the data (with similar ones), or `-CheckScript` found errors. 2 could not run: bad arguments, engine not found. 3 no usable data: run the
+  command that the answer gives, which also names the engine if you chose one with `-Godot` or `-Blender`. 4 several classes have that member: add `-Class`. 5 building failed; older data stays and is still used. `-Json` gives one object, with the same meaning in `status`, also for errors.
+- **"Unknown" isn't always "doesn't exist".** `UNKNOWN (inconclusive)` means that the data can't tell. In JSON, `conclusive` says it, `coverage` is `complete` or `partial`, `missing` lists what this engine's data lacks,
+  and `not_covered` what it never has: GDScript keywords and your own classes; for Blender panels, menus and modules such as `bpy.app`, `gpu` and `bpy_extras`.
+- **Defaults** are those of the class you ask for: `Button` has `focus_mode` 2, set by `BaseButton`, although `Control` declares 0. The answer names all three; in JSON `default`, `default_from`, `declared_default` and `default_overrides`.
+- **One question at a time:** `-Search` goes together with `-Class`, `-Type`, `-Operator` or `-Symbol`, and `-Build` or `-Refresh` with any question. Other combinations are refused, also `-Status` with a question.
 - **The data** is in `%LOCALAPPDATA%\GodotKit\api`, one folder per engine version and install, about 14 MB for Godot and 10 MB for Blender. Lookups read only that and start no engine. When the engine file changes, its
   old data is refused, not used. `-Refresh` makes it again; delete folders of engines you no longer have, which `-Status` lists.
 - **Where it comes from:** Godot's own class reference and API dump, and Blender's description of its types, operators and nodes with factory settings. So project classes, addons and add-ons that you turned on yourself aren't in it.
   Some of Blender's enum values depend on the scene, and are marked as not listed.
-- **What it can't tell:** whether code works. `verify.ps1` and `asset.ps1` do that, by running it. `-CheckScript` sees literal names and values only.
+- **What it can't tell:** whether code works. `verify.ps1` and `asset.ps1` do that, by running it. `-CheckScript` sees literal names and values only. It follows a node's settings from statement to statement, and lists a socket as not
+  checked where branches, loops, other names for the node or calls leave the setting open.
 
 ## Blender assets (optional)
 

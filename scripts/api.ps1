@@ -4,20 +4,22 @@
 .DESCRIPTION
   -Class Node2D                      what it is, what it inherits, and the names of its members. -Inherited: also those of its ancestors.
   -Class Node -Member add_child      one member, also an inherited one: signature, defaults, first sentence, notes, link. Covers methods, properties,
-                                     signals, constants, enums, constructors, operators ("operator *") and theme items.
+                                     signals, constants, enums, constructors, operators ("operator *") and theme items. The default of a property is
+                                     that of the class you ask for, also if a class in between changes it; the answer says who sets it.
   -Class Node -Signal tree_exiting   the same, signals only
   -Member lerp                       without -Class: global functions, constants and GDScript's own functions and @annotations first
   -Search touch                      names, then first sentences; with -Class only there (-Inherited: and in its ancestors)
   -Detail                            the whole description, examples, every value of an enum, what a GDExtension calls
   -Limit <n>                         how many results or names: 10 for a search, 20 names of each kind for a class
-  -Json                              one object: status, exit, version and result or results. Also after an error.
+  -Json                              one object: status, exit, version and result or results. Also after an error. If there is no such name, conclusive
+                                     says whether that means anything, and missing what this data lacks.
   -Build                             make the data if there is none that fits this Godot (a few seconds, starts Godot headless twice at most)
   -Refresh                           make it again. A failed one leaves the old data in use.
-  -Status                            which data there is, whether it is intact, and how old
+  -Status                            which data there is, whether it is intact, and how old. Goes without a question.
   -Godot <path>                      another Godot than the usual one; each has its own data
 
   The data comes from the installed Godot itself, never from another version, and is in %LOCALAPPDATA%\GodotKit\api. Classes of your game or its addons
-  aren't in it. Signatures are those of GDScript. If Godot at that path is replaced, the old data is no longer used.
+  aren't in it. "UNKNOWN (inconclusive)" means that the data lacks a kind of thing that the name could be, not that Godot lacks the name. Signatures are those of GDScript. If Godot at that path is replaced, the old data is no longer used.
   Exit codes: 0 found or done, 1 no such name, 2 could not run, 3 no data that fits (add -Build), 4 several classes have it, 5 building failed.
 .EXAMPLE
   pwsh -File api.ps1 -Build
@@ -95,17 +97,33 @@ function Get-Values([string]$Type) {
 }
 $script:scopes = @{}
 
+# A property as the class that was asked for has it. The nearest class that sets the default counts: MenuButton's 3 comes before BaseButton's 2 and
+# Control's own 0. Everything else is told where the property is declared.
+function Resolve-Property($Chain, $Hit) {
+	if ($Hit.item.kind -ne 'property') { return $Hit }
+	$all = @(foreach ($of in $Chain) { foreach ($item in $of.members) { if ($item.kind -eq 'property' -and $item.name -ceq $Hit.item.name) { @{ of = $of; item = $item } } } })
+	$declared = $all | Where-Object { -not $_.item.overrides } | Select-Object -First 1
+	$setters = @($all | Where-Object { $_.item.overrides })
+	if (-not $declared -or -not $setters) { return $Hit }
+	$item = $declared.item.PSObject.Copy()
+	$item | Add-Member -Force default $setters[0].item.default
+	$item.signature = "$($item.name): $($item.type) = $($item.default)"
+	return @{ of = $declared.of; item = $item; accessor = $Hit.accessor; declared = $declared.item.default; setters = @($setters | ForEach-Object { [ordered]@{ class = $_.of.name; default = $_.item.default } }) }
+}
+
 function Add-Owner([string]$Of, [string]$Signature) { return $Signature -replace '^((?:static |virtual |required )*)', "`$1$Of." }
 
-# One member as an object for JSON and as lines. $For: the class that was asked for, if it only inherits it.
-function Show-Member($Of, $Item, [string]$For) {
+# One member as an object for JSON and as lines. $For: the class that was asked for, if it only inherits it. $Hit: from Resolve-Property
+function Show-Member($Of, $Item, [string]$For, $Hit = @{}) {
 	$text = Get-Summary $Item.description -Detail:$Detail
 	$out = [ordered]@{ class = $Of.name; kind = $Item.kind; name = $Item.name; signature = $Item.signature }
 	foreach ($part in 'returns', 'type', 'default', 'value', 'enum', 'qualifiers', 'setter', 'getter', 'read_only', 'overrides', 'arguments') { if ($Item.PSObject.Properties[$part]) { $out[$part] = $Item.$part } }
 	if ($For -and $For -cne $Of.name) { $out.inherited_by = $For }
-	$lead = if ($Item.kind -eq 'operator') { $Item.signature } elseif ($Item.kind -eq 'constructor') { $Item.signature } elseif ($Of.name.StartsWith('@')) { $Item.signature } else { Add-Owner $Of.name $Item.signature }
-	$what = @($Item.kind) + @(if ($Of.name.StartsWith('@')) { "of $($Of.name)" }) + @(if ($out.inherited_by) { "inherited by $For" }) + @(if ($Item.read_only) { 'read-only' }) + @(if ($Of.editor_only) { 'editor only' }) + @(if ($Item.enum) { "of enum $($Item.enum)" })
+	if ($Hit.setters) { $out.default_from = $Hit.setters[0].class; $out.declared_default = $Hit.declared; $out.default_overrides = $Hit.setters }
+	$lead = if ($Hit.setters) { Add-Owner $For $Item.signature } elseif ($Item.kind -eq 'operator') { $Item.signature } elseif ($Item.kind -eq 'constructor') { $Item.signature } elseif ($Of.name.StartsWith('@')) { $Item.signature } else { Add-Owner $Of.name $Item.signature }
+	$what = @($Item.kind) + @(if ($Of.name.StartsWith('@')) { "of $($Of.name)" }) + @(if ($Hit.setters) { "inherited from $($Of.name)" } elseif ($out.inherited_by) { "inherited by $For" }) + @(if ($Item.read_only) { 'read-only' }) + @(if ($Of.editor_only) { 'editor only' }) + @(if ($Item.enum) { "of enum $($Item.enum)" })
 	$lines = @("$lead  ($($what -join ', '))")
+	if ($Hit.setters) { $lines += "  default set by $(($Hit.setters | ForEach-Object { "$($_.class) ($($_.default))" }) -join ', before that by ')$(if ($null -ne $Hit.declared) { "; $($Of.name) declares $($Hit.declared)" })" }
 	foreach ($mark in 'deprecated', 'experimental') { if ($Item.PSObject.Properties[$mark]) { $out[$mark] = $Item.$mark; $lines += "  $($mark.ToUpperInvariant())$(if ($Item.$mark) { ": $($Item.$mark)" })" } }
 	if ($text.text) { $out.description = $text.text; $lines += $text.lines | ForEach-Object { "  $_" } } else { $out.description = $null; $lines += '  (the engine has no description of it)' }
 
@@ -131,7 +149,7 @@ function Show-Member($Of, $Item, [string]$For) {
 	return @{ data = $out; lines = $lines }
 }
 
-# The members with that name in the nearest class that has any, exact case first. An overridden default is followed to where the property comes from.
+# The members with that name in the nearest class that has any, exact case first
 function Find-Member($Chain, [string]$Name) {
 	foreach ($exact in $true, $false) {
 		foreach ($of in $Chain) {
@@ -171,14 +189,34 @@ function Show-Results($Found, [string]$What) {
 	$lines = @("$($Found.results.Count) of $($Found.total) for $What$(if ($Found.total -gt $Found.results.Count) { '. Narrow it with -Class or another word, or raise -Limit' })")
 	$lines += foreach ($one in $Found.results) {
 		$place = if ($one.kind -eq 'class') { "$($one.name) ($($one.signature))".Replace(' ()', '') } elseif ($one.kind -in 'operator', 'constructor') { $one.signature } else { Add-Owner $one.scope $one.signature }
-		"  $($one.kind) $(Limit-Text $place 130)$(if ($one.brief) { "  - $(Limit-Text $one.brief 100)" })"
+		"  $($one.kind) $(Limit-Text $place 130)$(if ($one.default_from) { " (default of $($one.default_from))" })$(if ($one.brief) { "  - $(Limit-Text $one.brief 100)" })"
 	}
-	return @{ lines = $lines; data = [ordered]@{ total = $Found.total; results = @($Found.results | ForEach-Object { [ordered]@{ kind = $_.kind; class = $_.scope; name = $_.name; signature = $_.signature; brief = $_.brief } }) } }
+	return @{ lines = $lines; data = [ordered]@{ total = $Found.total; results = @($Found.results | ForEach-Object { $one = [ordered]@{ kind = $_.kind; class = $_.scope; name = $_.name; signature = $_.signature; brief = $_.brief }; if ($_.default_from) { $one.default_from = $_.default_from }; $one }) } }
 }
 
-function Stop-Unknown([string]$What, [string[]]$Similar) {
-	$note = "Not in Godot $($cache.manifest.version). Classes of the game itself and of its addons aren't in this data."
-	Stop-Answer 'unknown' (@("UNKNOWN: $What. $note") + @(if ($Similar) { "  similar: $($Similar -join ', ')" })) ([ordered]@{ message = "$What. $note"; suggestions = @($Similar) })
+# A search through a class and its ancestors finds a property once for each class that sets its default. Shown is one, with the default that counts.
+function Search-Chain($Chain, [string]$Text, [int]$Count) {
+	$found = Search-Symbols $cache $Text 5000 $Chain.name
+	$seen = @{}
+	$results = foreach ($one in $found.results) {
+		if ($one.kind -eq 'property') {
+			if ($seen[$one.name]) { continue }
+			$seen[$one.name] = $true
+			$hit = Resolve-Property $Chain @{ item = $one }
+			if ($hit.setters) {
+				$one.scope = $hit.of.name; $one.signature = $hit.item.signature
+				$one | Add-Member default_from $hit.setters[0].class
+				if (-not $one.brief) { $one.brief = ($hit.item.description -split "`n")[0] }
+			}
+		}
+		$one
+	}
+	return [pscustomobject]@{ total = @($results).Count; results = @($results | Select-Object -First $Count) }
+}
+
+function Stop-Unknown([string]$What, [string[]]$Similar, [string]$Name = '') {
+	$open = if ($Name -cmatch '^(if|elif|else|for|while|match|when|break|continue|pass|return|class|class_name|extends|is|in|as|and|or|not|self|super|signal|func|static|const|enum|var|breakpoint|await|yield|void|new|true|false|null)$') { "$Name belongs to the GDScript language, not to its class reference" }
+	Stop-Missing $What "the class reference of Godot $($cache.manifest.version), which doesn't have the game's own classes and addons" $Similar $open
 }
 
 function Stop-Found($Shown, [string[]]$Notes = @()) {
@@ -199,6 +237,7 @@ function Stop-Found($Shown, [string[]]$Notes = @()) {
 try {
 	$asked = $Class -or $Member -or $Signal -or $Search
 	$wrong = if (-not ($asked -or $Build -or $Refresh -or $Status)) { 'pass -Class, -Member, -Signal or -Search, or -Build, -Refresh or -Status' }
+	elseif ($Status -and $asked) { '-Status goes without -Class, -Member, -Signal and -Search. To make the data and get an answer, use -Build' }
 	elseif ($Member -and $Signal) { 'pass -Member or -Signal, not both' }
 	elseif ($Search -and ($Member -or $Signal)) { '-Search goes with -Class, not with -Member or -Signal' }
 	elseif ($Inherited -and -not $Class) { '-Inherited needs -Class' }
@@ -207,6 +246,7 @@ try {
 	$exe = Find-Godot $Godot
 	if (-not $exe) { $why = "Godot not found$(if ($Godot) { " at $Godot" }). Pass -Godot <path> or set the GODOT environment variable"; Stop-Answer 'cannot_run' @("CANNOT RUN: $why") @{ message = $why } }
 	# The console build only starts the real one next to it, which is what an update may replace
+	if ($Godot) { $script:engine = '-Godot', $exe }
 	$id = Get-EngineId (@($exe) + @($exe -replace '_console(\.exe)$', '$1' | Where-Object { $_ -ne $exe -and (Test-Path -LiteralPath $_) }))
 	$cache = Get-Cache 'godot' 'Godot' $id $extract @('Node', 'Object', 'Vector2', '@GlobalScope')
 	if (-not $asked) { Stop-Answer 'ok' @($script:built) ([ordered]@{ message = $script:built; info = $cache.manifest.info }) }
@@ -217,27 +257,22 @@ try {
 		if (-not $record) {
 			$near = Get-Similar $Class (Get-ScopeNames $cache)
 			$elsewhere = @((Search-Symbols $cache $Class 20).results | Where-Object { $_.name -eq $Class } | Select-Object -First 3 | ForEach-Object { "$($_.kind) $($_.scope).$($_.name)" })
-			Stop-Unknown "there is no class $Class" ($elsewhere + $near)
+			Stop-Unknown "class $Class" ($elsewhere + $near)
 		}
 		$notes = @(if ($record.name -cne $Class.Trim()) { "the class is written $($record.name), and GDScript minds the case" })
 		$chain = @(Get-Chain $record)
 		if ($name) {
 			$hits = @(Find-Member $chain $name)
-			if (-not $hits) { Stop-Unknown "$($record.name) and its ancestors have no $(if ($Signal) { 'signal' } else { 'member' }) $name" (Get-Similar $name @($chain.members | Where-Object { -not $Signal -or $_.kind -eq 'signal' } | ForEach-Object name)) }
+			if (-not $hits) { Stop-Unknown "$(if ($Signal) { 'signal' } else { 'member' }) $name of $($record.name) or its ancestors" (Get-Similar $name @($chain.members | Where-Object { -not $Signal -or $_.kind -eq 'signal' } | ForEach-Object name)) $name }
 			if ($hits[0].item.name -cne $name -and -not $hits[0].accessor) { $notes += "it is written $($hits[0].item.name), and GDScript minds the case" }
 			if ($hits[0].accessor) { $notes += "$name() is the $(if ($hits[0].item.setter -ceq $name) { 'setter' } else { 'getter' }) of this property" }
-			if ($hits[0].item.overrides) {
-				$from = @($chain | Where-Object name -ceq $hits[0].item.overrides)
-				$first = @($from.members | Where-Object { $_.name -ceq $hits[0].item.name -and $_.kind -eq 'property' })
-				if ($first) { $notes += "$($hits[0].of.name) changes the default to $($hits[0].item.default)"; $hits = @(@{ of = $from[0]; item = $first[0] }) }
-			}
-			Stop-Found @($hits | ForEach-Object { Show-Member $_.of $_.item $record.name }) $notes
+			Stop-Found @($hits | ForEach-Object { $hit = Resolve-Property $chain $_; Show-Member $hit.of $hit.item $record.name $hit }) $notes
 		}
 		if ($Search) {
 			$count = if ($Limit) { $Limit } else { 10 }
-			$found = Search-Symbols $cache $Search $count @(if ($Inherited) { $chain.name } else { $record.name })
-			if (-not $found.total -and -not $Inherited -and $chain.Count -gt 1) { $found = Search-Symbols $cache $Search $count $chain.name; if ($found.total) { $notes += "nothing in $($record.name) itself; these are from its ancestors" } }
-			if (-not $found.total) { Stop-Unknown "nothing in $($record.name) or its ancestors matches '$Search'" }
+			$found = if ($Inherited) { Search-Chain $chain $Search $count } else { Search-Symbols $cache $Search $count $record.name }
+			if (-not $found.total -and -not $Inherited -and $chain.Count -gt 1) { $found = Search-Chain $chain $Search $count; if ($found.total) { $notes += "nothing in $($record.name) itself; these are from its ancestors" } }
+			if (-not $found.total) { Stop-Unknown "match for '$Search' in $($record.name) or its ancestors" }
 			Stop-Found @(Show-Results $found "'$Search' in $($record.name)") $notes
 		}
 		Stop-Found @(Show-Class $chain) $notes
@@ -251,19 +286,24 @@ try {
 			if ($hits) { Stop-Found @($hits | ForEach-Object { Show-Member $of $_ '' }) }
 		}
 		$found = Search-Symbols $cache $name 400 @() $(if ($Signal) { 'signal' })
+		$found.results = @($found.results | Where-Object kind -ne 'class')
 		$same = @($found.results | Where-Object { $_.name -ceq $name })
+		$record = if (-not $same -and -not $Signal) { Read-Scope $cache $name }
+		if ($record -and $record.name -ceq $name) { Stop-Found @(Show-Class @(Get-Chain $record)) "$name is a class: ask with -Class" }
 		if (-not $same) { $same = @($found.results | Where-Object { $_.name -eq $name }) }
 		$owners = @($same.scope | Select-Object -Unique)
 		if ($owners.Count -eq 1) { $of = Read-Scope $cache $owners[0]; Stop-Found @($of.members | Where-Object { $_.name -ceq $same[0].name } | ForEach-Object { Show-Member $of $_ '' }) }
 		if ($owners) {
 			$count = if ($Limit) { $Limit } else { 10 }
-			Stop-Answer 'ambiguous' @("AMBIGUOUS: $($owners.Count) classes have $name. Pass -Class, one of: $(Join-Names $owners $count)") ([ordered]@{ message = "$($owners.Count) classes have $name"; total = $owners.Count; classes = @($owners | Select-Object -First $count) })
+			$lacks = @($cache.manifest.info.missing | Where-Object { $_ })
+			Stop-Answer 'ambiguous' (@("AMBIGUOUS: $($owners.Count) classes have $name. Pass -Class, one of: $(Join-Names $owners $count)") + @(if ($lacks) { "  There may be more, because this data lacks $($lacks -join '; ')" })) ([ordered]@{ message = "$($owners.Count) classes have $name"; total = $owners.Count; classes = @($owners | Select-Object -First $count); coverage = $(if ($lacks) { 'partial' } else { 'complete' }); missing = $lacks })
 		}
-		Stop-Unknown "nothing is called $name" @($found.results | Select-Object -First 5 | ForEach-Object { "$($_.scope).$($_.name)" })
+		if ($record) { Stop-Found @(Show-Class @(Get-Chain $record)) "$($record.name) is a class: ask with -Class" }
+		Stop-Unknown "$(if ($Signal) { 'signal' } else { 'member' }) $name of any class" @($found.results | Select-Object -First 5 | ForEach-Object { "$($_.scope).$($_.name)" }) $name
 	}
 
 	$found = Search-Symbols $cache $Search $(if ($Limit) { $Limit } else { 10 })
-	if (-not $found.total) { Stop-Unknown "nothing matches '$Search'" (Get-Similar $Search (Get-ScopeNames $cache)) }
+	if (-not $found.total) { Stop-Unknown "match for '$Search'" (Get-Similar $Search (Get-ScopeNames $cache)) }
 	Stop-Found @(Show-Results $found "'$Search'")
 } catch {
 	$why = "$($_.Exception.GetBaseException().Message) ($(Split-Path $_.InvocationInfo.ScriptName -Leaf):$($_.InvocationInfo.ScriptLineNumber))"

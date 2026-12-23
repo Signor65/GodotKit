@@ -31,8 +31,9 @@ class StandIn {
         string self = Process.GetCurrentProcess().MainModule.FileName, to = null;
         for (int i = 0; ; i++) try { File.AppendAllText(self + ".started", string.Join(" ", args) + "\n"); break; } catch (IOException) { if (i > 100) throw; Thread.Sleep(20); }
         string mode = Environment.GetEnvironmentVariable("STANDIN_MODE"), from = Environment.GetEnvironmentVariable("STANDIN_FROM");
-        if (mode == "proxy") {
+        if (mode == "proxy" || mode == "fallback") {
             string line = Environment.CommandLine;
+            if (mode == "fallback") line = System.Text.RegularExpressions.Regex.Replace(line, "\"--docs=[^\"]*\"", "--docs=none");
             int end = line[0] == '"' ? line.IndexOf('"', 1) + 1 : line.IndexOf(' ');
             ProcessStartInfo real = new ProcessStartInfo(from, end < 0 ? "" : line.Substring(end)); real.UseShellExecute = false;
             Process p = Process.Start(real); p.WaitForExit(); return p.ExitCode;
@@ -101,6 +102,8 @@ $common = {
 				(New-Method 'add_child' $long), (New-Method 'ready' 'When ready.' 'signal'), @{ kind = 'property'; name = 'mode'; type = 'Node.Mode'; default = '0'; signature = 'mode: Node.Mode = 0'; setter = 'set_mode'; getter = 'get_mode'; description = 'The mode.' }
 				@{ kind = 'enum'; name = 'Mode'; bitfield = $false; signature = 'Mode (40 values)'; description = ''; values = @(1..40 | ForEach-Object { , @("MODE_$_", "$_") }) }, @{ kind = 'method'; name = 'old'; signature = 'old() -> void'; arguments = @(); description = ''; deprecated = 'Use new.' }) }
 		@{ kind = 'class'; name = 'Sprite'; inherits = 'Node'; brief = 'A picture.'; description = ''; members = @(@{ kind = 'property'; name = 'mode'; type = 'Node.Mode'; default = '7'; signature = 'mode: Node.Mode = 7'; overrides = 'Node'; description = '' }, (New-Method 'changed' '' 'signal')) }
+		@{ kind = 'class'; name = 'Layer'; inherits = 'Sprite'; brief = 'Sets no default.'; description = ''; members = @() }
+		@{ kind = 'class'; name = 'Tile'; inherits = 'Layer'; brief = 'Sets another one.'; description = ''; members = @(@{ kind = 'property'; name = 'mode'; type = 'Node.Mode'; default = '11'; signature = 'mode: Node.Mode = 11'; overrides = 'Node'; setter = 'set_mode'; getter = 'get_mode'; description = '' }) }
 		@{ kind = 'class'; name = 'Vector2'; brief = ''; description = ''; members = @(@{ kind = 'constructor'; name = 'Vector2'; signature = 'Vector2() -> Vector2'; arguments = @(); description = 'Zero.' }, @{ kind = 'constructor'; name = 'Vector2'; signature = 'Vector2(x: float, y: float) -> Vector2'; arguments = @(); description = 'Both.' }) }
 		@{ kind = 'class'; name = '@GlobalScope'; brief = ''; description = ''; members = @((New-Method 'lerp' 'Between two values.')) }
 		@{ kind = 'class'; name = 'Böse'; brief = "Not only ASCII: $([char]0xD7) $([char]0x201C)x$([char]0x201D)"; description = ''; members = @() }
@@ -114,7 +117,7 @@ $common = {
 		@{ kind = 'function'; name = 'bmesh.ops.bevel'; signature = 'bevel(bm, offset=0)'; description = ''; partial = 'no descriptions'; members = @() }
 		@{ kind = 'class'; name = 'mathutils.Vector'; signature = 'Vector(seq)'; description = 'A vector'; members = @((New-Method 'slerp' 'Turns' 'function')) }
 		@{ kind = 'type'; name = 'ShaderNodeBsdfPrincipled'; description = ''; members = @(@{ kind = 'property'; name = 'method'; type = 'enum'; items = @(@('A', 'a'), @('B', 'b')); signature = 'method: enum A|B'; description = '' }); node = @{ label = 'P'; tree = 'ShaderNodeTree'; settings = @{ method = 'A' }
-				inputs = @((& $socket 0 'Value' $true), (& $socket 1 'Value' $true 'Value_001'), (& $socket 2 'Extra' $false)); outputs = @(); changes = @{ method = @{ B = @{ inputs = @((& $socket 0 'Value' $true), (& $socket 1 'Value' $false 'Value_001'), (& $socket 2 'Extra' $true)); outputs = @() } } } } }
+				inputs = @((& $socket 0 'Value' $true), (& $socket 1 'Value' $true 'Value_001'), (& $socket 2 'Extra' $false)); outputs = @(); changes = @{ method = @{ B = @{ inputs = @((& $socket 0 'Value' $true), (& $socket 1 'Value' $false 'Value_001'), (& $socket 2 'Extra' $true), (& $socket 3 'Late' $true)); outputs = @() } } } } }
 	)
 }
 
@@ -133,8 +136,14 @@ $groups = [ordered]@{
 		Assert '  a link to that version' ($first.Contains('https://docs.godotengine.org/en/9.9/classes/class_node.html#class-node-method-add-child')) $first
 		Assert 'inherited: names the class it comes from' ((Api -Class Sprite -Member add_child) -eq 0 -and $out -match '^Node\.add_child.*inherited by Sprite') $out
 		Assert 'signal' ((Api -Class Sprite -Signal ready) -eq 0 -and $out -match '^Node\.ready.*signal, inherited by Sprite') $out
-		Assert '  -Signal finds no method' ((Api -Class Node -Signal add_child) -eq 1 -and $out -match '^UNKNOWN: .*no signal add_child') $out
-		Assert 'an overridden default: the property, and whose default' ((Api -Class Sprite -Member mode) -eq 0 -and $out -match '^Node\.mode' -and $out -match 'Sprite changes the default to 7') $out
+		Assert '  -Signal finds no method' ((Api -Class Node -Signal add_child) -eq 1 -and $out -match '^UNKNOWN: no signal add_child') $out
+		Assert 'a default that a class changes: its own comes first, where it is from after that' ((Api -Class Sprite -Member mode) -eq 0 -and $out -match '^Sprite\.mode: Node\.Mode = 7  \(property, inherited from Node\)' -and $out -match 'default set by Sprite \(7\); Node declares 0' -and $out -match 'The mode\.') $out
+		Assert '  as JSON: the default that counts, who declares it, who set it' ((Api -Class Sprite -Member mode -Json) -eq 0 -and (Json).result.default -eq '7' -and (Json).result.signature -eq 'mode: Node.Mode = 7' -and (Json).result.class -eq 'Node' -and (Json).result.declared_default -eq '0' -and (Json).result.default_from -eq 'Sprite') $out
+		Assert '  a class in between, which sets none' ((Api -Class Layer -Member mode -Json) -eq 0 -and (Json).result.default -eq '7' -and (Json).result.default_from -eq 'Sprite' -and (Json).result.inherited_by -eq 'Layer' -and (Api -Class Layer -Member mode) -eq 0 -and $out -match '^Layer\.mode: Node\.Mode = 7 ') $out
+		Assert '  two of them on the way: the nearest counts, both are named' ((Api -Class Tile -Member mode) -eq 0 -and $out -match '^Tile\.mode: Node\.Mode = 11 ' -and $out -match 'default set by Tile \(11\), before that by Sprite \(7\); Node declares 0' -and
+			(Api -Class Tile -Member set_mode -Json) -eq 0 -and (Json).result.default -eq '11' -and ((Json).result.default_overrides.class -join ' ') -eq 'Tile Sprite' -and (Json).result.declared_default -eq '0') $out
+		Assert '  the class that declares it: no word about others' ((Api -Class Node -Member mode -Json) -eq 0 -and (Json).result.default -eq '0' -and -not (Json).result.PSObject.Properties['default_from']) $out
+		Assert '  a search through the ancestors shows it once, with that default' ((Api -Class Layer -Search mode -Json) -eq 0 -and @((Json).results | Where-Object kind -eq 'property').Count -eq 1 -and (Json).results[0].signature -eq 'mode: Node.Mode = 7' -and (Json).results[0].default_from -eq 'Sprite' -and (Json).total -eq (Json).results.Count) $out
 		Assert 'a setter leads to its property' ((Api -Class Node -Member 'set_mode()') -eq 0 -and $out -match 'Node\.mode' -and $out -match 'set_mode\(\) is the setter') $out
 		Assert 'the values of a long enum are limited' ($out -match 'MODE_12 = 12 and 28 more' -and $out -notmatch 'MODE_13') $out
 		Assert '  -Detail has all' ((Api -Class Node -Member Mode -Detail) -eq 0 -and $out -match 'MODE_40 = 40') $out
@@ -143,10 +152,13 @@ $groups = [ordered]@{
 		Assert 'another case: found, and said' ((Api -Class NODE -Member Add_Child) -eq 0 -and $out -match 'class is written Node' -and $out -match 'written add_child') $out
 		Assert 'without -Class: a global function' ((Api -Member lerp) -eq 0 -and $out -match '^lerp\(\).*of @GlobalScope') $out
 		Assert '  or the only class that has it' ((Api -Member free) -eq 0 -and $out -match '^Object\.free') $out
+		Assert '  or a class of that name' ((Api -Member Many) -eq 0 -and $out -match 'method \(60\)' -and $out -match 'Many is a class') $out
 		Assert '  several have it: exits 4 and names them' ((Api -Member changed) -eq 4 -and $out -match '^AMBIGUOUS: 2 classes have changed.*Object, Sprite') $out
 		Assert '    as JSON' ((Api -Member changed -Json) -eq 4 -and (Json).status -eq 'ambiguous' -and (Json).classes.Count -eq 2) $out
 		Assert 'unknown member: exits 1 with a suggestion' ((Api -Class Sprite -Member ad_child) -eq 1 -and $out -match '^UNKNOWN: ' -and $out -match 'similar: add_child') $out
 		Assert '  as JSON' ((Api -Class Sprite -Member ad_child -Json) -eq 1 -and (Json).status -eq 'unknown' -and (Json).suggestions -contains 'add_child') $out
+		Assert '  from complete data, that settles it' ((Json).conclusive -eq $true -and (Json).coverage -eq 'complete' -and @((Json).missing).Count -eq 0 -and (Json).message -match 'in the class reference of Godot 9\.9') $out
+		foreach ($word in @('-Member', 'await'), @('-Class', 'Node', '-Member', 'new')) { Assert "  but not for '$($word[-1])', which is GDScript itself" ((Api @word -Json) -eq 1 -and (Json).conclusive -eq $false -and (Json).coverage -eq 'complete' -and (Api @word) -eq 1 -and $out -match '^UNKNOWN \(inconclusive\): .*GDScript language') $out }
 		Assert 'unknown class' ((Api -Class Sprit) -eq 1 -and $out -match 'similar: Sprite') $out
 		Assert 'search: ten at most, and how many there are' ((Api -Search touch) -eq 0 -and $out -match '^10 of 60 for' -and ($out -split "`n").Count -eq 11 -and $out.Length -lt 1500) $out
 		Assert '  -Limit' ((Api -Class Many -Search touch -Limit 3 -Json) -eq 0 -and (Json).results.Count -eq 3 -and (Json).total -eq 60) $out
@@ -156,10 +168,71 @@ $groups = [ordered]@{
 		Assert 'a class: its line of ancestors, names limited' ((Api -Class Many) -eq 0 -and $out -match 'method \(60\)' -and $out -match 'and 40 more') $out
 		Assert '  -Inherited: also theirs' ((Api -Class Sprite -Inherited) -eq 0 -and $out -match '^Sprite < Node < Object' -and $out -match 'add_child' -and $out -match 'free') $out
 		Assert 'text is ASCII where it can be, JSON always' ((Api -Class Böse) -eq 0 -and $out -match 'ASCII: x "x"' -and (Api -Class Böse -Json) -eq 0 -and $out -cnotmatch '[^\x00-\x7F]' -and (Json).result.brief[-1] -eq [char]0x201D) $out
-		foreach ($case in @(@(), @('-Class', 'Node', '-Member', 'a', '-Signal', 'b'), @('-Inherited', '-Search', 'x'), @('-Class', 'Node', '-Limit', '-1'), @('-Member', 'a', '-Search', 'b'))) {
+		foreach ($case in @(@(), @('-Class', 'Node', '-Member', 'a', '-Signal', 'b'), @('-Inherited', '-Search', 'x'), @('-Class', 'Node', '-Limit', '-1'), @('-Member', 'a', '-Search', 'b'), @('-Status', '-Class', 'Node'))) {
 			Assert "refused: $($case -join ' ')" ((Api @case -Json) -eq 2 -and (Json).status -eq 'cannot_run' -and (Json).message) $out
 		}
 		Assert 'none of these started the engine' ((Get-Starts $engine) -eq $starts) (Get-Starts $engine)
+	}
+	'prepared: incomplete data' = {
+		# What the fallback for Godot leaves out: the data has only what an API dump has
+		$engine = New-Engine 'godot'; $mode = 'copy'; $from = "$dir\data"
+		$info.missing = @("GDScript's own functions", 'operators', 'theme items', 'property defaults'); $info.not_covered = @('GDScript keywords')
+		Set-Data $from $classes $info
+		Assert 'an answer is called partial' ((Api -Build -Class Node -Member add_child -Json) -eq 0 -and (Json).status -eq 'partial') $out
+		foreach ($case in @(
+				@{ what = 'a function of GDScript'; ask = '-Member', 'preload' }, @{ what = 'an annotation'; ask = '-Member', '@export_range' }, @{ what = 'an operator'; ask = '-Class', 'Vector2', '-Member', 'operator +' }
+				@{ what = 'a theme item'; ask = '-Class', 'Sprite', '-Member', 'font_color' }, @{ what = 'a signal'; ask = '-Class', 'Node', '-Signal', 'gone' }, @{ what = 'a class'; ask = '-Class', '@GDScript' }
+				@{ what = 'a search'; ask = '-Search', 'zzzz' }, @{ what = 'a search in a class'; ask = '-Class', 'Node', '-Search', 'zzzz' })) {
+			$with = $case.ask
+			Assert "$($case.what) that isn't in it: exits 1, but says that this proves nothing" ((Api @with -Json) -eq 1 -and (Json).status -eq 'unknown' -and (Json).conclusive -eq $false -and (Json).coverage -eq 'partial' -and (Json).missing -contains 'operators' -and (Json).message -match "doesn't show that there is none") $out
+			Assert '  as text too' ((Api @with) -eq 1 -and $out -match '^UNKNOWN \(inconclusive\): ' -and $out -match 'it lacks .*operators; theme items' -and $out -notmatch 'class reference of Godot|[Nn]ot in Godot' -and $out.Length -lt 700) $out
+		}
+		Assert 'several classes with that name: there may be more' ((Api -Member changed -Json) -eq 4 -and (Json).coverage -eq 'partial' -and (Json).missing -contains 'operators') $out
+
+		$modeller = New-Engine 'blender'
+		Set-Data $from $types (@{ version = '9.9-b'; docs = '9.9'; counts = @{ types = 5 }; source = 'a test'; missing = @(); not_covered = @('panels'); python_exe = ''; modules = @('bpy.props', 'bmesh', 'bmesh.ops', 'mathutils'); profile = @('--x'); capabilities = @{ blender = '9.9'; addons = @{}; cycles = @{} } })
+		Assert 'the other lookup: a name that the data could have' ((Bapi -Build -Type Objekt -Json) -eq 1 -and (Json).conclusive -eq $true -and (Json).suggestions -contains 'Object' -and (Json).not_covered -contains 'panels') $out
+		foreach ($with in @('-Operator', 'mesh.bevell'), @('-Symbol', 'bmesh.ops.bevell'), @('-Symbol', 'bpy.types.Object.locaton'), @('-Type', 'Object', '-Member', 'locaton'), @('-Node', 'ShaderNodeBsdfPrincipled', '-Member', 'Nope')) { Assert "  $($with[-1]) too" ((Bapi @with -Json) -eq 1 -and (Json).conclusive -eq $true) $out }
+		foreach ($with in @('-Symbol', 'bpy.app.version'), @('-Symbol', 'gpu.shader.from_builtin'), @('-Symbol', 'bpy.data.objects.new'), @('-Type', 'VIEW3D_PT_tools'), @('-Type', 'MESH_OT_bevel'), @('-Search', 'world_to_camera_view')) {
+			Assert "  $($with[-1]) is something it never has" ((Bapi @with -Json) -eq 1 -and (Json).status -eq 'unknown' -and (Json).conclusive -eq $false -and (Bapi @with) -eq 1 -and $out -match '^UNKNOWN \(inconclusive\)') $out }
+		Assert '  a socket that another setting switches: which' ((Bapi -Node ShaderNodeBsdfPrincipled -Member Late) -eq 1 -and $out -match 'similar: -Set method=B') $out
+		foreach ($with in @('-Capabilities', '-Type', 'Object'), @('-Capabilities', '-CheckScript', 'x.py'), @('-CheckScript', 'x.py', '-Node', 'y'), @('-CheckScript', 'x.py', '-Symbol', 'y'), @('-CheckScript', 'x.py', '-Search', 'y'), @('-CheckScript', 'x.py', '-Member', 'y'), @('-CheckScript', 'x.py', '-Set', 'a=b'),
+			@('-Capabilities', '-Search', 'y'), @('-Capabilities', '-Member', 'y'), @('-Capabilities', '-Set', 'a=b'), @('-Type', 'x', '-Operator', 'y'), @('-Operator', 'x', '-Symbol', 'y'), @('-Node', 'x', '-Search', 'y'), @('-Type', 'Object', '-Set', 'a=b'), @('-Type', 'Object', '-Member', 'location', '-Search', 'y'),
+			@('-Status', '-Type', 'Object'), @('-Status', '-Capabilities'), @('-Status', '-CheckScript', 'x.py'), @('-Status', '-Search', 'y')) {
+			Assert "refused: $($with -join ' ')" ((Bapi @with -Json) -eq 2 -and (Json).status -eq 'cannot_run' -and (Json).message -match "^$($with[0])|$($with | Where-Object { $_ -like '-*' } | Select-Object -Last 1)") $out
+		}
+		$starts = Get-Starts $modeller
+		foreach ($with in @('-Build', '-Capabilities'), @('-Build', '-Type', 'Object', '-Search', 'loc'), @('-Operator', 'export_scene.gltf', '-Search', 'apply'), @('-Symbol', 'mathutils.Vector', '-Search', 'slerp'), @('-Build', '-Status'), @('-Node', 'ShaderNodeBsdfPrincipled', '-Set', 'method=B', '-Member', 'Extra')) { Assert "goes together: $($with -join ' ')" ((Bapi @with -Json) -eq 0 -and (Json).status -eq 'ok') $out }
+		Assert '  -Refresh and a question' ((Bapi -Refresh -Type Object -Member location) -eq 0 -and $out -match '(?s)^PASS build.*Object\.location' -and (Get-Starts $modeller) -eq $starts + 1) $out
+	}
+	'prepared: several engines' = {
+		$mode = 'copy'; $from = "$dir\data"; Set-Data $from $classes $info
+		$plain = $engine = New-Engine 'godot'
+		$follow = { param($command) $log = "$dir\follow.log"; $e = Invoke-BoundedProcess $shell @('-NoProfile', '-Command', "$command; exit `$LASTEXITCODE") 60 $log $root -Environment (Join-Environment); $script:out = [IO.File]::ReadAllText($log).Trim(); $e.exit }
+		foreach ($place in "it's one", 'two $home & (x) [1]', "it's `$three ``n; %PATH%", 'plain') {
+			[void](New-Item -ItemType Directory "$dir\$place"); $other = "$dir\$place\godot.exe"; Copy-Item -LiteralPath "$root\standin.exe" $other
+			Assert "an engine in '$place': the advice names it" ((Api -Class Node -Godot $other) -eq 3 -and $out -match '(?m)or run: (pwsh .+ -Build -Godot .+)$') $out
+			$command = "$($Matches[1])".Trim()
+			Assert '  followed to the letter, it builds for that one only' ((& $follow $command) -eq 0 -and (Get-Starts $plain) -eq 0 -and @([IO.Directory]::GetFiles((Split-Path $other), '*.started')).Count -eq 1 -and (Api -Class Node -Godot $other) -eq 0) "$command`n$out"
+		}
+		Assert 'the one that is found without -Godot: no name in the advice' ((Api -Class Node -Json) -eq 3 -and (Json).command -match ' -Build$') $out
+		$odd = "$dir\Spiele $([char]0x2013) $([char]0xE9)$([char]0x2019)s `$x"; [void](New-Item -ItemType Directory $odd); Copy-Item -LiteralPath "$root\standin.exe" "$odd\godot.exe"
+		Assert 'letters outside ASCII: -Json has the command exactly' ((Api -Class Node -Godot "$odd\godot.exe" -Json) -eq 3 -and (& $follow (Json).command) -eq 0 -and (Test-Path -LiteralPath "$odd\godot.exe.started")) $out
+		Push-Location $dir
+		Assert 'a relative path becomes a full one' ((Invoke-Kit 'api' @('-Class', 'Node', '-Godot', '.\my godot\godot.exe', '-Json') @{} $dir) -eq 3 -and (Json).command.Contains("-Godot `"$plain`"")) $out
+		Pop-Location
+
+		# One byte changed: -Build would find nothing to do, so the advice is -Refresh
+		$other = "$dir\it's one\godot.exe"
+		$id = (Api -Status -Godot $other -Json) -eq 0 ? (Json).folder : ''
+		$file = (Get-ChildItem -LiteralPath $id -Recurse -Filter 'scopes.jsonl').FullName; $bytes = [IO.File]::ReadAllBytes($file); $bytes[50] = 0; [IO.File]::WriteAllBytes($file, $bytes)
+		Assert 'damaged data: the advice repairs it, for that engine' ((Api -Status -Godot $other -Json) -eq 3 -and (Json).command -match ' -Refresh -Godot ' -and (& $follow (Json).command) -eq 0 -and (Api -Status -Godot $other) -eq 0 -and $out -match '^OK') $out
+		[IO.File]::WriteAllBytes((Get-ChildItem -LiteralPath $id -Recurse -Filter 'scopes.jsonl').FullName, $bytes[0..99])
+		Assert '  also in answer to a question' ((Api -Class Node -Godot $other) -eq 3 -and $out -match 'Add -Refresh to this command, or run: .* -Refresh -Godot ') $out
+
+		$modeller = New-Engine 'blender'; Set-Data $from $types (@{ version = '9.9-b'; docs = '9.9'; counts = @{ types = 5 }; source = 'a test'; missing = @(); python_exe = ''; modules = @(); profile = @('--x'); capabilities = @{ blender = '9.9'; addons = @{}; cycles = @{} } })
+		$other = "$dir\two `$home & (x) [1]\blender.exe"; Copy-Item -LiteralPath "$root\standin.exe" $other
+		Assert 'the other lookup: the same' ((Bapi -Type Object -Blender $other -Json) -eq 3 -and (& $follow (Json).command) -eq 0 -and (Bapi -Type Object -Blender $other) -eq 0 -and (Get-Starts $modeller) -eq 0 -and (Bapi -Type Object -Json) -eq 3 -and (Json).command -match ' -Build$') $out
 	}
 	'prepared: the data' = {
 		$engine = New-Engine 'godot'; $mode = 'copy'; $from = "$dir\data"
@@ -188,11 +261,11 @@ $groups = [ordered]@{
 		Assert '  no half-made folders are left' (-not (Get-ChildItem $base -Directory -Filter '.build-*' -Force)) ((Get-ChildItem $base -Force).Name -join ', ')
 
 		$manifest = Get-Content "$folder\manifest.json" -Raw
-		foreach ($bad in '{"schema": 1, "da', '[]', '', '{"schema": 1, "data": "gone", "files": {}}') {
+		foreach ($bad in '{"schema": 2, "da', '[]', '', '{"schema": 2, "data": "gone", "files": {}}') {
 			Set-Content "$folder\manifest.json" $bad
 			Assert "damaged manifest '$bad': exits 3" ((Api -Class Node -Json) -eq 3 -and (Json).status -eq 'damaged_cache') $out
 		}
-		Set-Content "$folder\manifest.json" $manifest.Replace('"schema": 1', '"schema": 0')
+		Set-Content "$folder\manifest.json" $manifest.Replace('"schema": 2', '"schema": 1')
 		Assert 'made by another version of the kit: not used' ((Api -Class Node -Json) -eq 3 -and (Json).status -eq 'stale_cache') $out
 		Assert '  -Build replaces it' ((Api -Build -Class Node) -eq 0 -and $out -match 'PASS build') $out
 		$file = "$(& $data)\scopes.jsonl"; $bytes = [IO.File]::ReadAllBytes($file)
@@ -251,13 +324,31 @@ $groups = [ordered]@{
 		Assert 'built-in type, global function, annotation' ((Api -Class Vector2 -Member move_toward) -eq 0 -and $out -match 'delta: float\) -> Vector2' -and (Api -Member lerp) -eq 0 -and $out -match '@GlobalScope' -and (Api -Member '@export_range') -eq 0 -and $out -match '@export_range\(min: float') $out
 		Assert 'static and virtual' ((Api -Class FileAccess -Member open) -eq 0 -and $out -match '^static FileAccess\.open\(' -and (Api -Class Node -Member _process) -eq 0 -and $out -match '^virtual Node\._process\(delta: float\)') $out
 		Assert 'deprecated and native' ((Api -Class TileMap) -eq 0 -and $out -match 'DEPRECATED: .*TileMapLayer' -and (Api -Class Node -Member _process -Detail) -eq 0 -and $out -match 'for a GDExtension: hash \d+; delta: double') $out
+		Assert 'defaults of the class that was asked for' ((Api -Class Button -Member focus_mode) -eq 0 -and $out -match '^Button\.focus_mode: Control\.FocusMode = 2 ' -and $out -match 'default set by BaseButton \(2\); Control declares 0' -and (Api -Class Button -Member focus_mode -Json) -eq 0 -and (Json).result.default -eq '2' -and
+			(Json).result.class -eq 'Control' -and (Json).result.declared_default -eq '0' -and (Json).result.default_from -eq 'BaseButton') $out
+		Assert '  over two levels' ((Api -Class MenuButton -Member focus_mode -Json) -eq 0 -and (Json).result.default -eq '3' -and ((Json).result.default_overrides.class -join ' ') -eq 'MenuButton BaseButton' -and (Api -Class Label -Member focus_mode -Json) -eq 0 -and (Json).result.default -eq '0') $out
+		Assert 'GDScript''s own function, operator and theme item' ((Api -Member preload) -eq 0 -and $out -match 'of @GDScript' -and (Api -Class Vector2 -Member 'operator +') -eq 0 -and $out -match '^Vector2 \+ Vector2' -and (Api -Class Button -Member font_color) -eq 0 -and $out -match 'theme color') $out
 		Assert 'limited search' ((Api -Class RenderingServer -Search texture -Limit 5) -eq 0 -and ($out -split "`n").Count -eq 6 -and $out.Length -lt 1000) $out
 		Assert 'exact name first' ((Api -Search InputEventScreenTouch) -eq 0 -and ($out -split "`n")[1] -match '^  class InputEventScreenTouch') $out
 		Assert 'a name from Godot 3' ((Api -Class KinematicBody2D) -eq 1 -and $out -match '^UNKNOWN') $out
 		Assert 'warm answers started no engine' ((Get-Starts $engine) -eq $starts) (Get-Starts $engine)
 
+		# The same Godot, when its complete documentation can't be read: what is lost must be named, and never denied
+		$whole = $engine; $engine = New-Engine 'godot fallback'; $mode = 'fallback'
+		Assert 'the fallback: answers, and says what it lacks' ((Api -Build -Class Node -Member add_child -Json) -eq 0 -and (Json).status -eq 'partial' -and (Json).result.description -and (Json).missing.Count -ge 5) $out
+		foreach ($with in @('-Member', 'preload'), @('-Member', '@export_range'), @('-Class', 'Vector2', '-Member', 'operator +'), @('-Class', 'Button', '-Member', 'font_color'), @('-Class', 'ProjectSettings', '-Member', 'display/window/size/viewport_width'), @('-Class', 'Node', '-Member', '_init'), @('-Class', 'Node', '-Member', 'free'), @('-Class', 'Variant')) {
+			Assert "  $($with[-1]) isn't in it, and it doesn't claim that Godot lacks it" ((Api @with -Json) -eq 1 -and (Json).conclusive -eq $false -and (Json).coverage -eq 'partial' -and (Json).missing.Count -ge 5) $out }
+		Assert '  no default where it would have to guess' ((Api -Class Button -Member focus_mode -Json) -eq 0 -and (Json).status -eq 'partial' -and -not (Json).result.PSObject.Properties['default'] -and (Json).missing -contains 'property defaults') $out
+		$symbols = foreach ($exe in $whole, $engine) { $at = (Api -Status -Godot $exe -Json) -eq 0 ? (Json).folder : ''; , [IO.File]::ReadAllLines((Get-ChildItem $at -Recurse -Filter 'symbols.tsv').FullName) }
+		$has = [Collections.Generic.HashSet[string]]::new(); foreach ($line in $symbols[1]) { $part = $line.Split("`t"); [void]$has.Add("$($part[2]) $($part[1]).$($part[0])"); [void]$has.Add("any $($part[0])") }
+		$lost = foreach ($line in $symbols[0]) { $part = $line.Split("`t")
+			if ($has.Contains("$($part[2]) $($part[1]).$($part[0])") -or $part[1] -in '@GDScript', 'Variant' -or $part[2] -eq 'operator' -or $part[2] -like 'theme *' -or $part[0].Contains('/') -or $part[1] -like 'ResourceImporter*' -or ($part[1] -eq 'Object' -and $part[0] -match '^(_|free$)') -or ($part[2] -eq 'property' -and $has.Contains("any $($part[0])"))) { continue }
+			"$($part[2]) $($part[1]).$($part[0])" }
+		Assert '  everything it lacks belongs to a kind that it names' (-not $lost -and $symbols[0].Count -gt 25000) (($lost | Select-Object -First 10) -join ', ')
+		$engine = $whole; $mode = 'proxy'
+
 		# Everything the running engine tells about itself, against the data. Then what ClassDB doesn't know, against --doctool.
-		$folder = (Get-ChildItem "$local\GodotKit\api\godot" -Directory).FullName
+		$folder = (Api -Status -Json) -eq 0 ? (Json).folder : ''
 		$data = "$folder\$((Get-Content "$folder\manifest.json" -Raw | ConvertFrom-Json).data)"
 		[void](New-Item -ItemType Directory "$dir\check", "$dir\docs")
 		Set-Content "$dir\check\check.gd" @'
@@ -272,7 +363,7 @@ func _initialize() -> void:
 			data[record.name][member.kind + " " + member.name] = member
 			for side: String in ["setter", "getter"]:
 				if member.has(side): accessors[member[side]] = true
-	var seen := {"classes": 0, "methods": 0, "signals": 0, "constants": 0, "defaults": 0}
+	var seen := {"classes": 0, "methods": 0, "signals": 0, "constants": 0, "defaults": 0, "changed": 0}
 	var wrong: PackedStringArray = []
 	var hidden: PackedStringArray = []
 	for name: String in ClassDB.get_class_list():
@@ -299,16 +390,29 @@ func _initialize() -> void:
 		for one: String in ClassDB.class_get_integer_constant_list(name, true):
 			if int(data[name].get("constant " + one, {"value": "-99"}).value) != ClassDB.class_get_integer_constant(name, one): wrong.append("constant %s.%s" % [name, one])
 			seen.constants += 1
-		for one: Dictionary in ClassDB.class_get_property_list(name, true):
-			var known: Dictionary = data[name].get("property " + one.name, {})
-			if known.has("default") and one.type in [TYPE_BOOL, TYPE_INT]:
-				var live: Variant = ClassDB.class_get_property_default_value(name, one.name)
-				if typeof(live) not in [TYPE_BOOL, TYPE_INT]: continue  # null for an abstract class; and a Vector2 of OpenXR is listed as an int
-				seen.defaults += 1
-				if str(live) != known.default: wrong.append("default of %s.%s" % [name, one.name])
+		# The default that counts for this class: from the nearest ancestor that has one
+		if not ClassDB.can_instantiate(name): continue
+		for one: Dictionary in ClassDB.class_get_property_list(name):
+			if one.type in [TYPE_NIL, TYPE_OBJECT, TYPE_RID, TYPE_CALLABLE, TYPE_SIGNAL]: continue
+			var at := name
+			while at and not data.get(at, {}).has("property " + one.name): at = ClassDB.get_parent_class(at)
+			if not at or not data[at]["property " + one.name].has("default"): continue
+			if name == "ViewportTexture" and one.name == "resource_local_to_scene": continue  # really true; Godot's own reference doesn't mention it
+			var live: Variant = ClassDB.class_get_property_default_value(name, one.name)
+			if live == null: continue
+			seen.defaults += 1
+			if at != name and data[at]["property " + one.name].has("overrides"): seen.changed += 1
+			var told: Variant = str_to_var(data[at]["property " + one.name].default)
+			if not (typeof(told) in [typeof(live), TYPE_INT] and (told == live or live is float and is_equal_approx(live, told) or typeof(live) in [TYPE_VECTOR2, TYPE_VECTOR3, TYPE_COLOR] and live.is_equal_approx(told))):
+				wrong.append("default of %s.%s" % [name, one.name])
 	print("SEEN ", JSON.stringify(seen))
 	print("HIDDEN ", ",".join(hidden))
 	print("WRONG %d %s" % [wrong.size(), ", ".join(wrong.slice(0, 12))])
+	var button := Button.new()
+	var menu := MenuButton.new()
+	print("NEW %d %d" % [button.focus_mode, menu.focus_mode])
+	button.free()
+	menu.free()
 	print("LIVE %s %s %s" % [lerp(0.0, 10.0, 0.5), ClassDB.class_has_signal("CharacterBody2D", "tree_exiting"), ClassDB.class_has_method("Node", "no_such_thing")])
 	quit()
 '@
@@ -316,8 +420,9 @@ func _initialize() -> void:
 		$run = Invoke-BoundedProcess $godot @('--headless', '--no-header', '--path', "$dir\check", '--script', "$dir\check\check.gd", '--quit-after', '2000', '--', "$data\scopes.jsonl") 60 "$dir\check.log" -Environment $private
 		$said = [IO.File]::ReadAllText("$dir\check.log")
 		$seen = if ($said -match 'SEEN (\{.+\})') { ConvertFrom-Json $Matches[1] }
-		Assert "all of ClassDB agrees: $($seen.classes) classes, $($seen.methods) methods, $($seen.signals) signals, $($seen.constants) constants, $($seen.defaults) defaults" ($run.exit -eq 0 -and $said -match 'WRONG 0 ' -and $seen.classes -gt 900 -and $seen.methods -gt 8000) $said
+		Assert "all of ClassDB agrees: $($seen.classes) classes, $($seen.methods) methods, $($seen.signals) signals, $($seen.constants) constants, $($seen.defaults) defaults, $($seen.changed) of them changed by an ancestor" ($run.exit -eq 0 -and $said -match 'WRONG 0 ' -and $seen.defaults -gt 10000 -and $seen.changed -gt 100 -and $seen.classes -gt 900 -and $seen.methods -gt 8000) $said
 		Assert '  and the functions themselves work as described' ($said -match 'LIVE 5\.0 true false') $said
+		Assert '  a new Button has focus_mode 2, a new MenuButton 3' ($said -match 'NEW 2 3') $said
 		$run = Invoke-BoundedProcess $godot @('--headless', '--doctool', "$dir\docs") 60 "$dir\docs.log" "$dir\check" $private
 		$hidden = @(if ($said -match '(?m)^HIDDEN (.+?)\r?$') { $Matches[1] -split ',' })
 		$xmls = @(Get-ChildItem "$dir\docs" -Recurse -Filter '*.xml').BaseName
@@ -394,6 +499,18 @@ for name in ("Object", "Mesh", "Material", "Scene", "NodeTree", "Image", "Camera
     while r:
         live |= {m["name"] for m in r["members"]}; r = index.get(r.get("base"))
     types += 1; check(f"members of {name}", {p.identifier for p in rna.properties} - {"rna_type"} | set(rna.functions.keys()) <= live)
+# Whatever a type has must be in the data, and a type that isn't must be one of those left out on purpose
+def known(name):
+    found = set()
+    while name in index:
+        found |= {m["name"] for m in index[name]["members"]}; name = index[name].get("base")
+    return found
+internal = {"bl_rna", "rna_type", "bl_rna_get_subclass", "bl_rna_get_subclass_py", "bl_delegate_id", "mro"}
+for name in dir(bpy.types):
+    if name.startswith("__"): continue
+    if name not in index: check(f"type {name}", any(part in name for part in ("_OT_", "_PT_", "_MT_", "_HT_", "_UL_", "_AST_", "_FH_", "_GGT_", "_GT_", "_KSI_"))); continue
+    lost = {m for m in dir(getattr(bpy.types, name)) if not m.startswith("_")} - known(name) - internal
+    check(f"{name} without {sorted(lost)}", not lost)
 print("OPERATORS", count, "TYPES", types); print("WRONG", len(wrong), wrong[:10])
 '@
 		$run = Invoke-BoundedProcess $blender @('--background', '--factory-startup', '--disable-autoexec', '--offline-mode', '--python-exit-code', '1', '--python', "$dir\live.py", '--', $dir, $data) 60 "$dir\live.log" $dir
@@ -430,6 +547,114 @@ c = tree.nodes.new("ShaderNodeMath"); c.operation = "SINUS"
 d = tree.nodes.new("ShaderNodeMix"); d.inputs["A_Color"]
 bpy.ops.export_scene.gltf(export_format="GLB")
 '@
+		# Which sockets are on at each point: "on" may not be reported, "off" has to be a warning, "open" is listed as not checked. The same lines then run in Blender.
+		Set-Content "$dir\flow.py" @'
+import bpy
+from contextlib import suppress
+def rgb(text): return (len(text), 0, 0)
+def change(tree):
+    for node in tree.nodes: node.operation = "SINE"
+def new(kind="ShaderNodeMath"):
+    tree = bpy.data.materials.new("m").node_tree; tree.nodes.clear(); return tree
+def order(flip):
+    tree = new(); a = tree.nodes.new("ShaderNodeMath")
+    a.inputs["Value_001"]  # on
+    a.inputs["Value_002"]  # off
+    a.operation = "SINE"
+    a.inputs["Value_001"]  # off
+    a.inputs["Value"]  # on
+    a.operation = "MULTIPLY_ADD"
+    a.inputs["Value_002"]  # on
+    a.operation = "ADD"
+    a.inputs["Value_001"]  # on
+    a.inputs["Value_002"]  # off
+def same_statement(flip):
+    tree = new(); b = tree.nodes.new("ShaderNodeMath")
+    rgb("x"); b.use_clamp = True; b.operation = "SQRT"
+    print(rgb("#fff"), len(b.inputs))
+    b.inputs["Value_001"]  # off
+def branches(flip):
+    tree = new(); c = tree.nodes.new("ShaderNodeMath")
+    if flip:
+        c.operation = "SINE"
+        c.inputs["Value_001"]  # off
+    else:
+        c.inputs["Value_001"]  # on
+    c.inputs["Value_001"]  # open
+    c.inputs["Value"]  # on
+    if flip: c.operation = "COSINE"
+    else: c.operation = "COSINE"
+    c.inputs["Value_001"]  # off
+def loops(flip):
+    tree = new(); d = tree.nodes.new("ShaderNodeMath")
+    for step in range(2):
+        d.inputs["Value_001"]  # open
+        if flip: break
+        d.operation = "SINE"
+    d.inputs["Value_001"]  # open
+    for step in range(2):
+        e = tree.nodes.new("ShaderNodeMath")
+        e.inputs["Value_001"]  # on
+        e.operation = "SINE"
+        e.inputs["Value_001"]  # off
+def other_ways(flip):
+    tree = new(); f = tree.nodes.new("ShaderNodeMath")
+    value = "SINE" if flip else "ADD"; f.operation = value
+    f.inputs["Value_001"]  # open
+    f.operation = "ADD"; alias = f
+    f.inputs["Value_001"]  # on
+    alias.operation = "SINE"
+    f.inputs["Value_001"]  # open
+    f.operation = "ADD"; setattr(f, "operation", "SINE")
+    f.inputs["Value_001"]  # open
+    f.operation = "ADD"; change(tree)
+    f.inputs["Value_001"]  # open
+    f.operation, unused = "SINE", 1
+    f.inputs["Value_001"]  # open
+    f.operation = "ADD"
+    with suppress(ValueError):
+        if flip: raise ValueError
+        f.operation = "SINE"
+    f.inputs["Value_001"]  # open
+def expects_it(flip):
+    tree = new(); g = tree.nodes.new("ShaderNodeMath")
+    if "Value_002" in g.inputs: g.inputs["Value_002"].default_value = 1
+    try: g.inputs["Gone"].default_value = 1
+    except KeyError: pass
+def ids(flip):
+    tree = new(); h = tree.nodes.new("ShaderNodeMix")
+    h.inputs["A"]  # on
+    h.inputs["A_Float"]  # off
+    h.data_type = "RGBA"
+    h.inputs["A"]  # on
+'@
+		$marks = @{}; $number = 0
+		foreach ($line in [IO.File]::ReadAllLines("$dir\flow.py")) { $number++; if ($line -match '# (on|off|open)$') { $marks[$number] = $Matches[1] } }
+		[void](Bapi -CheckScript "$dir\flow.py" -Limit 200 -Json)
+		$told = @{}; foreach ($one in (Json).findings) { $told[[int]$one.line] = $one.level }
+		$wrong = @(foreach ($line in $marks.Keys) { $want = @{ on = ''; off = 'warning'; open = 'unchecked' }[$marks[$line]]; if ("$($told[$line])" -ne $want) { "line ${line}: $($marks[$line]), but reported as '$($told[$line])'" } }) + @($told.Keys | Where-Object { -not $marks[$_] -and $told[$_] -ne 'unchecked' } | ForEach-Object { "line ${_}: $($told[$_])" })
+		Assert "preflight: settings count from where they are made, $($marks.Count) places before and after changes, branches, loops, aliases and calls" ($marks.Count -eq 27 -and -not $wrong) ($wrong -join "`n")
+		Set-Content "$dir\flow_live.py" @'
+import re, sys
+path = sys.argv[-1] + "/flow.py"
+lines, seen, marks = open(path, encoding="utf-8").read().split("\n"), {}, {}
+def probe(line, node, side, key): seen.setdefault(line, set()).add("on" if getattr(node, side).get(key) else "off")
+for i, line in enumerate(lines):
+    if found := re.match(r'(\s*)(\w+)\.(inputs)\["(\w+)"\]  # (on|off|open)$', line):
+        marks[i] = found[5]; lines[i] = f'{found[1]}probe({i}, {found[2]}, "inputs", "{found[4]}")'
+space = {"probe": probe}; exec(compile("\n".join(lines), path, "exec"), space)
+for name in ("order", "same_statement", "branches", "loops", "other_ways", "expects_it", "ids"):
+    for flip in (False, True): space[name](flip)
+wrong = [(i + 1, mark, seen.get(i)) for i, mark in marks.items() if mark != "open" and seen.get(i) != {mark} or not seen.get(i)]
+print("FLOW", len(marks), "WRONG", len(wrong), wrong)
+'@
+		$run = Invoke-Blender $blender "$dir\flow_live.py" $dir 60 "$dir\flow_live.log" $dir
+		$said = [IO.File]::ReadAllText("$dir\flow_live.log")
+		Assert '  Blender agrees with every one of them' ($run.exit -eq 0 -and $said -match "FLOW $($marks.Count) WRONG 0 ") (($said -split "`n" | Select-Object -Last 8) -join "`n")
+
+		foreach ($with in @('-Symbol', 'bpy.app.version'), @('-Symbol', 'bpy_extras.object_utils.world_to_camera_view'), @('-Type', 'VIEW3D_PT_active_tool'), @('-Node', 'GeometryNodeGroup', '-Member', 'Foo')) { Assert "$($with[-1]): not found, and no claim that Blender lacks it" ((Bapi @with -Json) -eq 1 -and (Json).conclusive -eq $false) $out }
+		Assert 'a name that Blender lacks: said so' ((Bapi -Type Object -Member locaton -Json) -eq 1 -and (Json).conclusive -eq $true -and (Json).suggestions -contains 'location') $out
+		Assert 'members from C and Python code, also those a type shares with others' ((Bapi -Type BlendDataLibraries -Member load) -eq 0 -and $out -match 'load\(filepath, \*, link=False' -and (Bapi -Type Bone -Member vector) -eq 0 -and (Bapi -Type bpy_prop_collection_idprop -Member foreach_get) -eq 0) $out
 		Set-Content "$dir\broken.py" "def build(p:`n    pass"
 		Assert 'preflight: a good script has no findings' ((Bapi -CheckScript "$dir\good one.py") -eq 0 -and $out -match '^PASS check: .* 0 error\(s\), 0 warning\(s\), 0 not checked') $out
 		Assert '  a bad one: each on its line, with a correction' ((Bapi -CheckScript "$dir\bad one.py") -eq 1 -and $out -match '7 error\(s\), 1 warning\(s\), 2 not checked' -and $out -match 'line 3: error: .*did you mean export_apply' -and $out -match 'line 4: error: .*primitive_cube_add' -and $out -match 'line 5: error: .*WEBP' -and
