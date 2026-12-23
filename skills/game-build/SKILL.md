@@ -47,7 +47,7 @@ show the reproduction now passing, and keep it as a regression test if the proje
 reproduced, say so and add a check that will catch it next time, not a speculative fix.
 
 ## Verify
-`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Quick|Test|Full [-Target test_x] [-Scene res://x.tscn]`
+`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Quick|Test|Full [-Target test_x, not with Quick] [-Scene res://x.tscn]`
 
 Do it without being asked, once the change is coherent and not after each edit. `Quick` imports if needed, loads everything and runs the game headless. `Test` runs the tests for what changed. `Full` is for wide changes.
 Changed something visible: render it once with `scripts/shot.gd` and look. Changed a shader: headless doesn't compile it, so render it. Godot exits 0 even when scripts are broken, so use this result and not Godot's exit code.

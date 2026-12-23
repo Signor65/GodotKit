@@ -1,0 +1,143 @@
+<#
+.SYNOPSIS
+  Creates a new Godot game from templates/game-project. Offline: it only writes the new folder.
+.DESCRIPTION
+  -Template    2d-portrait (default, 720x1280), 2d-landscape (1280x720) or 3d-mobile (1280x720 with a lit starter scene).
+               All three share templates/game-project; the differences are the $templates table below and templates/overlays.
+  -Project     a folder that doesn't exist yet, or an empty one. Anything else is refused and left alone.
+  -Name        shown to players. Default: the folder's name.
+  -PackageId   Android package name, such as com.yourname.mygame. One per game, and final once published.
+  Optional extras, each run after the game is complete. If one fails, the game stays and the command to repeat is shown.
+  -Git         git init
+  -Plugin      add the GodotKit skills to this game (claude plugin, project scope)
+  -Editor      connect Claude to the open Godot editor (mcp-setup.ps1). Close Godot first, and use a normal terminal.
+  Exit codes: 0 done, 1 the game is there but an extra failed, 2 nothing was created.
+.EXAMPLE
+  pwsh -File new-game.ps1 -Project 'C:\Dev\My Game' -Name 'My Game' -PackageId com.yourname.mygame
+  pwsh -File new-game.ps1 -Project C:\Dev\Racer -PackageId com.yourname.racer -Template 3d-mobile -Git -Plugin -Editor
+#>
+#Requires -Version 7
+param(
+	[string]$Project = '',
+	[string]$Name = '',
+	[string]$PackageId = '',
+	[string]$Template = '2d-portrait',
+	[switch]$Git,
+	[switch]$Plugin,
+	[switch]$Editor
+)
+
+$ErrorActionPreference = 'Stop'
+$landscape = [ordered]@{
+	'window/size/viewport_width' = '1280'; 'window/size/viewport_height' = '720'
+	'window/size/window_width_override' = '960'; 'window/size/window_height_override' = '540'
+	'window/handheld/orientation' = '0'
+}
+# project.godot values that differ from templates/game-project. Files that differ are in templates/overlays/<name>.
+$templates = [ordered]@{ '2d-portrait' = @{}; '2d-landscape' = $landscape; '3d-mobile' = $landscape }
+
+function Stop-Setup([string]$Reason) { Write-Output "NOT CREATED: $Reason"; exit 2 }
+
+. "$PSScriptRoot\godot-path.ps1"
+$kit = (Resolve-Path -LiteralPath "$PSScriptRoot\..").ProviderPath.TrimEnd('\')
+$base = "$kit\templates\game-project"
+$harness = "$kit\templates\tests\harness.gd"
+
+# Check everything before touching the disk
+if ($Template -notin $templates.Keys) { Stop-Setup "no template '$Template'. Use $($templates.Keys -join ', ')." }
+if (-not $Project) { Stop-Setup 'pass -Project <new folder>.' }
+try { $target = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Project)).TrimEnd('\') } catch { Stop-Setup "'$Project' is not a usable path." }
+if (-not $Name) { $Name = Split-Path $target -Leaf }
+$Name = $Name.Trim()
+if (-not $Name -or $Name -match '[\p{Cc}]') { Stop-Setup '-Name must be one line of text.' }
+$javaWords = 'abstract|assert|boolean|break|byte|case|catch|char|class|const|continue|default|do|double|else|enum|extends|false|final|finally|float|for|goto|if|implements|import|instanceof|int|interface|long|native|new|null|package|private|protected|public|return|short|static|strictfp|super|switch|synchronized|this|throw|throws|transient|true|try|void|volatile|while'
+if ($PackageId -cnotmatch '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$') { Stop-Setup "-PackageId '$PackageId' is not an Android package name. It needs two or more parts with dots between them, each starting with a letter, then letters, digits or _: com.yourname.mygame" }
+if ($PackageId.Split('.') -cmatch "^($javaWords)$") { Stop-Setup "-PackageId '$PackageId' has a part that is a Java keyword, which Android builds refuse." }
+if (Test-Path -LiteralPath $target -PathType Leaf) { Stop-Setup "$target is a file." }
+if ((Test-Path -LiteralPath $target) -and (Get-ChildItem -LiteralPath $target -Force | Select-Object -First 1)) { Stop-Setup "$target is not empty. For an existing game, see 'An existing game' in $kit\README.md." }
+if ("$target\".StartsWith("$kit\", [StringComparison]::OrdinalIgnoreCase)) { Stop-Setup 'a game belongs outside the GodotKit folder.' }
+for ($up = Split-Path $target; $up; $up = Split-Path $up) { if (Test-Path -LiteralPath (Join-Path $up 'project.godot')) { Stop-Setup "$up is already a Godot project, and a game inside it would be ignored." } }
+foreach ($need in "$base\project.godot", $harness) { if (-not (Test-Path -LiteralPath $need)) { Stop-Setup "this copy of GodotKit is incomplete: $need is missing." } }
+
+# Copies a template folder without caches, builds, secrets, machine settings, or .uid and .import files whose source is gone
+function Copy-Template([string]$From, [string]$To) {
+	foreach ($file in Get-ChildItem -LiteralPath $From -Recurse -File -Force) {
+		$path = $file.FullName.Substring($From.Length + 1)
+		if ($path -match '^(\.godot|android|builds|\.git)\\|\.(keystore|jks|p12|tmp)$|(^|\\)(settings\.local\.json|export_credentials\.cfg|\.mcp\.json)$') { continue }
+		if ($path -match '\.(uid|import)$' -and -not (Test-Path -LiteralPath ($file.FullName -replace '\.(uid|import)$', ''))) { continue }
+		$new = Join-Path $To $path
+		[void](New-Item -ItemType Directory -Force (Split-Path $new))
+		Copy-Item -LiteralPath $file.FullName $new
+	}
+}
+function Edit-File([string]$Path, [scriptblock]$Change) { $full = Join-Path $staging $Path; [IO.File]::WriteAllText($full, (& $Change ([IO.File]::ReadAllText($full)))) }
+
+# Built next to the target and moved into place when it is right, so a failure leaves nothing half done
+$staging = "$target.new-$PID"
+try {
+	Copy-Template $base $staging
+	if (Test-Path -LiteralPath "$kit\templates\overlays\$Template") { Copy-Template "$kit\templates\overlays\$Template" $staging }
+	Move-Item -LiteralPath "$staging\gitignore.txt" "$staging\.gitignore"
+	[void](New-Item -ItemType Directory -Force "$staging\test")
+	Copy-Item -LiteralPath $harness "$staging\test\harness.gd"
+
+	Edit-File 'project.godot' {
+		param($text)
+		foreach ($key in $templates[$Template].Keys) {
+			$line = "(?m)^$([regex]::Escape($key))=.*?(?=\r?$)"
+			if ($text -notmatch $line) { throw "project.godot in the template has no $key" }
+			$text = [regex]::Replace($text, $line, "$key=$($templates[$Template][$key])")
+		}
+		$text.Replace('<Game name>', $Name.Replace('\', '\\').Replace('"', '\"'))
+	}
+	Edit-File 'export_presets.cfg' { param($text) $text.Replace('com.example.game', $PackageId) }
+	$godot = Find-Godot ''
+	Edit-File 'CLAUDE.md' {
+		param($text)
+		$text = $text.Replace('C:\Dev\GodotKit', $kit)
+		if ($godot) { $text = $text.Replace('C:\DevTools\Godot\Godot_v4.8-stable_win64_console.exe', $godot) }
+		$text.Replace('<Game name>', $Name)
+	}
+	Edit-File '.claude\settings.json' { param($text) $text.Replace('C:\\Dev\\GodotKit', $kit.Replace('\', '\\')) }
+
+	# Is it whole?
+	foreach ($need in '.claude\settings.json', '.gitignore', '.gitattributes', '.editorconfig', 'CLAUDE.md', 'project.godot', 'export_presets.cfg', 'main.tscn', 'test\harness.gd') {
+		if (-not (Test-Path -LiteralPath "$staging\$need")) { throw "$need is missing" }
+	}
+	[void](Get-Content -LiteralPath "$staging\.claude\settings.json" -Raw | ConvertFrom-Json)
+	foreach ($file in 'project.godot', 'export_presets.cfg') {
+		$text = [IO.File]::ReadAllText("$staging\$file")
+		if ($text.Contains('<Game name>') -and -not $Name.Contains('<Game name>') -or $text.Contains('"com.example.game"') -and $PackageId -ne 'com.example.game') { throw "$file still has a placeholder" }
+	}
+	foreach ($file in Get-ChildItem -LiteralPath $staging -Recurse -File -Force -Include *.tscn, *.tres, project.godot) {
+		foreach ($match in [regex]::Matches([IO.File]::ReadAllText($file.FullName), '"\*?res://([^"]+)"')) {
+			if (-not (Test-Path -LiteralPath (Join-Path $staging $match.Groups[1].Value))) { throw "$($file.Name) refers to res://$($match.Groups[1].Value), which isn't there" }
+		}
+	}
+	if (Test-Path -LiteralPath $target) { Get-ChildItem -LiteralPath $staging -Force | Move-Item -Destination $target } else { Move-Item -LiteralPath $staging $target }
+} catch {
+	Stop-Setup $_.Exception.Message
+} finally {
+	if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+}
+Write-Output "Created $target ($Template, $PackageId)"
+if ($PackageId -like 'com.example.*') { Write-Output 'Note: Google Play refuses com.example names. Change package/unique_name in export_presets.cfg before you publish.' }
+
+$failed = $false
+function Invoke-Extra([string]$What, [string]$Repeat, [scriptblock]$Do) {
+	Push-Location -LiteralPath $target
+	try { $global:LASTEXITCODE = 0; & $Do | Out-Host; $ok = $LASTEXITCODE -eq 0 } catch { Write-Output "  $($_.Exception.Message)"; $ok = $false } finally { Pop-Location }
+	if ($ok) { Write-Output "Done: $What" } else { $script:failed = $true; Write-Output "FAILED: $What. The game itself is complete. To repeat only this, in ${target}: $Repeat" }
+}
+if ($Git) { Invoke-Extra 'git init' 'git init -b main' { git init -q -b main } }
+if ($Plugin) {
+	Invoke-Extra 'GodotKit skills' "claude plugin marketplace add `"$kit`" --scope project; claude plugin install godotkit@godotkit --scope project" {
+		claude plugin marketplace add $kit --scope project
+		if (-not $LASTEXITCODE) { claude plugin install godotkit@godotkit --scope project }
+	}
+}
+if ($Editor) { Invoke-Extra 'editor connection' "pwsh -File `"$kit\scripts\mcp-setup.ps1`" -Project ." { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\mcp-setup.ps1" -Project . } }
+
+Write-Output "Check it: pwsh -File `"$kit\scripts\verify.ps1`" -Project `"$target`" -Mode Full"
+Write-Output 'Next: write the one-sentence pitch at the top of CLAUDE.md, then import the folder in Godot''s Project Manager.'
+exit [int]$failed

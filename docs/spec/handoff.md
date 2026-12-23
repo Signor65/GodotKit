@@ -11,6 +11,8 @@
 - `game-verify` and `game-release` can start by themselves; the other four are typed only.
 - Second round, which replaces the "no MCP servers" rule for this one server: Hi-Godot MCP (`godot-ai` 4.6.2) per game through
   `mcp-setup.ps1`; `verify.ps1`, `android-test.ps1`, `harness.gd`; `runtime` and `scenario` references; a verification section in each game's `CLAUDE.md`.
+- 2.1.0, after a code review: `verify.ps1` judges reports strictly (skipped tests, engine errors, same-named files, damaged reports, hanging `run.ps1`), `-RequireTests`,
+  three starters through `new-game.ps1`, and regression suites in `tests/`. `version` in `plugin.json` starts here; games still load the kit in place.
 
 ## Validated
 | What | How | Result |
@@ -27,8 +29,17 @@
 | `verify.ps1` | 30 cases: broken, hanging, early quit, no tests, zero tests run, unparsable tests, GUT, gdUnit4, shaders, spaces, JSON, PowerShell 5.1 | Pass |
 | `android-test.ps1` | Export, install, start, touch, picture, resume, kill on the API 37 emulator; missing and wrong devices | Pass |
 | Behaviour | 8 live sessions: tuning, bug fix, tests, overlap, shader, live editor, editor closed | Pass |
+| `tests/verify.ps1` (2.1.0) | 51 runs on real Godot 4.8, 12 of them with real GUT 9.7.1 and gdUnit4 6.2.3, 13 with prepared reports | Pass, twice; the version before it failed 40 |
+| `tests/new-game.ps1` | Three starters, refusals, extras against stand-ins, `verify.ps1` with no, a passing and a failing test | Pass, twice |
+| Starters, desktop | 15 pictures looked at: 16:9, 20:9 and 4:3 each, 2D with a throwaway layout scene | Framing, anchors, camera and light right |
+| Starters, API 37 emulator | Export, install, start, picture each | Pass; pictures and manifests are portrait, landscape, landscape; the 3D scene renders. Its first picture showed only Godot's logo: on a busy PC, use `-Wait 20` |
 
 ## Findings
+- GUT ignores engine errors in `before_all`, `after_each` and autoloads, and reports a test that fails and then calls `pending()` as pending. gdUnit4 ignores `push_error` and engine errors by default.
+  `scripts/runners/` asks each framework which errors its tests claimed, and `verify.ps1` fails on the rest. They read framework internals, so recheck them when a framework is updated: if that breaks,
+  expected errors are reported as failures, not the other way round.
+- gdUnit4 must not run with Godot's `-d`: a script error then opens a debugger prompt that loops for ever and floods the log.
+- With stretch aspect `expand`, extra screen area lands on the right or bottom of a 2D world unless a `Camera2D` centres it.
 - godot-ai: `project_run` saves open scenes unless `autosave=false`; runtime errors show only in `logs_read(source="editor")`; its docs say the
   telemetry environment variable changes the editor setting, but it didn't, so `mcp-setup.ps1` sets it.
 - A one-word session in Sandemonium used 23,159 input tokens, and 22,974 with all MCP servers off, not only godot-ai. One run each, and the server

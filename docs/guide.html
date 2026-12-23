@@ -231,9 +231,9 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <div>
 <h3>Run it yourself</h3>
 <p>From the game's folder. <code>Quick</code> takes a few seconds on a small game.</p>
-<div class="pr"><pre>pwsh -File C:\Dev\GodotKit\scripts\verify.ps1 -Project . -Mode Full</pre></div>
+<div class="pr"><pre>pwsh -File C:\Dev\GodotKit\scripts\verify.ps1 -Project . -Mode Full -RequireTests</pre></div>
 <div class="pr"><pre>pwsh -File C:\Dev\GodotKit\scripts\verify.ps1 -Project . -Mode Test -Target test_chain</pre></div>
-<p><span class="warn">SKIP and NONE are not passes.</span> They mean something wasn't checked, for example that there are no tests yet.</p>
+<p><span class="warn">SKIP and NONE are not passes.</span> They mean something wasn't checked, for example that there are no tests yet. <code>-RequireTests</code> turns that into a failure, so leave it out until the game has a test.</p>
 </div>
 <div>
 <h3>What deserves a test</h3>
@@ -354,7 +354,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tr><td>Black screen on the phone only</td><td>Often a file name with different capitals, or a filtered file</td><td>Ask Claude to read the game's log from the phone.</td></tr>
 <tr><td>Claude repeats a failing fix</td><td>It lacks evidence</td><td>"Stop. Reproduce it first and show me the values."</td></tr>
 </tbody></table>
-<p style="margin-top:24px">Starting another game? The full setup for a PC and for a new project is in <code>C:\Dev\GodotKit\README.md</code>.</p>
+<p style="margin-top:24px">Starting another game? Three starters (portrait, landscape and 3D) come from one command, <code>scripts\new-game.ps1</code>. The full setup is in <code>C:\Dev\GodotKit\README.md</code>.</p>
 <small>Written for Godot 4.8, godot-ai 4.6.2 and Claude Code 2.1.356, December 2026.</small>
 </section>
 

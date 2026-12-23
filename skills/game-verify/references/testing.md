@@ -16,8 +16,14 @@ pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> 
 pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Test -Target test_scoring:test_empty_board
 pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Full
 ```
-It imports if files changed, and runs GUT, gdUnit4 and plain test scripts from `test/` or `tests/`. It also fails when a test file ran nothing, doesn't parse, stops early or hangs, which the frameworks alone can miss.
-`NONE` means there are no tests: that isn't a pass. A game with special needs can add `test/run.ps1`, which then decides. Run only the relevant file while working.
+It imports if files changed, and runs GUT, gdUnit4 and plain test scripts from `test/` or `tests/`. It also fails when a test file ran nothing, doesn't parse, stops early or hangs, when everything was skipped, and on engine
+errors no test expected, which the frameworks alone can miss. `NONE` means there are no tests: that isn't a pass. Run only the relevant file while working.
+
+- **Established games**: `-Mode Full -RequireTests` also fails (exit 2) when nothing shows that a test ran. Exit codes: 0 passed, 1 failed, 2 could not run or nothing ran; 1 wins.
+- **`-Target`** takes part of a file name, or a path when two folders have the same name (`test/unit/test_score`). gdUnit4 runs the whole file, and the result says so.
+- **Expected errors**, one accepted per call: GUT `assert_push_error("text")` or `assert_engine_error("text")`; gdUnit4 `await assert_error(func() -> void: ...).is_push_error("full text")`; `harness.gd` `expect_error("text")`.
+  Anywhere else, `print("EXPECT ERROR: text")`. Errors in setup, teardown and autoloads count too. In gdUnit4, put a test's body on its own lines: it logs an error for one-line functions.
+- **Special needs**: `test/run.ps1` replaces all of this. It gets `-Target`, its exit code decides, and it is stopped with its children after `-TimeoutSec` (120). Have it print `TESTS <n> passed, <n> failed` as proof for `-RequireTests`.
 
 ## Without a framework
 Copy `${CLAUDE_PLUGIN_ROOT}/templates/tests/harness.gd` to `res://test/`. Its first lines show a test file. It has `check`, `equal`, `near`, `run_ticks` for simulations and `expect_error` for errors

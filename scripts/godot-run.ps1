@@ -2,19 +2,17 @@
 # Full logs go to <project>/.godot/godotkit/<time-pid>, which Git, the importer and exports all ignore. Each run gets its
 # own folder, so two sessions in one project can't read each other's results. The last ten are kept.
 . "$PSScriptRoot\godot-path.ps1"
+. "$PSScriptRoot\bounded-process.ps1"
 $script:printed = [System.Collections.Generic.HashSet[string]]::new()
 
+# verify.ps1 replaces this to answer in JSON.
+function Stop-Setup([string]$Reason) { Write-Output "CANNOT RUN: $Reason"; exit 2 }
+
 function Initialize-GodotRun([string]$Project, [string]$Godot) {
-	if (-not (Test-Path -LiteralPath (Join-Path $Project 'project.godot'))) {
-		Write-Output "CANNOT RUN: no project.godot in $Project"
-		exit 2
-	}
+	if (-not (Test-Path -LiteralPath $Project -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $Project 'project.godot'))) { Stop-Setup "no project.godot in $Project" }
 	$script:project = (Resolve-Path -LiteralPath $Project).ProviderPath.TrimEnd('\')
 	$script:exe = Find-Godot $Godot
-	if (-not $script:exe) {
-		Write-Output 'CANNOT RUN: Godot not found. Pass -Godot <path> or set the GODOT environment variable.'
-		exit 2
-	}
+	if (-not $script:exe) { Stop-Setup 'Godot not found. Pass -Godot <path> or set the GODOT environment variable.' }
 	$script:runRoot = Join-Path $script:project '.godot\godotkit'
 	$script:runName = "$(Get-Date -Format 'yyyyMMdd-HHmmss')-$PID"
 	$script:logDir = Join-Path $script:runRoot $script:runName
@@ -24,37 +22,21 @@ function Initialize-GodotRun([string]$Project, [string]$Godot) {
 }
 
 # Returns name, status (PASS, FAIL, SKIP), detail, seconds, errors (list), log (path), lines (raw output) and exit.
-# -OutputOnly leaves judging the errors to the caller: test runners log expected errors.
-function Invoke-GodotStage([string]$Name, [string[]]$GodotArgs, [int]$TimeoutSec, [switch]$OutputOnly, [switch]$Windowed) {
+# -OutputOnly leaves judging the errors to the caller, because tests can provoke errors on purpose.
+function Invoke-GodotStage([string]$Name, [string[]]$GodotArgs, [int]$TimeoutSec, [switch]$OutputOnly, [switch]$Windowed, [hashtable]$Environment = @{}) {
 	$display = @(if ($Windowed) { '--windowed'; '--resolution'; '64x64' } else { '--headless' })
-	$psi = [System.Diagnostics.ProcessStartInfo]::new($script:exe)
-	$psi.Arguments = ($display + @('--no-header', '--path', $script:project) + $GodotArgs | ForEach-Object { '"{0}"' -f $_ }) -join ' '
-	$psi.RedirectStandardOutput = $true
-	$psi.RedirectStandardError = $true
-	$psi.StandardOutputEncoding = $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
-	$psi.UseShellExecute = $false
-	$clock = [System.Diagnostics.Stopwatch]::StartNew()
-	$proc = [System.Diagnostics.Process]::Start($psi)
-	$out = $proc.StandardOutput.ReadToEndAsync()
-	$err = $proc.StandardError.ReadToEndAsync()
-	$timedOut = -not $proc.WaitForExit($TimeoutSec * 1000)
-	if ($timedOut) {
-		# The console exe is a wrapper, so stop its child too. Only this process tree: open editors are left alone.
-		& taskkill.exe /T /F /PID $proc.Id 2>&1 | Out-Null
-	}
-	$proc.WaitForExit()
-	$lines = ($out.Result + "`n" + $err.Result) -replace '\x1b\[[0-9;]*m', '' -split '\r?\n'
 	$log = Join-Path $script:logDir (($Name -replace '[^\w.-]+', '_') + '.log')
+	$run = Invoke-BoundedProcess $script:exe ($display + @('--no-header', '--path', $script:project) + $GodotArgs) $TimeoutSec $log -Environment $Environment
+	$lines = [IO.File]::ReadAllText($log) -replace '\x1b\[[0-9;]*m', '' -split '\r?\n'
 	[IO.File]::WriteAllLines($log, [string[]]$lines)
 
 	$errors = @(Get-GodotErrors $lines)
-	$failed = $timedOut -or ($proc.ExitCode -ne 0) -or ($errors.Count -and -not $OutputOnly)
-	$detail = if ($timedOut) { "timed out after ${TimeoutSec}s" } elseif ($errors.Count -and -not $OutputOnly) { "$($errors.Count) error(s)" } else { "exit $($proc.ExitCode)" }
-	return [pscustomobject]@{
-		name = $Name; status = $(if ($failed) { 'FAIL' } else { 'PASS' }); detail = $detail
-		seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1); errors = $errors; log = $log
-		lines = $lines; exit = $proc.ExitCode; timedOut = $timedOut
-	}
+	$failed = $run.timedOut -or ($run.exit -ne 0) -or ($errors.Count -and -not $OutputOnly)
+	$stage = New-StageResult $Name $(if ($failed) { 'FAIL' } else { 'PASS' }) $(
+		if ($run.timedOut) { "timed out after ${TimeoutSec}s" } elseif ($errors.Count -and -not $OutputOnly) { "$($errors.Count) error(s)" } else { "exit $($run.exit)" })
+	$stage.seconds = $run.seconds; $stage.errors = $errors; $stage.log = $log
+	$stage.lines = $lines; $stage.exit = $run.exit; $stage.timedOut = $run.timedOut
+	return $stage
 }
 
 function Get-GodotErrors([string[]]$Lines) {
@@ -67,7 +49,7 @@ function Get-GodotErrors([string[]]$Lines) {
 }
 
 function New-StageResult([string]$Name, [string]$Status, [string]$Detail) {
-	return [pscustomobject]@{ name = $Name; status = $Status; detail = $Detail; seconds = 0; errors = @(); log = ''; lines = @(); exit = 0; timedOut = $false }
+	return [pscustomobject]@{ name = $Name; status = $Status; detail = $Detail; seconds = 0; errors = @(); log = ''; lines = @(); exit = 0; timedOut = $false; counts = $null; absent = $false }
 }
 
 function Write-Stage($Stage, [int]$MaxErrors = 20) {

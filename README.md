@@ -18,40 +18,41 @@ want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.co
 
 ## Start a new game
 
-Close Godot. In a normal PowerShell 7 window, **not inside Claude Code**, set the four values and run the block:
+In PowerShell 7. The folder must not exist yet, or be empty:
 
 ```powershell
-$Kit  = 'C:\Dev\GodotKit'
-$Game = 'C:\Dev\MyGame'            # a folder that doesn't exist yet
-$Name = 'My Game'
-$Id   = 'com.example.mygame'       # Android package name: own one per game, final once published
-
-New-Item -ItemType Directory "$Game\test" -ErrorAction Stop | Out-Null
-Copy-Item "$Kit\templates\game-project\*" $Game -Recurse
-Copy-Item "$Kit\templates\tests\harness.gd" "$Game\test"
-Set-Location $Game
-Rename-Item gitignore.txt .gitignore
-foreach ($f in 'project.godot', 'CLAUDE.md', 'export_presets.cfg') {
-	(Get-Content $f -Raw).Replace('<Game name>', $Name).Replace('com.example.game', $Id) | Set-Content $f -NoNewline
-}
-git init -b main
-claude plugin marketplace add $Kit --scope project
-claude plugin install godotkit@godotkit --scope project
-& "$Kit\scripts\mcp-setup.ps1" -Project .                  # optional: lets Claude use the open editor
-& "$Kit\scripts\verify.ps1" -Project . -Mode Full          # expect: passed, no tests yet
+cd C:\Dev\GodotKit
+pwsh -NoProfile -File .\scripts\new-game.ps1 -Project 'C:\Dev\My Game' -Name 'My Game' -PackageId com.yourname.mygame -Git -Plugin
+pwsh -NoProfile -File .\scripts\new-game.ps1 -Project 'C:\Dev\My Racer' -PackageId com.yourname.racer -Template 2d-landscape -Git -Plugin
+pwsh -NoProfile -File .\scripts\new-game.ps1 -Project 'C:\Dev\My World' -PackageId com.yourname.world -Template 3d-mobile -Git -Plugin
 ```
+
+| `-Template` | You get |
+| :- | :- |
+| `2d-portrait` (default) | 720x1280, portrait, an empty main scene: F5 shows a plain grey screen |
+| `2d-landscape` | 1280x720, landscape, an empty main scene |
+| `3d-mobile` | 1280x720, landscape, a camera, a light and an orange block on a floor. Delete what you don't need |
+
+All three have the Mobile renderer, a debug Android preset for phones and the emulator, a test base in `test/`, `CLAUDE.md` (working style, verification and Git rules) and
+`.claude/settings.json` (keeps your enterprise plugins out). `-PackageId` is the Android package name: own one per game, final once published.
+
+Without the extras the command works offline and writes only the new folder. The extras are:
+- `-Git`: `git init`.
+- `-Plugin`: adds the six skills to this game (`claude plugin marketplace add C:\Dev\GodotKit --scope project`, then `claude plugin install godotkit@godotkit --scope project`).
+- `-Editor`: lets Claude use the open editor (`mcp-setup.ps1`, below). Close Godot first, and use a normal terminal, **not Claude Code**. It never runs unless you ask.
+
+If an extra fails, the game is still complete, and the command to repeat only that part is shown.
 
 Then:
 1. Write the one-sentence pitch at the top of `CLAUDE.md`.
-2. In Godot's Project Manager: Import, and choose the folder. Pressing F5 shows an empty grey screen.
-3. Run `claude` in the folder. Type `/godotkit:` to see the six skills. `/mcp` should list `godot-ai` as connected.
+2. In Godot's Project Manager: Import, and choose the folder.
+3. Run `claude` in the folder. Type `/godotkit:` to see the six skills. With `-Editor`, `/mcp` should list `godot-ai` as connected.
 4. Try the phone build: `pwsh -File C:\Dev\GodotKit\scripts\android-test.ps1 -Project . -Avd <emulator>`. `emulator -list-avds` in the SDK's `emulator` folder shows the names.
-5. First commit, including `addons/godot_ai`, `*.uid` and `*.import`. For GitHub: `gh repo create <name> --private --source . --push`.
+5. First commit, including `*.uid`, `*.import` and, if you used it, `addons/godot_ai`. For GitHub: `gh repo create <name> --private --source . --push`.
 
-**What you get:** a 2D starter for a portrait phone (720x1280, Mobile renderer) with an empty main scene, a debug Android preset for phones and the emulator, a test base, `CLAUDE.md`
-(working style, verification and Git rules) and `.claude/settings.json` (keeps your enterprise plugins out). Landscape: swap the two sizes and set Orientation in Project Settings > Display > Window.
+**By hand:** the portrait starter is still `templates/game-project` as it is: copy it, rename `gitignore.txt` to `.gitignore`, copy `templates/tests/harness.gd` to `test/`, and replace `<Game name>` and `com.example.game`.
 
-**An existing game:** copy only what it lacks from `templates/game-project`, and merge `CLAUDE.md`, `.gitignore` and `.claude/settings.json` by hand. Then run the block from `claude plugin marketplace add` on.
+**An existing game:** copy only what it lacks from `templates/game-project`, and merge `CLAUDE.md`, `.gitignore` and `.claude/settings.json` by hand. Then run the two `claude plugin` commands above in its folder.
 
 **Later updates:** skills and scripts load straight from `C:\Dev\GodotKit`, so an edit here reaches every game at its next session, or after `/reload-plugins`. The template files are copies: when
 they change, merge the difference into existing games by hand, or ask Claude to.
@@ -84,7 +85,7 @@ A good rhythm: one question or feature per session, `/clear` between unrelated j
 
 ## Connect the open editor (optional)
 
-The new-game block already does this. For a game you set up earlier:
+`new-game.ps1 -Editor` already does this. For a game you set up earlier:
 
 ```powershell
 pwsh -File C:\Dev\GodotKit\scripts\mcp-setup.ps1 -Project C:\Dev\MyGame           # safe to run again
@@ -151,7 +152,8 @@ They also work without Claude. Godot is found through `-Godot`, `$env:GODOT`, `C
 
 | Script | Why it exists |
 | :- | :- |
-| `scripts/verify.ps1 -Project <dir> -Mode Quick\|Test\|Full` | Godot exits 0 even when scripts are broken. Quick imports, loads every script and scene, runs the game headless and fails on any error. Test runs GUT, gdUnit4 or plain test scripts, and catches tests that never ran. Full does both and compiles shaders. `-Json` for one JSON line. |
+| `scripts/verify.ps1 -Project <dir> -Mode Quick\|Test\|Full` | Godot exits 0 even when scripts are broken. Quick imports, loads every script and scene, runs the game headless and fails on any error. Test runs GUT, gdUnit4 or plain test scripts, and catches tests that were skipped or never ran, and engine errors nobody expected. Full does both and compiles shaders. `-RequireTests` and `-Json`: see below. |
+| `scripts/new-game.ps1 -Project <dir> -PackageId <id>` | Creates a game from one of the three starters. |
 | `scripts/check.ps1 -Project <dir>` | The Quick part alone, as before. |
 | `scripts/bench.gd` | Frame-time percentiles for a scene, with a warning when frame pacing would spoil the numbers. |
 | `scripts/shot.gd` | PNGs of a scene at any resolution, so Claude can look before commenting on visuals. |
@@ -160,17 +162,25 @@ They also work without Claude. Godot is found through `-Godot`, `$env:GODOT`, `C
 | `scripts/mcp-setup.ps1 -Project <dir>` | Sets up the editor connection above. |
 | `templates/tests/harness.gd` | Test base for a game without a framework: copy to `test/`. |
 
+**`verify.ps1` exit codes:** 0 passed. 1 something failed. 2 it could not run: bad arguments, no project, no Godot, or tests were asked for and nothing shows that any ran. 1 wins over 2.
+
+| | No tests in the game | No file matches `-Target` | Everything skipped | `test/run.ps1` exits 0 without a `TESTS` line |
+| :- | :- | :- | :- | :- |
+| `-Mode Test` | 2 | 2 | 1 | 0, number unknown |
+| `-Mode Full` | 0, shown as `NONE` | 2 | 1 | 0, number unknown |
+| either with `-RequireTests` | 2 | 2 | 1 | 2 |
+
+Use `-Mode Full -RequireTests` once a game has tests. Quick runs none, so it refuses `-Target` and `-RequireTests`.
+
 Usage is in the comment at the top of each file. Logs and pictures go to `<game>/.godot/godotkit`, which Git and exports ignore.
 
 ## Move it to another machine
 
 This folder is the whole toolkit. Copy or clone it, then follow "Set up this PC" there.
 
-If the folders differ from this machine, change:
-- `C:\Dev\GodotKit` in `templates/game-project/.claude/settings.json`, in the `.claude/settings.json` of games already set up, and in
-  the commands above.
-- `C:\Dev\GodotKit` in `templates/game-project/CLAUDE.md` and in the `CLAUDE.md` of games already set up.
-- The Godot path in the same `CLAUDE.md` files and in this repo's. If Godot isn't in `C:\DevTools\Godot` or on `PATH`, also set the `GODOT` environment variable.
+If the folders differ from this machine, new games get the right paths by themselves. For the rest, change:
+- `C:\Dev\GodotKit` in the `.claude/settings.json` and `CLAUDE.md` of games already set up, and in the commands above.
+- The Godot path in the `CLAUDE.md` of games already set up and in this repo's. If Godot isn't in `C:\DevTools\Godot` or on `PATH`, also set the `GODOT` environment variable.
 
 Run `mcp-setup.ps1` there for each game that uses the editor connection: the registration is per machine.
 
@@ -182,7 +192,12 @@ keystores aren't part of this folder.
 ```powershell
 claude plugin validate C:\Dev\GodotKit
 claude --plugin-dir C:\Dev\GodotKit
+pwsh -File tests\verify.ps1          # after a change to verify.ps1 or what it uses, about a minute
+pwsh -File tests\new-game.ps1        # after a change to new-game.ps1 or templates, under a minute
 ```
+
+Both suites build throwaway projects in the temp folder. For the cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.
+Raise `version` in `.claude-plugin/plugin.json` with each release.
 
 When Godot is upgraded, recheck: the SDK package list in `android-doctor.ps1`, the GUT version in
 `skills/game-verify/references/testing.md`, the path and version in both `CLAUDE.md` files, and godot-ai (`$Version` in `mcp-setup.ps1`, the tool notes in `runtime.md`). Google Play facts in

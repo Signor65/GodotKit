@@ -13,14 +13,14 @@ Godot: `C:\DevTools\Godot\Godot_v4.8-stable_win64_console.exe` (console build, f
 
 ## Verify your own changes
 Without being asked, once per finished change (not per edit), with the cheapest check that could fail:
-`pwsh -NoProfile -File C:\Dev\GodotKit\scripts\verify.ps1 -Project . -Mode Quick` or `-Mode Test -Target <file>` or `-Mode Full`
+`pwsh -NoProfile -File "C:\Dev\GodotKit\scripts\verify.ps1" -Project . -Mode Quick` or `-Mode Test -Target <file>` or `-Mode Full`
 - Docs, comments: nothing. Tuned value, small script edit: Quick, no skill, no test suite.
 - Rules, bug fixes: reproduce first, fix, run that test again and keep it. Simulation: also seeds and invariants;
   benchmark only if speed is in question.
 - Scenes, UI, shaders: Quick, then render one picture into `.godot/godotkit/shots/` with
   `C:\Dev\GodotKit\scripts\shot.gd` and look at it.
 - Android behaviour: `C:\Dev\GodotKit\scripts\android-test.ps1`, only when that is what changed. Release: Full.
-- SKIP and NONE aren't passes. Don't rerun a failing command unchanged. Usage is at the top of each script.
+- SKIP and NONE aren't passes. Once the game has tests, use `-Mode Full -RequireTests`. Don't rerun a failing command unchanged. Usage is at the top of each script.
 
 ## Live editor (godot-ai MCP tools, if connected)
 Files and scripts first. Use MCP only for what they can't show: running game state, input, unsaved editor state, profiler.

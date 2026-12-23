@@ -1,0 +1,44 @@
+[gd_scene format=3]
+
+[sub_resource type="Environment" id="environment"]
+background_mode = 1
+background_color = Color(0.56, 0.69, 0.78, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.72, 0.8, 0.9, 1)
+ambient_light_energy = 0.5
+
+[sub_resource type="StandardMaterial3D" id="floor_material"]
+albedo_color = Color(0.46, 0.53, 0.47, 1)
+
+[sub_resource type="PlaneMesh" id="floor_mesh"]
+material = SubResource("floor_material")
+size = Vector2(12, 12)
+
+[sub_resource type="StandardMaterial3D" id="block_material"]
+albedo_color = Color(0.9, 0.45, 0.2, 1)
+
+[sub_resource type="BoxMesh" id="block_mesh"]
+material = SubResource("block_material")
+
+[node name="Main" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("environment")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.8, 0.4609, -0.3841, 0, 0.6402, 0.7682, 0.6, -0.6146, 0.5121, -3, 6, 4)
+shadow_enabled = true
+directional_shadow_mode = 0
+directional_shadow_max_distance = 30.0
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(0.8575, -0.1743, 0.4841, 0, 0.9408, 0.3388, -0.5145, -0.2906, 0.8068, 3, 2.6, 5)
+current = true
+fov = 50.0
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("floor_mesh")
+
+[node name="Block" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+mesh = SubResource("block_mesh")
