@@ -269,7 +269,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 </div>
 <div>
 <h3>You just saw it</h3>
-<p>With the in-game tools and their recording on, press F2: that keeps a picture, the state and the last 30 seconds. If your simulation can be replayed, Claude runs exactly those seconds again, finds the first bad tick and turns it into a test. On a phone it's the camera in the panel, and <code>scripts\capture.ps1 -Pull</code> brings it to the PC.</p>
+<p>With the in-game tools and their recording on, press F2: that keeps a picture, the state and the last 30 seconds. If your simulation can be replayed, Claude runs exactly those seconds again, finds the first bad tick and turns it into a test. Afterwards it only says "fixed" if the same seconds, compared tick by tick, now end well. On a phone it's the camera in the panel, and <code>scripts\capture.ps1 -Pull</code> brings it to the PC.</p>
 <div class="pr"><pre>/godotkit:game-verify regression investigate the latest capture</pre></div>
 <h3 style="margin-top:22px">It only happens while playing</h3>
 <p>Open the project in Godot and let Claude look inside the running game. It can press inputs, step single frames, read any value and take pictures.</p>
@@ -367,7 +367,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tr><td>No <code>godot-ai</code> in <code>/mcp</code></td><td>Not registered for this folder</td><td>Close Godot and run <code>mcp-setup.ps1 -Project .</code> in a normal terminal.</td></tr>
 <tr><td>No <code>/godotkit:</code> skills</td><td>The plugin isn't installed in this game</td><td>Run the two <code>claude plugin</code> lines from the README.</td></tr>
 <tr><td>A capture says "No recording"</td><td>Recording was off, or the game can't save and load its whole simulation yet</td><td>The capture names the reason. <code>"record": true</code> in <code>devtools/devtools.json</code> turns recording on for every run.</td></tr>
-<tr><td>A replay says INCONCLUSIVE or DIFFERS</td><td>The game took another course than recorded, so it proves neither the bug nor the fix</td><td>Ask Claude which value differs first. Often a timer or a random generator is missing in what the game saves.</td></tr>
+<tr><td>A replay says INCONCLUSIVE or DIFFERS</td><td>The game took another course than recorded, or some ticks weren't compared, so it proves neither the bug nor the fix</td><td>The answer says what is missing. Often it's a timer or a random generator that the game doesn't save, or a <code>hash</code> in the adapter. Until then, trust the test.</td></tr>
 <tr><td>Export fails</td><td>Usually a missing SDK part or preset</td><td><code>/godotkit:game-release doctor</code></td></tr>
 <tr><td>Black screen on the phone only</td><td>Often a file name with different capitals, or a filtered file</td><td>Ask Claude to read the game's log from the phone.</td></tr>
 <tr><td>"Refused to replace" a model or icon</td><td>Someone edited the file, it came from another source, or your scenes would lose a part they use</td><td>Read the reasons it lists. Use <code>-Replace</code> only if you agree with every one. Files from GodotKit 2.2.0 need it once.</td></tr>

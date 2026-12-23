@@ -18,20 +18,21 @@ Options and exit codes are at the top of each script. In the game: F3 panel, F2 
    | | Exit | Means |
    | :- | :- | :- |
    | `REPRODUCED` | 1 | The same check fails at the same tick. Go on |
-   | `FIXED` | 0 | It holds now, and up to its tick the game ran as recorded |
-   | `SAME` | 0 | The same states to the end, and no check had failed. The picture or the note says what was wrong |
-   | `INCONCLUSIVE`, `DIFFERS` | 1 | The game took another course; the answer names the tick, and where it can, the field. Not a fix: rules or values changed, or something isn't in the saved state |
+   | `FIXED` | 0 | Proven: other code, every state up to the tick before the failure as recorded, that tick ends differently, and the same check ran there and held |
+   | `SAME`, `SAME SO FAR` | 0 | What was compared agrees, to the end or to `-StopAtTick`, and no check had failed. The picture or the note says what was wrong |
+   | `INCONCLUSIVE`, `DIFFERS` | 1 | Not shown to be fixed, and `lacks` in the JSON says why: another course before the failure, ticks that nobody compared, a check that is gone, changed or skipped, unknown code, or errors in the run |
    | `NOT REPRODUCED` | 1 | Same code, no failure: what decides it isn't in the recording |
    | `NEW FAILURE`, `OTHER FAILURE` | 1 | A check fails that didn't, or at another tick |
    | `TOO LATE` | 1 | It failed before the recording starts. Raise `history_seconds`, or run the scenario headless, which captures the first failure |
-   | `INCOMPATIBLE`, `BROKE OFF` | 2 | No recording, another project, a scene, setting or command that is gone, or no end within the time |
+   | `INCOMPATIBLE`, `BROKE OFF` | 2 | No usable recording, another project, scene, rate or tolerance; an entry that can't be played (its number and tick are named); a crash, or no end within the time |
 
 3. `-StopAtTick` one before the failure and at it: compare the two states, and name the cause.
 4. Write the smallest test that fails now, **without the tools and without the capture**: the start of the scenario (or a small board built by hand), its seed, and the few commands that matter, from `entries` in the capture's `replay.json`
-   (`[tick, "command", name, data]`). Form: `scenario.md`. Then fix if asked, run the test, and `-Replay` once more: it should say `FIXED`.
+   (`[tick, "command", name, data]`). Form: `scenario.md`. Then fix if asked, run the test, and `-Replay` once more. `FIXED` needs a `hash` in the adapter from before the capture; without it, a real fix gives `INCONCLUSIVE`, and the test decides.
+   Never change a check, its `every` or the tolerance to get another verdict.
 
 Captures are in the user's folder, not in the project: `user://devtools`. They can hold what the player typed, device details and pictures, so don't commit them. Keep the test instead. The oldest go when there are more than 20;
-`-Protect` keeps one.
+`-Protect` keeps one. Those of another project, and folders with anything else in them, are never removed.
 
 ## The adapter
 `res://devtools/adapter.gd` belongs to the game and says what the tools may see. Nothing in the game may refer to it, to `/root/GodotKitDevtools` or to `res://devtools/`: releases have none of them. Register what is there; don't add mechanics,
@@ -48,7 +49,8 @@ func scene(tools: Object, root: Node) -> void:           # each time a scene has
 	tools.value("sim.fall_every", {"unit": "ticks", "min": 1, "max": 30, "get": func() -> int: return sim.fall_every, "set": sim.set_fall_every, "source": "res://sim.gd"})
 	tools.metric("sim.grains", {"get": sim.grains, "warn": 90, "pin": true})
 	tools.check("mass", {"get": sim.lost_grains})        # "" while the rule holds
-	tools.simulation({"tick": func() -> int: return sim.tick, "step": root.advance, "save": sim.save, "load": sim.restore, "apply": sim.apply, "seed": func() -> int: return sim.game_seed, "rate": 60})
+	tools.simulation({"tick": func() -> int: return sim.tick, "step": root.advance, "save": sim.save, "load": sim.restore, "apply": sim.apply, "hash": func() -> int: return hash(sim.save()),
+		"seed": func() -> int: return sim.game_seed, "rate": 60})
 	sim.ticked.connect(tools.ticked)                     # after each tick
 	sim.command_used.connect(tools.command)              # when a tick uses a command: name, plain data
 
@@ -61,12 +63,14 @@ func _start(root: Node, run: Dictionary, grains: int) -> void:
 | `value(id, …)` | `set` (without it: shown only), `min`, `max`, `step`, `options`, `type`, `label`, `unit`, `group`, `help`, `check` (returns why not, or ""), `restart` (applies at the next start), `source`, `aliases` (older ids, for old presets) |
 | `metric(id, …)` | `label`, `unit`, `kind` (what it measures), `warn`, `bad`, `below` (low is bad), `pin` |
 | `scenario(id, …)` | `scene`, `start(root, run)` with `run.seed`, `seed`, `ticks`, `until`, `commands` `[[tick, name, data]]`, `tags` |
-| `check`, `condition`, `view` | A rule for every tick; something to run `-Until`; a debug drawing to switch |
-| `simulation` | `tick`; `step` for single ticks, headless speed and replay; `save` and `load`, `apply` for commands, `seed`, `refresh`, `rate`; `hash` for a number per tick, which finds the exact first difference; `tolerance` for float physics |
+| `check`, `condition`, `view` | A rule for every tick, or each `every` ticks: `get` returns a text, `""` while it holds; something to run `-Until`; a debug drawing to switch |
+| `simulation` | `tick`; `step` for single ticks, headless speed and replay; `save` and `load`, `apply` for commands, `seed`, `refresh`, `rate`; `hash`: a number of the whole state after every tick, for `FIXED` and the exact first difference; `tolerance` for float physics |
 
-- **A replay is exact only if `save` holds everything that decides the next tick**: the generator's `state`, timers, queues, pending effects. `SAME` on a fresh capture proves it; `DIFFERS` names the first tick, and the first field if the capture
-  has that state. Rules on `delta`, wall-clock time or `randf()` can't be replayed (`scenario.md`); the capture says so, and stays useful as a picture with values.
-- **Input goes through commands**: the game turns input into a command, and the tick uses it. A rule that polls `Input` itself is neither recorded nor kept from the panel.
+- **A replay is exact only if `save` holds everything that decides the next tick**: the generator's `state`, timers, queues, pending effects. `SAME` on a fresh capture supports that for what happened in those seconds, no more; `DIFFERS` names the
+  first tick, and the first field if the capture has that state. Rules on `delta`, wall-clock time or `randf()` can't be replayed (`scenario.md`); the capture says so, and stays useful as a picture with values.
+- **`hash`** covers the same as `save`, the generator too. `hash(sim.save())` is right for a small state; with a large one, measure it, since it runs every tick while recording, or keep a running number in the simulation.
+- **Input goes through commands**: the game turns input into a command, and the tick uses it. A rule that polls `Input` itself is neither recorded nor kept from the panel. Data of commands and events is
+  plain (numbers, text, vectors, arrays, dictionaries) and copied, so buffers can be used again. A command with an object in it ends the recording.
 - After writing it: `play.ps1 -ListScenarios`, one `-Scenario <id> -Headless`, and `verify.ps1 -Mode Quick`. A wrong registration is an error that names the id and the reason.
 
 `devtools/devtools.json`: `project_id` (keep it), `record` (true: always recording), `history_seconds` 30, `history_mb` 8, `checkpoint_seconds` 1, `keep_captures` 20, `ui_scale`, `touch_button`, `scenes` (besides the main scene and those of scenarios, what a replay may
@@ -87,6 +91,10 @@ return await get_node("/root/GodotKitDevtools").run("run", {"ticks": 300, "until
 return await get_node("/root/GodotKitDevtools").run("capture", {"note": "grains float"})
 ```
 Every answer has `error` if it failed. An unknown name lists the operations. Keep a call under about 8 s, or start it without `await` and read `run("result")` later.
+
+## Updating from 2.5.0
+`devtools.ps1 -Update` in each game, then add `hash` to the adapter. Old captures still open and replay. They can show `REPRODUCED`, but `FIXED` only if their adapter had a `hash`, or a checkpoint lies one tick before the failure. For proof, capture
+again with the defect in place; `-Scenario <id> -Headless` does it when the scenario fails.
 
 ## Releases
 The export plugin leaves out the addon, all of `res://devtools/`, the autoload and the plugin entry, from every release export, and from a debug export whose preset has the custom feature `no_devtools`. If someone turned the plugin off, the files

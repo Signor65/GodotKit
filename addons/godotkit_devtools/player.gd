@@ -3,11 +3,14 @@ extends RefCounted
 
 const Files := preload("files.gd")
 const Simulation := preload("simulation.gd")
+const Captures := preload("captures.gd")
 
 var running := false
 var replaying := false
 var cancelled := false
 var progress := 0.0
+## The check that failed in the recording that is played: {check, tick, outcome: "" (didn't run), "held", "failed" or "error"}
+var watched := {}
 
 var _tools: Node
 var _reported := false
@@ -97,6 +100,9 @@ func _end_of_run(all: bool, until: String) -> String:
 
 
 ## Runs a recording from its checkpoint. `states` are the later checkpoints of the capture, for a comparison that can name what differs.
+##
+## What was compared is kept apart from what that shows. "until" is the last tick up to which the course is proven to be the recorded one: a checkpoint is the
+## whole state, so everything before it is settled when it agrees. A number for one tick only counts if the tick before it is settled already.
 func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0, pace := 0.0) -> Dictionary:
 	var sim: Simulation = _tools.sim
 	var wrong := _prepare(data, sim)
@@ -108,6 +114,8 @@ func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0
 	_tools.clock.hold()
 	_tools.recorder.stop("a recording is played back")
 	_tools.failure = {}
+	var recorded: Variant = data.get("failure")
+	watched = {"check": recorded.check, "tick": int(recorded.tick), "outcome": ""} if recorded else {}
 	var loaded: Dictionary = _tools.presets.load_values(data.start["values"])
 	wrong = loaded.get("error", "")
 	if not wrong:
@@ -134,10 +142,11 @@ func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0
 	var hashes_from := int(data.tick_hashes.get("from_tick", 0))
 	var entries: Array = data.entries
 	var at := 0
+	var failed_entry := {}
 	var compared := 0
+	var by_number := 0
 	var agreed := int(data.start.tick)
 	var difference := {}
-	var by_tick := false
 	var from := sim.tick()
 	var clock := Time.get_ticks_msec()
 	var pacer := Pacer.new(sim.rate if pace == 0.0 else pace, pace == 0.0)
@@ -147,20 +156,29 @@ func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0
 			var tick := sim.tick() + 1
 			while at < entries.size() and int(entries[at][0]) <= tick:
 				wrong = _enter(sim, entries[at])
+				if wrong:
+					failed_entry = {"tick": tick, "index": at}
+					wrong = "entry %d of the recording, for tick %d, failed: %s" % [at, tick, wrong]
+					break
 				at += 1
 			if not wrong:
 				wrong = advance(sim)
+			if wrong:
+				break
 			_tools.run_checks(tick)
 			if difference:
 				# A number for the whole state doesn't say what differs, but the next kept state does
 				if difference.what == "" and kept.has(tick):
-					difference.what = "at tick %d %s" % [tick, Simulation.first_difference(Files.unpack(kept[tick]), sim.save(), sim.tolerance)]
+					var what := Simulation.first_difference(Files.unpack(kept[tick]), sim.save(), sim.tolerance)
+					difference.what = "at tick %d %s" % [tick, what if what else "they agree, so `hash` may be another function now"]
 				continue
 			var i := tick - hashes_from
 			if sim.exact and sim.can("hash") and i >= 0 and i < hashes.size():
-				by_tick = true
+				by_number += 1
 				if str(sim.state_hash()) != str(hashes[i]):
-					difference = {"tick": tick, "agreed_until": tick - 1, "precise": true, "what": ""}
+					difference = {"tick": tick, "agreed_until": agreed, "precise": tick == agreed + 1, "what": ""}
+				elif tick == agreed + 1:
+					agreed = tick
 			# Within a tolerance only the state itself says something, not its fingerprint
 			if checkpoints.has(tick) and (sim.exact or kept.has(tick)):
 				compared += 1
@@ -169,10 +187,15 @@ func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0
 						agreed = tick
 				else:
 					if not difference:
+						# If the number for this tick agreed, it leaves something out, and then those before it prove nothing either
+						if agreed == tick:
+							agreed = _checkpoint_before(checkpoints, tick, int(data.start.tick))
 						difference = {"tick": tick, "agreed_until": agreed, "precise": tick == agreed + 1, "what": ""}
 					if kept.has(tick):
 						difference.what = Simulation.first_difference(Files.unpack(kept[tick]), sim.save(), sim.tolerance)
 		progress = float(sim.tick() - from) / maxi(1, last - from)
+		if wrong:
+			break
 		if Time.get_ticks_msec() - clock > timeout * 1000.0:
 			wrong = "it took longer than %s s" % timeout
 		elif sim.tick() < last:
@@ -184,47 +207,76 @@ func replay(data: Dictionary, states: Dictionary, stop_at := -1, timeout := 60.0
 	replaying = false
 	if _tools.sim == sim:
 		sim.refresh()
-	var result := {"from_tick": from, "end_tick": int(data.end.tick), "stopped_at": sim.tick() if _tools.sim == sim else -1, "compared": {"checkpoints": compared, "every_tick": by_tick}, "difference": difference, "failure": _tools.failure, "missing_settings": loaded.missing}
+	var played := sim.tick() if _tools.sim == sim else -1
+	if watched and watched.outcome == "" and played >= watched.tick:
+		watched.why = _why_not_checked()
+	var result := {"from_tick": from, "end_tick": int(data.end.tick), "stopped_at": played,
+		"compared": {"checkpoints": compared, "tick_numbers": by_number, "every_tick": by_number > 0 and by_number >= (difference.tick if difference else played) - from, "until": agreed, "exact": sim.exact},
+		"difference": difference, "failure": _tools.failure, "recorded_check": watched, "missing_settings": loaded.missing}
 	if cancelled:
 		wrong = "it was stopped"
+	if failed_entry:
+		result.failed_entry = failed_entry
 	if wrong:
 		result.merge({"verdict": "broke_off", "error": wrong})
 	return result
+
+
+## A check ran in a tick. What came of the one that failed in the recording is the only outcome that is kept.
+func saw_check(id: String, tick: int, outcome: String) -> void:
+	if replaying and watched and id == watched.check and tick == watched.tick:
+		watched.outcome = outcome
+
+
+func _why_not_checked() -> String:
+	var about: Dictionary = _tools.checks.get(watched.check, {})
+	if not about:
+		return "the adapter has no check '%s' now" % watched.check
+	if about.has("broken"):
+		return "'%s' can't run: %s" % [watched.check, about.broken]
+	if watched.tick % about.every:
+		return "'%s' only runs every %d ticks now, and tick %d is none of them" % [watched.check, about.every, watched.tick]
+	return "'%s' didn't run at tick %d, because another check had failed" % [watched.check, watched.tick] if _tools.failure else "'%s' didn't run at tick %d" % [watched.check, watched.tick]
+
+
+static func _checkpoint_before(checkpoints: Dictionary, tick: int, start: int) -> int:
+	return checkpoints.keys().reduce(func(best: int, one: int) -> int: return one if one > best and one < tick else best, start)
 
 
 ## Everything that can be known before the game is touched
 func _prepare(data: Dictionary, sim: Simulation) -> String:
 	if running:
 		return "something is running already"
-	if data.get("kind") != "godotkit.replay" or data.get("schema") != 1:
-		return "this isn't a recording that these tools can read (kind %s, schema %s)" % [data.get("kind"), data.get("schema")]
-	if data.get("project_id") != _tools.project_id:
-		return "it belongs to another game"
-	for key: String in ["start", "end", "entries", "checkpoints", "tick_hashes"]:
-		if not data.has(key):
-			return "the recording has no " + key
+	var wrong := Captures.judge_replay(data, _tools.project_id)
+	if wrong:
+		return wrong
 	if sim == null:
 		return "the game has registered no simulation in this scene"
 	var support := sim.support()
 	if support.replay == "none":
 		return support.reason
-	var before := int(data.start.tick)
-	for entry: Variant in data.entries:
-		if entry is not Array or entry.size() != 4 or entry[1] not in ["command", "value"] or entry[2] is not String or int(entry[0]) < before:
-			return "the recording is damaged: its entries aren't in order or complete"
-		before = int(entry[0])
+	# With other limits, "the same" would mean something else than when it was recorded
+	var now := {"ticks_per_second": sim.rate, "exact": sim.exact, "tolerance": sim.tolerance}
+	for key: String in now:
+		if data.timing.get(key) != now[key]:
+			return "it was recorded with %s %s, and the adapter says %s now. Set it back for this replay, or capture again" % [key, data.timing.get(key), now[key]]
 	return ""
 
 
 func _enter(sim: Simulation, entry: Array) -> String:
+	var before: int = _tools.errors.mine
+	var wrong := ""
 	if entry[1] == "command":
 		sim.apply(entry[2], Files.unpack(entry[3]))
-		return ""
-	var id: String = _tools.values.resolve(entry[2])
-	if not id:
-		return "the setting %s, changed at tick %d, doesn't exist any more" % [entry[2], entry[0]]
-	var value: Array = _tools.values.from_json(id, entry[3])
-	return value[1] if value[1] else _tools.values.apply(id, value[0])
+	else:
+		var id: String = _tools.values.resolve(entry[2])
+		if not id:
+			return "the setting %s doesn't exist any more" % entry[2]
+		var value: Array = _tools.values.from_json(id, entry[3])
+		wrong = value[1] if value[1] else _tools.values.apply(id, value[0])
+	if not wrong and _tools.errors.mine != before:
+		wrong = "the game reported an error while it took %s '%s'" % [entry[1], entry[2]]
+	return wrong
 
 
 func _agrees(sim: Simulation, fingerprint: String, state: Variant) -> bool:

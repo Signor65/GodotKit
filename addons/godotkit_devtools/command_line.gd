@@ -5,6 +5,8 @@ extends RefCounted
 const Files := preload("files.gd")
 const PREFIX := "--devtools-"
 const KNOWN: Array[String] = ["list", "scenario", "seed", "preset", "ticks", "until", "timeout", "run", "replay", "stop-at", "pace", "capture"]
+## The verdicts of a replay that a caller may take for "all is well"
+const GOOD: Array[String] = ["same", "fixed", "same_so_far"]
 
 
 static func read() -> Dictionary:
@@ -42,9 +44,9 @@ static func run(tools: Node) -> void:
 	if asked.has("replay"):
 		var played: Dictionary = await tools.replay(asked.replay, int(asked.get("stop-at", "-1")), timeout, pace)
 		if asked.has("run"):
-			_finish(tools, played, 2 if played.verdict in ["incompatible", "broke_off"] else 0 if played.verdict in ["same", "fixed", "same_so_far"] else 1)
+			_finish(tools, played, 2 if played.verdict in ["incompatible", "broke_off"] else 0 if played.verdict in GOOD else 1)
 		else:
-			tools.show_overlay().say("%s: %s" % [str(played.verdict).capitalize(), played.get("text", played.get("error", ""))], played.verdict not in ["same", "fixed", "same_so_far"])
+			tools.show_overlay().say("%s: %s" % [str(played.verdict).capitalize(), played.get("text", played.get("error", ""))], played.verdict not in GOOD)
 		return
 	var result := {}
 	if asked.has("scenario"):
@@ -79,55 +81,89 @@ static func _finish(tools: Node, result: Dictionary, code: int) -> void:
 	tools.get_tree().quit(code)
 
 
-## What a replay shows, given what was recorded and whether the code is still the same
+## What a replay shows, given what was recorded and whether the code is still the same. "Fixed" needs proof of each part: the code is another one, the course
+## is the recorded one up to the tick before the failure, the state differs in that tick, and the same check ran there and held. Whatever lacks is said.
 static func judge(result: Dictionary, data: Dictionary, code: Dictionary) -> Dictionary:
 	var then: Dictionary = data.code if data.get("code") is Dictionary else {}
-	var same_code: bool = then.get("code", "") != "" and then.get("code") == code.get("code")
+	var known: bool = str(then.get("code", "")) != "" and str(code.get("code", "")) != ""
+	var same_code: Variant = str(then.code) == str(code.code) if known else null
 	var out := {"recorded": {"code": then.get("code", ""), "commit": then.get("commit", ""), "failure": data.get("failure")}, "now": {"code": code.get("code", ""), "commit": code.get("commit", "")}, "same_code": same_code}
 	if result.has("verdict"):
 		return out
 	var before: Variant = data.get("failure")
 	var now: Dictionary = result.failure
 	var gap: Dictionary = result.difference
+	var compared: Dictionary = result.compared
+	var nothing: bool = compared.checkpoints == 0 and compared.tick_numbers == 0
 	var where := ""
 	if gap:
 		where = "The states agree up to tick %d and differ %s%s." % [gap.agreed_until, "at tick %d" % gap.tick if gap.precise else "at tick %d, so the difference began in between" % gap.tick, " (%s)" % gap.what if gap.what else ""]
-	elif result.compared.checkpoints == 0 and not result.compared.every_tick:
+	elif nothing:
 		where = "There was no checkpoint on the way to compare."
+	elif compared.every_tick:
+		where = "Every tick agrees, and so do %d checkpoint(s)." % compared.checkpoints
 	else:
-		where = "All %d checkpoints agree%s." % [result.compared.checkpoints, ", and every tick" if result.compared.every_tick else ""]
-	var before_tick := int(before.tick) if before is Dictionary and before else -1
-	if before_tick >= 0 and before_tick <= int(result.from_tick):
+		where = "%d checkpoint(s) agree, the last one at tick %d; the ticks between them weren't compared." % [compared.checkpoints, compared.until]
+	var at := int(before.tick) if before is Dictionary and before else -1
+	var check: Dictionary = result.get("recorded_check", {})
+	if at >= 0 and at <= int(result.from_tick):
 		out.verdict = "too_late"
-		out.text = "%s failed at tick %d, before this recording starts at tick %d, so it can't show the cause. %s" % [before.check, before_tick, result.from_tick, where]
-	elif now and before_tick >= 0 and now.check == before.check and int(now.tick) == before_tick:
+		out.text = "%s failed at tick %d, before this recording starts at tick %d, so it can't show the cause. %s" % [before.check, at, result.from_tick, where]
+	elif now and at >= 0 and now.check == before.check and int(now.tick) == at:
 		out.verdict = "reproduced"
 		out.text = "%s fails again at tick %d. %s" % [now.check, now.tick, where]
-	elif now and before_tick >= 0:
+	elif now and at >= 0:
 		out.verdict = "other_failure"
-		out.text = "%s fails at tick %d; recorded was %s at tick %d. %s" % [now.check, now.tick, before.check, before_tick, where]
+		out.text = "%s fails at tick %d; recorded was %s at tick %d. %s" % [now.check, now.tick, before.check, at, where]
 	elif now:
 		out.verdict = "new_failure"
 		out.text = "%s fails at tick %d, which the recording didn't have. %s" % [now.check, now.tick, where]
-	elif result.stopped_at < before_tick:
-		out.verdict = "differs_so_far" if gap else "same_so_far"
-		out.text = "Stopped at tick %d, before the failure at tick %d. %s" % [result.stopped_at, before_tick, where]
-	elif before_tick >= 0 and gap and gap.tick < before_tick:
-		out.verdict = "inconclusive"
-		out.text = "%s holds now, but the game went another way before tick %d, where it failed. So this doesn't show that it is fixed. %s" % [before.check, before_tick, where]
-	elif result.stopped_at >= int(result.end_tick) and not gap and result.compared.checkpoints == 0 and not result.compared.every_tick:
-		out.verdict = "inconclusive"
-		out.text = "No check fails, but nothing shows that the game went the way it was recorded. " + where
-	elif before_tick >= 0 and same_code:
-		out.verdict = "not_reproduced"
-		out.text = "%s doesn't fail again although the code is the same: something that decides it isn't in the recording. %s" % [before.check, where]
-	elif before_tick >= 0:
-		out.verdict = "fixed"
-		out.text = "%s failed at tick %d when this was recorded, and holds now. %s" % [before.check, before_tick, where]
+	elif result.stopped_at < (at if at >= 0 else int(result.end_tick)):
+		out.verdict = "differs_so_far" if gap else "inconclusive" if nothing else "same_so_far"
+		out.text = "Stopped at tick %d, before %s. %s" % [result.stopped_at, "the failure at tick %d" % at if at >= 0 else "the end at tick %d" % result.end_tick, where]
+	elif at >= 0:
+		var lacks := _what_a_fix_lacks(result, before, at, same_code)
+		if check.get("outcome") == "held" and same_code == true:
+			out.verdict = "not_reproduced"
+			out.text = "%s doesn't fail again although the code is the same: something that decides it isn't in the recording. %s" % [before.check, where]
+		elif lacks:
+			out.verdict = "inconclusive"
+			out.lacks = lacks
+			out.text = "%s, but this doesn't show that it is fixed: %s. %s" % ["%s holds at tick %d now" % [before.check, at] if check.get("outcome") == "held" else "No check fails", lacks, where]
+		else:
+			out.verdict = "fixed"
+			out.text = "%s failed at tick %d when this was recorded, and holds there now. The game ran as recorded up to tick %d%s." % [before.check, at, at - 1, ", every tick compared" if compared.every_tick else ""]
 	elif gap:
 		out.verdict = "differs"
 		out.text = where
+	elif nothing:
+		out.verdict = "inconclusive"
+		out.text = "No check fails, but nothing shows that the game went the way it was recorded. " + where
 	else:
 		out.verdict = "same"
 		out.text = where
+	var errors: Dictionary = result.get("errors", {})
+	if errors.get("count", 0) and out.verdict in GOOD:
+		out.without_errors = out.verdict
+		out.verdict = "inconclusive"
+		out.text = "The run reported %d error(s), the first: %s. Without them it would be: %s. %s" % [errors.count, errors.first[0].text, str(out.without_errors).replace("_", " "), out.text]
 	return out
+
+
+static func _what_a_fix_lacks(result: Dictionary, before: Dictionary, at: int, same_code: Variant) -> String:
+	var gap: Dictionary = result.difference
+	var until: int = result.compared.until
+	var check: Dictionary = result.get("recorded_check", {})
+	if check.get("outcome") != "held":
+		return check.get("why", "'%s' can't run: it reported an error at tick %d" % [before.check, at] if check.get("outcome") == "error" else "'%s' didn't run at tick %d" % [before.check, at])
+	if gap and gap.tick < at:
+		return "the game went another way before tick %d, where it failed" % at
+	if not result.compared.exact:
+		return "the states were only compared within a tolerance, so a small difference could have avoided it. The test decides"
+	if until >= at:
+		return "tick %d still ends in the recorded state, so the check judges it differently, not the game" % at
+	if until < at - 1 or not gap or gap.tick != at:
+		return "nothing was compared %s, so the game may have avoided the failure there. For proof, give the simulation a `hash` in the adapter, and capture again with the defect; or let the test decide" % ("between tick %d and %d" % [until, at] if until < at - 1 else "at tick %d itself" % at)
+	if same_code == null:
+		return "it is unknown whether the code changed, because the recording or this build doesn't name its code"
+	return ""

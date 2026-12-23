@@ -12,13 +12,14 @@
               -Preset <name> fetches that preset instead, into the presets of this PC. It never replaces another one.
               -Serial names the device; without it, the only running emulator is used. -List -Serial <device> lists what is there.
               -Package if it differs from the first Android preset.
-  Exit codes: 0 done; for -Replay: 0 the same course, or fixed, 1 the failure came back or the course differs, 2 it can't be replayed; otherwise 2 not found or not possible.
+  Exit codes: 0 done; for -Replay: 0 the same course, or proven to be fixed, 1 the failure came back, the course differs or the proof has a gap, 2 it can't be replayed;
+  otherwise 2 not found or not possible.
 .EXAMPLE
   pwsh -File capture.ps1 -Project . -Latest
   pwsh -File capture.ps1 -Project . -Id 20261223-163703-838-7256 -Replay -StopAtTick 360
   pwsh -File capture.ps1 -Project . -Pull -Serial emulator-5554
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param(
 	[string]$Project = '.',
 	[switch]$List,
@@ -153,8 +154,7 @@ if ($Note -or $Protect -or $Unprotect) {
 	if ($Note) { $report.note = $Note }
 	if ($Protect -or $Unprotect) { $report.protected = [bool]$Protect }
 	$file = "$($found.folder)\report.json"
-	[IO.File]::WriteAllText("$file.part", (ConvertTo-Json $report -Depth 32) + "`n")
-	[IO.File]::Move("$file.part", $file, $true)
+	try { Save-Text $file ((ConvertTo-Json $report -Depth 32) + "`n") } catch { Stop-Setup "$($found.id) couldn't be changed: $($_.Exception.Message)" }
 	Write-Output (Get-Line $found.id $report)
 	exit 0
 }
@@ -179,7 +179,7 @@ if ($Replay) {
 	if ($Json) { ConvertTo-Json $answer -Depth 12; exit $answer.exit }
 	Write-Output "$(([string]($answer.verdict ?? 'no answer')).ToUpper().Replace('_', ' ')): $($answer.text ?? $answer.error)"
 	if ($answer.failure.check) { Write-Output "  $($answer.failure.check) at tick $($answer.failure.tick): $($answer.failure.text)" }
-	if ($answer.recorded) { Write-Output "  played ticks $($answer.from_tick) to $($answer.stopped_at) of $($answer.end_tick). Code: $(if ($answer.same_code) { 'the same as when it was captured' } else { "changed since ($($answer.recorded.code) then, $($answer.now.code) now)" })" }
+	if ($answer.recorded) { Write-Output "  played ticks $($answer.from_tick) to $($answer.stopped_at) of $($answer.end_tick). Code: $(if ($answer.same_code) { 'the same as when it was captured' } elseif ($null -eq $answer.same_code) { 'unknown whether it changed' } else { "changed since ($($answer.recorded.code) then, $($answer.now.code) now)" })" }
 	if ($answer.missing_settings) { Write-Output "  settings that the game doesn't have any more: $($answer.missing_settings -join ', ')" }
 	$answer.engine_errors | Select-Object -First 5 | ForEach-Object { "  $_" }
 	Write-Output "  log: $($answer.log)"

@@ -1,11 +1,14 @@
 extends SceneTree
 ## What the tools cost in one state, in the fixture game with a full board. Prints one line of JSON.
-## --script overhead.gd -- --state=absent|idle|metrics|panel|recording --cells=<extra numbers in the saved state>
+## --script overhead.gd -- --state=absent|idle|metrics|panel|recording --cells=<extra numbers in the saved state> --hash (a number of the whole state every tick)
+## --touch (every tick a command and an event with a stroke of 32 points)
 ## A frame is measured from the start of all _process() calls to the start of drawing, and drawing until it has been handed over. So the pause up to the
 ## next frame doesn't count. Godot's own monitors only have the maximum of the last second.
 
 var state := ""
 var cells := 0
+var with_hash := false
+var with_touch := false
 
 
 func _initialize() -> void:
@@ -14,6 +17,8 @@ func _initialize() -> void:
 			state = argument.trim_prefix("--state=")
 		if argument.begins_with("--cells="):
 			cells = int(argument.trim_prefix("--cells="))
+		with_hash = with_hash or argument == "--hash"
+		with_touch = with_touch or argument == "--touch"
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 120
 	root.unfocusable = true
@@ -27,6 +32,15 @@ func _initialize() -> void:
 	var tools: Node = root.get_node_or_null("GodotKitDevtools")
 	if tools:
 		tools.recorder.seconds = 30.0
+		if not with_hash:
+			tools.sim._calls.erase("hash")
+		if with_touch:
+			var stroke := PackedVector2Array()
+			stroke.resize(32)
+			sim.ticked.connect(func() -> void:
+				stroke[0].x += 1.0
+				tools.command("stroke", {"points": stroke, "pressed": true})
+				tools.event("stroke", {"points": stroke, "pressed": true}))
 		if cells:
 			# A larger game: the same rules, with more in its state
 			var extra := PackedInt32Array()
@@ -68,7 +82,7 @@ func _initialize() -> void:
 		for i in 2400:
 			sim.step()
 		var window: Dictionary = tools.recorder.window()
-		result.window = {"seconds": window.seconds, "checkpoints": window.checkpoints, "bytes": window.bytes, "checkpoint_bytes": window.checkpoint_bytes, "checkpoint_usec": window.checkpoint_usec}
+		result.window = {"seconds": window.seconds, "checkpoints": window.checkpoints, "bytes": window.bytes, "checkpoint_bytes": window.checkpoint_bytes, "checkpoint_usec": window.checkpoint_usec, "commands": window.commands, "event_bytes": window.get("event_bytes", 0)}
 		var before := Time.get_ticks_usec()
 		for i in 1200:
 			sim.step()

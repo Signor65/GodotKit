@@ -29,6 +29,10 @@
 - 2.5.0: in-game development tools (Phase 2; the brief isn't in this repo). An optional addon, `addons/godotkit_devtools`, that `scripts/devtools.ps1` installs, updates, checks and removes; `play.ps1` for scenarios and `capture.ps1` for captures,
   on `devtools-data.ps1`; `package-files.ps1` lists what is in an APK, AAB, PCK or EXE; `android-device.ps1` is the shared phone side, taken out of `android-test.ps1`. The game describes itself in `devtools/adapter.gd`; panel, scripts and
   `game_eval` go through one function, `run()`. `new-game.ps1 -DevTools`. One reference, `devtools.md`, and one-line pointers elsewhere. No new skill, hook, server or network listener.
+- 2.5.1, after a review of the in-game tools; the addon is 1.1.0. `FIXED` now needs proof of each part: known, different code, the recorded state up to the tick before the failure, another state in that tick, and the same check run
+  there and held. What lacks is in `lacks`. The adapter's optional `hash` gives that proof; the fixture has one. An error, a failed entry, a crash or a late log error can't end green. Captures are only removed when they are provably
+  this game's and hold nothing else. Data of commands and events is copied. PowerShell 7.5 is now the minimum of every script that needs 7 (`ConvertFrom-Json -DateKind`); an older one is refused before anything happens. `check.ps1`, `verify.ps1` and the Android scripts still name no version. The installer's swap folder says whose it is; similar names are left alone.
+  Form of captures: unchanged, still schema 1.
 
 ## Validated
 | What | How | Result |
@@ -75,6 +79,12 @@
 | Exports (2.5.0) | Windows release, debug, and debug with `no_devtools`; Android release and debug; with another addon and autoload, with godot-ai, and with the export plugin turned off as the counter-test. Contents listed, Windows and Android started | Release files have none of it. With the plugin off, the check says so, and the tools stay asleep in a release template |
 | Overhead (2.5.0, this PC, fixture game, three runs each) | `tests/devtools.ps1 -Only overhead`. Time in `_process()` per frame, time to draw, time per tick, memory; without the addon, idle, with the metrics, with the panel, recording, and recording 80 KB of state instead of 0.7 KB. Medians of three; single runs differed by up to a fifth | Without: 0.017 ms, 0.38 ms, 1.2 us, 62.9 MB. Idle: 0.017 ms, 0.40 ms, 2.7 us, 64.8 MB. Metrics: 0.031 ms. Panel: 0.033 ms, 1.6 ms four times a second when it refreshes, 68.4 MB, 62 ms to open. Recording: 0.023 ms, 4.5 us a tick, and per second one checkpoint of 0.02 ms, or 0.27 ms with 80 KB. 30 s take 29 KB, or 2.5 MB. A capture holds the game for 3 ms and is on disk after 34 to 84 ms, 31 or 745 KB |
 | The other suites (2.5.0) | `tests/api.ps1` 217 checks, `tests/asset.ps1` 141, `tests/verify.ps1` 70 runs with the real frameworks, `tests/new-game.ps1` | Pass |
+| `tests/devtools.ps1` (2.5.1) | 571 checks in nine groups: those of 2.5.0, adapted, and new ones for ownership and retention, evidence, payloads, 21 changed codes, adapters and recordings through `capture.ps1`, cut-off updates (the script is killed at two steps), JSON | Pass, about 70 s |
+| The new cases against 2.5.0 | The same tests with the addon and scripts of 2.5.0 | 14 of 21 cases said `FIXED` with exit 0 without proof; foreign, linked and annotated captures were deleted; payloads changed after the fact; on PowerShell 7.4.19 `play.ps1` and presets failed as "damaged"; the installer took a stranger's folder for the addon and deleted another |
+| An update from 2.5.0 (2.5.1) | Installed with the real 2.5.0, captured, `-Update`, replayed | The old capture gives `REPRODUCED`, and after the correction `INCONCLUSIVE`; a new one with `hash` gives `FIXED` |
+| Overhead (2.5.1, same PC and fixture) | As for 2.5.0, plus a `hash` every tick, and a command and an event with a stroke of 32 points every tick | As before: idle 0.017 ms and 2.6 us a tick, recording 0.023 ms and 4.8 us, capture 3 ms. With `hash` 6.7 us a tick (0.7 KB state). With strokes 24 us a tick and 689 KB for 30 s |
+| The other suites (2.5.1) | `tests/verify.ps1` with the real frameworks, `tests/api.ps1`, `tests/new-game.ps1`, `tests/asset.ps1` | Pass: 70 runs, 217 checks, all starters, 141 checks. With all of them at once, one Godot died at the start of an import (exit `0xC06D007F`, no output); `tests/verify.ps1` alone passed |
+| `tests/devtools-android.ps1` (2.5.1) | 23 checks again, now with every tick compared between phone and PC | Pass, under four minutes. The numbers of all ticks were the same on both |
 
 ## Findings
 - GUT ignores engine errors in `before_all`, `after_each` and autoloads, and reports a test that fails and then calls `pending()` as pending. gdUnit4 ignores `push_error` and engine errors by default.
@@ -121,6 +131,10 @@
   `hw.keyboard=no`. So what the panel does above it is only tested with a made-up height.
 - Autoloads with a feature tag don't stay out of an export. An `EditorExportPlugin` can skip files and clear settings for the time of the export; its name has to sort before "GDScript", or the scripts are already converted.
 - With `autocrlf`, a clone changes every line ending, so a hash of a file's bytes calls it edited. Hashes of text need the line endings taken out.
+- A GDScript function that breaks off with an error returns the default of its type, so a check typed `-> String` returns `""`, which means "the rule holds". The tools count the errors of the main thread around each call.
+- Packed arrays inside a dictionary or array are shared with its `duplicate()`, so a frozen copy went on growing. `JSON.to_native()` turns what it can't read into null and only prints an error.
+- On Windows `OS.kill()` of the own process ends it with exit code 0, and `DirAccess.get_files_at()` leaves out hidden files.
+- A shell without `ConvertFrom-Json -DateKind` throws a binding error, and a catch for everything reported it as a damaged file. Damaged JSON is an `ArgumentException`.
 
 ## Remaining
 - JDK 17, only when a Play Store bundle (AAB) is needed. Debug APK export works with this machine's own settings.
@@ -130,7 +144,8 @@
 ## Not verified
 - The in-game tools on a physical phone: touch feel, frame cost, a real keyboard app. On iOS, on the web and in C# games.
 - The tools' operations through a live godot-ai session. Its own wrapper for `game_eval` was used to call them in a running game, without the server.
-- Replays of games with rigid bodies: only the tolerance and the wording were tested, with prepared data.
+- Replays of games with rigid bodies: only the tolerance and the wording were tested, with prepared data. Within a tolerance a replay never says `FIXED`.
+- A `hash` that leaves out part of the state is only found if a checkpoint after the difference shows it. The tools can't know what `save` leaves out itself.
 - `mcp-setup.ps1` registering by itself from a normal terminal (inside a session it prints the command, which was used and works).
 - godot-ai on a 3D scene, and its update button.
 - The installed plugin in an interactive session. A headless session in Sandemonium loaded and ran it.

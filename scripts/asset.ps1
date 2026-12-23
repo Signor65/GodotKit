@@ -35,7 +35,7 @@
   pwsh -File asset.ps1 -Mode promote -Source C:\Dev\MyGame-art\.asset\dispenser\<run>\model.blend -To C:\Dev\MyGame-art\dispenser.blend
   pwsh -File asset.ps1 -Mode verify -Project C:\Dev\MyGame -Asset res://assets/dispenser.glb -Scene res://props/dispenser.tscn
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param(
 	[string]$Mode = '',
 	[string]$Source = '',

@@ -5,9 +5,11 @@
   Everything happens in copies of tests/fixtures/devtools-game in the temp folder, with a user folder of their own. Groups, side by side:
     engine    settings, presets, metrics, scenarios, history, replay and captures, inside the running game without a window
     window    who gets which input, focus, sizes and pictures, in two real windows outside the screen
-    install   adding, updating and removing, with changed files, other addons, interruptions and an open editor
+    install   adding, updating and removing, with changed files, other addons and an open editor; where user:// is
+    swap      updates from an older version, cut off at each step, several at once, and other people's files with similar names
     play      play.ps1: scenarios, seeds, presets, refusals
     proof     a defect of the fixture: captured after the history wrapped, replayed, fixed, replayed again, kept as a test, and the tools removed
+    verdicts  what a replay may claim: 21 changes to the code, the adapter or the recording, through capture.ps1, as text and as JSON
     release   Windows and Android exports, what is in them, and whether they start
     starters  new-game.ps1 -DevTools for all three templates
     overhead  only with -Only: what the tools cost in a frame, absent, idle, with metrics, with the panel and recording. Run it with nothing else going on.
@@ -17,7 +19,7 @@
   pwsh -File tests/devtools.ps1
   pwsh -File tests/devtools.ps1 -Only install -Keep
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param([string]$Only = '', [string]$Pictures = '', [switch]$Keep)
 
 $ErrorActionPreference = 'Stop'
@@ -28,7 +30,7 @@ $godot = Find-Godot ''
 if (-not $godot) { Write-Output 'CANNOT RUN: Godot not found.'; exit 2 }
 $shell = (Get-Process -Id $PID).Path
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
-$groups = 'engine', 'window', 'install', 'play', 'proof', 'release', 'starters'
+$groups = 'engine', 'window', 'install', 'swap', 'play', 'proof', 'verdicts', 'release', 'starters'
 
 if (-not $Only) {
 	$folder = Join-Path ([IO.Path]::GetTempPath()) "godotkit devtools output $PID"
@@ -72,7 +74,7 @@ function Read-Checks([string]$Title, $Process, [string]$Log, [int]$Seconds = 90)
 	if (-not $Process.WaitForExit($Seconds * 1000)) { & taskkill.exe /T /F /PID $Process.Id 2>&1 | Out-Null; Assert "$Title ended" $false "not within $Seconds s"; return }
 	$text = [IO.File]::ReadAllText($Log) + [IO.File]::ReadAllText("$Log.err")
 	foreach ($line in $text -split '\r?\n' | Where-Object { $_ -match '^(PASS|FAIL) ' }) { $script:done++; if ($line -like 'FAIL*') { $script:bad++ }; Write-Output "$($line.Substring(0, 5))$Title, $($line.Substring(5))" }
-	$errors = @([regex]::Matches($text, '(?m)^(SCRIPT |USER )?ERROR: .*') | ForEach-Object Value | Where-Object { $_ -notmatch "of the test|didn't report it through command" })
+	$errors = @([regex]::Matches($text, '(?m)^(SCRIPT |USER )?ERROR: .*') | ForEach-Object Value | Where-Object { $_ -notmatch "of the test|didn't report it through command|check (odd|rule)( isn't used|:)|JSON-compliant|type prefix is not recognized|Invalid type|dict\.has" })
 	Assert "$Title ran to its end without engine errors" ($Process.ExitCode -eq 0 -and $text -match '(?m)^CHECKED \d+, 0 wrong' -and -not $errors) (($errors + ($text -split '\r?\n' | Select-Object -Last 3)) -join "`n")
 }
 
@@ -83,7 +85,7 @@ try {
 			Assert 'install' ((Invoke-Kit 'devtools.ps1' '-Project', $project, '-Install') -eq 0) $out
 			$import = Start-Godot @('--headless', '--path', $project, '--import') "$root\import.log"; $import.WaitForExit()
 			Assert 'the addon imports without errors or warnings' ((Get-Content "$root\import.log", "$root\import.log.err" -Raw) -join '' -cnotmatch '(^|\W)(ERROR|WARNING):') ((Get-Content "$root\import.log", "$root\import.log.err" -Raw) -join '')
-			$parts = 'values', 'presets', 'metrics', 'scenarios', 'recording', 'replay', 'captures'
+			$parts = 'values', 'presets', 'metrics', 'scenarios', 'recording', 'payloads', 'replay', 'evidence', 'captures', 'retention'
 			$running = foreach ($part in $parts) { Use-UserFolder $part; Start-Godot @('--headless', '--no-header', '--path', $project, '--script', "$kit\tests\devtools\checks.gd", '--', "--part=$part") "$root\$part.log" }
 			for ($i = 0; $i -lt $parts.Count; $i++) { Read-Checks $parts[$i] $running[$i] "$root\$($parts[$i]).log" }
 		}
@@ -149,20 +151,7 @@ try {
 			foreach ($one in Get-ChildItem "$bare\addons\godotkit_devtools" -Recurse -File) { [IO.File]::WriteAllText($one.FullName, [IO.File]::ReadAllText($one.FullName).Replace("`r`n", "`n").Replace("`n", "`r`n")) }
 			Assert 'other line endings are no change: status, update, remove, install' ((Invoke-Kit 'devtools.ps1' '-Project', $bare) -eq 0 -and $out -match '(?m)^OK' -and (Invoke-Kit 'devtools.ps1' '-Project', $bare, '-Update') -eq 0 -and (Invoke-Kit 'devtools.ps1' '-Project', $bare, '-Remove') -eq 0 -and (Invoke-Kit 'devtools.ps1' '-Project', $bare, '-Install') -eq 0) $out
 
-			# An older kit
-			$old = "$root\old kit"; [void](New-Item -ItemType Directory $old); Copy-Item "$kit\scripts", "$kit\templates", "$kit\addons" $old -Recurse
-			$cfg = "$old\addons\godotkit_devtools\plugin.cfg"; [IO.File]::WriteAllText($cfg, ([IO.File]::ReadAllText($cfg) -replace '(?m)^version="[^"]*"', 'version="0.9.0"')); Set-Content "$old\addons\godotkit_devtools\gone.gd" 'extends RefCounted'
-			$aged = New-Fixture 'aged'
-			& $shell -NoProfile -File "$old\scripts\devtools.ps1" -Project $aged -Install | Out-Null
-			Assert 'an older version: status says so, -Install leaves it' ((Invoke-Kit 'devtools.ps1' '-Project', $aged) -eq 0 -and $out -match '0\.9\.0, and this kit has' -and (Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Install') -eq 0 -and (Test-Path "$aged\addons\godotkit_devtools\gone.gd")) $out
-			$hold = [IO.File]::Open("$aged\addons\godotkit_devtools\gone.gd", 'Open', 'Read', 'None')
-			$held = Get-ChildItem "$aged\addons\godotkit_devtools" -Recurse -File | Measure-Object
-			$code = Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Update'; $hold.Dispose()
-			Assert '  an update that can''t move the old files leaves everything as it was' ($code -ne 0 -and (Get-Content "$aged\addons\godotkit_devtools\plugin.cfg" -Raw) -match '0\.9\.0' -and (Get-ChildItem "$aged\addons\godotkit_devtools" -Recurse -File | Measure-Object).Count -eq $held.Count -and -not (Get-ChildItem "$aged\addons" -Force -Filter '.godotkit*')) "$code $out"
-			Assert '  -Update brings the new one, and what it no longer has is gone' ((Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Update') -eq 0 -and -not (Test-Path "$aged\addons\godotkit_devtools\gone.gd") -and (Invoke-Kit 'devtools.ps1' '-Project', $aged) -eq 0 -and $out -match '(?m)^OK') $out
-			Rename-Item "$aged\addons\godotkit_devtools" '.godotkit_devtools.old-cut'; [void](New-Item -ItemType Directory "$aged\addons\.godotkit_devtools.new-cut")
-			Assert 'cut off in the middle of an update: status says so' ((Invoke-Kit 'devtools.ps1' '-Project', $aged) -eq 1 -and $out -match 'interrupted') $out
-			Assert '  and the next run puts it right' ((Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Update') -eq 0 -and (Invoke-Kit 'devtools.ps1' '-Project', $aged) -eq 0 -and -not (Get-ChildItem "$aged\addons" -Force -Filter '.godotkit*')) $out
+			$aged = New-Fixture 'aged'; [void](Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Install')
 
 			# Things in the way
 			$taken = New-Fixture 'taken'; Add-Content "$taken\project.godot" "`n[autoload]`n`nGodotKitDevtools=`"*res://main.gd`"`n"
@@ -199,8 +188,78 @@ try {
 				Assert "user folder of '$name' is where Godot has it" ($engine -and $ours -ceq $engine) "engine $engine, ours $ours"
 			}
 		}
+		'swap' {
+			Use-UserFolder 'swap'
+			# An older kit
+			$old = "$root\old kit"; [void](New-Item -ItemType Directory $old); Copy-Item "$kit\scripts", "$kit\templates", "$kit\addons" $old -Recurse
+			$cfg = "$old\addons\godotkit_devtools\plugin.cfg"; [IO.File]::WriteAllText($cfg, ([IO.File]::ReadAllText($cfg) -replace '(?m)^version="[^"]*"', 'version="0.9.0"')); Set-Content "$old\addons\godotkit_devtools\gone.gd" 'extends RefCounted'
+			$aged = New-Fixture 'aged'
+			& $shell -NoProfile -File "$old\scripts\devtools.ps1" -Project $aged -Install | Out-Null
+			Assert 'an older version: status says so, -Install leaves it' ((Invoke-Kit 'devtools.ps1' '-Project', $aged) -eq 0 -and $out -match '0\.9\.0, and this kit has' -and (Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Install') -eq 0 -and (Test-Path "$aged\addons\godotkit_devtools\gone.gd")) $out
+			$hold = [IO.File]::Open("$aged\addons\godotkit_devtools\gone.gd", 'Open', 'Read', 'None')
+			$held = Get-ChildItem "$aged\addons\godotkit_devtools" -Recurse -File | Measure-Object
+			$code = Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Update'; $hold.Dispose()
+			Assert '  an update that can''t move the old files leaves everything as it was' ($code -ne 0 -and (Get-Content "$aged\addons\godotkit_devtools\plugin.cfg" -Raw) -match '0\.9\.0' -and (Get-ChildItem "$aged\addons\godotkit_devtools" -Recurse -File | Measure-Object).Count -eq $held.Count -and -not (Get-ChildItem "$aged\addons" -Force -Filter '.godotkit*')) "$code $out"
+			Assert '  -Update brings the new one, and what it no longer has is gone' ((Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Update') -eq 0 -and -not (Test-Path "$aged\addons\godotkit_devtools\gone.gd") -and (Invoke-Kit 'devtools.ps1' '-Project', $aged) -eq 0 -and $out -match '(?m)^OK') $out
+			# The same script, but it dies right after a certain step, as in a power failure
+			function Invoke-Dying([string]$After, [string[]]$With) {
+				$file = "$old\scripts\devtools.ps1"; $text = [IO.File]::ReadAllText("$kit\scripts\devtools.ps1")
+				if ($text.IndexOf($After) -lt 0) { throw "devtools.ps1 has no '$After'" }
+				[IO.File]::WriteAllText($file, $text.Replace($After, "$After; [Diagnostics.Process]::GetCurrentProcess().Kill()"))
+				& $shell -NoProfile -File $file @With | Out-Null
+			}
+			$aside = '[IO.Directory]::Move($here, "$swap\old"); $aside = $true'
+			$addon = "$aged\addons\godotkit_devtools"
+			$whole = Get-Tree $addon
+			Remove-Item "$old\addons\godotkit_devtools\gone.gd"
+			Invoke-Dying $aside '-Project', $aged, '-Update'
+			Assert 'cut off in the middle of an update: the addon is gone, and status says so' (-not (Test-Path $addon) -and (Invoke-Kit 'devtools.ps1' '-Project', $aged) -eq 1 -and $out -match 'interrupted') $out
+			Assert '  and the next run puts it right' ((Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Update') -eq 0 -and $out -match 'Put the addon back' -and (Get-Tree $addon) -eq $whole -and (Invoke-Kit 'devtools.ps1' '-Project', $aged) -eq 0 -and -not (Get-ChildItem "$aged\addons" -Force -Filter '.godotkit*')) $out
+			Invoke-Dying '$placed = $true' '-Project', $aged, '-Update'
+			Assert 'cut off after the swap: the new version stays, and what is left over goes' ((Test-Path "$addon\plugin.cfg") -and @(Get-ChildItem "$aged\addons" -Force -Filter '.godotkit*').Count -eq 1 -and (Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Update') -eq 0 -and (Invoke-Kit 'devtools.ps1' '-Project', $aged) -eq 0 -and -not (Get-ChildItem "$aged\addons" -Force -Filter '.godotkit*')) $out
+			Rename-Item $addon '.godotkit_devtools.old-abcdefgh.ijk'
+			Assert 'cut off by 2.5.0, whose folder says nothing about itself: put back, if no file in it was changed' ((Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Install') -eq 0 -and $out -match 'Put the addon back' -and (Get-Tree $addon) -eq $whole) $out
+
+			# Things with such names that aren't ours
+			$id = 'a' * 32
+			$foreign = [ordered]@{ "$aged\project.godot.godotkit-new" = 'mine'; "$aged\addons\.godotkit_devtools.old-notes\mine.txt" = 'mine'; "$aged\addons\.godotkit_devtools.new-idea\mine.txt" = 'mine'; "$aged\addons\.godotkit_devtools.swap-$id\mine.txt" = 'no swap.json'
+				"$aged\addons\.godotkit_devtools.swap-$('b' * 32)\swap.json" = "{`"kind`": `"godotkit.devtools.swap`", `"id`": `"$id`", `"state`": `"open`"}"; "$aged\addons\.godotkit_devtools.swap-$('c' * 32)\swap.json" = "{`"kind`": `"godotkit.devtools.swap`", `"id`": `"$('c' * 32)`", `"state`": `"open`"}"; "$aged\addons\.godotkit_devtools.swap-$('c' * 32)\mine.txt" = 'beside a real swap.json' }
+			foreach ($path in $foreign.Keys) { [void](New-Item -ItemType Directory -Force (Split-Path $path)); [IO.File]::WriteAllText($path, $foreign[$path]) }
+			$kept = { @($foreign.Keys | Where-Object { -not (Test-Path -LiteralPath $_) -or [IO.File]::ReadAllText($_) -cne $foreign[$_] }).Count -eq 0 }
+			Assert 'files and folders with such names that somebody else made: named, and left alone by status' ((Invoke-Kit 'devtools.ps1' '-Project', $aged) -eq 0 -and [regex]::Matches($out, '(?m)^NOTE beside').Count -eq 5 -and (& $kept)) $out
+			Add-Content "$addon\clock.gd" '# mine'
+			Assert '  by an update' ((Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Update', '-Force') -eq 0 -and [regex]::Matches($out, '(?m)^NOTE left alone').Count -eq 5 -and (& $kept)) $out
+			Assert '  by a removal, and an installation, which edit project.godot' ((Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Remove') -eq 0 -and (& $kept) -and (Invoke-Kit 'devtools.ps1' '-Project', $aged, '-Install') -eq 0 -and (& $kept) -and (Get-Tree $addon) -eq $whole) $out
+			foreach ($path in $foreign.Keys) { if (Test-Path -LiteralPath $path) { if ($path -like '*.txt' -or $path -like '*swap.json') { Remove-Item -LiteralPath (Split-Path $path) -Recurse } else { Remove-Item -LiteralPath $path } } }
+
+			# A way back at the last step: project.godot can't be written
+			$fresh = New-Fixture 'fresh'; $before = Get-Tree $fresh
+			(Get-Item "$fresh\project.godot").IsReadOnly = $true
+			$code = Invoke-Kit 'devtools.ps1' '-Project', $fresh, '-Install'
+			(Get-Item "$fresh\project.godot").IsReadOnly = $false
+			Assert 'an installation that can''t change project.godot leaves nothing behind' ($code -eq 2 -and $out -match 'as they were before' -and (Get-Tree $fresh) -eq $before) "$code $out"
+
+			# Several at once
+			$running = foreach ($n in 1..4) { Start-Process $shell ('-NoProfile', '-File', "`"$kit\scripts\devtools.ps1`"", '-Project', "`"$fresh`"", '-Install') -PassThru -WindowStyle Hidden -RedirectStandardOutput "$root\at once $n.txt" }
+			$running | ForEach-Object { $_.WaitForExit() }
+			Assert 'four installations at once: one does it, and all agree' (@($running | Where-Object ExitCode -ne 0).Count -eq 0 -and @(Select-String -Path "$root\at once *.txt" -Pattern ', already there').Count -eq 3 -and [regex]::Matches([IO.File]::ReadAllText("$fresh\project.godot"), 'GodotKitDevtools=').Count -eq 1 -and (Invoke-Kit 'devtools.ps1' '-Project', $fresh) -eq 0 -and -not (Get-ChildItem "$fresh\addons" -Force -Filter '.godotkit*')) ((Get-Content "$root\at once *.txt" -Raw) -join "`n")
+		}
 		'play' {
 			Use-UserFolder 'play'
+			$told = @(Select-String -Path "$kit\scripts\*.ps1", "$kit\tests\*.ps1" -Pattern '^#requires -version (.*)$')
+			Assert 'every script that needs a PowerShell version names the same one, 7.5' ($told.Count -ge 14 -and -not ($told | Where-Object { $_.Matches[0].Groups[1].Value.Trim() -ne '7.5' })) "$told"
+			# JSON
+			. "$kit\scripts\devtools-data.ps1"
+			$text = '{"time": "2026-12-23T16:19:07+02:00", "day": "2026-01-01", "id": "20261223-163703-838-7256", "big": 9007199254740993, "huge": 123456789012345678901234567890, "part": 0.1, "one": [7], "none": [], "deep": {"a": [[1, "2020-02-02"], {}], "A": null}, "yes": true, "ü": "ß"}'
+			[IO.File]::WriteAllText("$root\some.json", $text)
+			$read = Read-JsonFile "$root\some.json"
+			Assert 'JSON: texts that look like dates stay texts' ($read.time -ceq '2026-12-23T16:19:07+02:00' -and $read.day -is [string] -and $read.id -is [string] -and $read.deep.a[0][1] -ceq '2020-02-02') "$($read.time)"
+			Assert '  numbers keep every digit' ($read.big -is [long] -and "$($read.big) $($read.huge)" -eq '9007199254740993 123456789012345678901234567890' -and $read.part -eq 0.1)
+			Assert '  lists of one and of none stay lists, and names differ by case' ($read.one -is [array] -and $read.one.Count -eq 1 -and $read.none -is [array] -and $read.none.Count -eq 0 -and $read.deep.a[1].Count -eq 0 -and $null -eq $read.deep.A -and $read.deep.Contains('A') -and $read.'ü' -ceq 'ß')
+			Assert '  written again it is the same' (((ConvertTo-Json $read -Depth 9 -Compress) -replace '\s') -ceq ($text -replace '\s')) (ConvertTo-Json $read -Depth 9 -Compress)
+			[IO.File]::WriteAllText("$root\bad.json", '{"a": ')
+			Assert '  damaged and missing files give nothing' ($null -eq (Read-JsonFile "$root\bad.json") -and $null -eq (Read-JsonFile "$root\no.json"))
+			& { function ConvertFrom-JsonText { throw [Management.Automation.ParameterBindingException]::new('no such switch') }; $said = try { [void](Read-JsonFile "$root\some.json"); '' } catch { $_.Exception.Message }; Assert '  but trouble with the shell isn''t taken for a damaged file' ($said -match 'no such switch') $said }
 			$project = New-Fixture 'game'
 			$folder = "$env:APPDATA\Godot\app_userdata\Devtools Fixture\devtools"
 			Assert 'without the tools, play.ps1 says how to add them' ((Invoke-Kit 'play.ps1' '-Project', $project, '-ListScenarios') -eq 2 -and $out -match 'devtools\.ps1') $out
@@ -266,6 +325,93 @@ try {
 			Assert '  the game starts, and its tests pass' ((Invoke-Kit 'verify.ps1' '-Project', $project, '-Mode', 'Test', '-RequireTests') -eq 0) $out
 			Assert '  captures can still be read' ((Invoke-Kit 'capture.ps1' '-Project', $project, '-Latest') -eq 0) $out
 		}
+		'verdicts' {
+			Use-UserFolder 'verdicts'
+			$project = New-Fixture 'game'
+			Assert 'install' ((Invoke-Kit 'devtools.ps1' '-Project', $project, '-Install') -eq 0) $out
+			$number = '"hash": func() -> int: return hash(sim.save()), '
+			$check = 'tools.check("mass", {"get": sim.lost_grains})'
+			function Edit-Text([string]$File, [string]$From, [string]$To) { $text = [IO.File]::ReadAllText($File); if (-not $text.Contains($From)) { throw "$File has no '$From'" }; [IO.File]::WriteAllText($File, $text.Replace($From, $To)) }
+			Edit-Text "$project\sim.gd" 'const DEFECT := false' 'const DEFECT := true'
+			# Two captures of the same failure: with a number for every tick, and with a checkpoint a second only
+			$ids = @()
+			foreach ($kind in 'full', 'sparse') {
+				if ($kind -eq 'sparse') { Edit-Text "$project\devtools\adapter.gd" $number '' }
+				$code = Invoke-Kit 'play.ps1' '-Project', $project, '-Scenario', 'two_drops', '-Headless', '-Json'
+				$answer = $out | ConvertFrom-Json
+				Assert "the failure is captured, $kind" ($code -eq 1 -and $answer.failure.tick -eq 362 -and $answer.capture.id) $out
+				$ids += $answer.capture.id
+			}
+			Edit-Text "$project\devtools\adapter.gd" '"rate": 60' "$number`"rate`": 60"
+			$user = $env:APPDATA
+			$fix = { Edit-Text 'sim.gd' 'const DEFECT := true' 'const DEFECT := false' }
+			$around = { Edit-Text 'sim.gd' "func _spawn(at: int) -> void:`n" "func _spawn(at: int) -> void:`n`tif tick == 361: return`n" }
+			$no = { Edit-Text 'devtools/adapter.gd' $number '' }
+			function Edit-Recording([scriptblock]$Do) { $file = "$capture\replay.json"; $data = Read-JsonFile $file; & $Do $data; [IO.File]::WriteAllText($file, (ConvertTo-Json $data -Depth 50 -Compress)) }
+			. "$kit\scripts\devtools-data.ps1"
+			$cases = @(
+				@{ n = 'the correction'; do = $fix; v = 'fixed'; x = 0; t = 'up to tick 361, every tick compared' }
+				@{ n = 'nothing changed'; do = {}; v = 'reproduced'; x = 1; t = 'fails again at tick 362' }
+				@{ n = 'nothing changed, stopped one tick before'; do = {}; with = '-StopAtTick', '361'; v = 'same_so_far'; x = 0; t = 'Every tick agrees' }
+				@{ n = 'the check taken out'; do = { Edit-Text 'devtools/adapter.gd' $check 'pass' }; v = 'inconclusive'; x = 1; t = "no check 'mass'" }
+				@{ n = 'the check renamed'; do = { Edit-Text 'devtools/adapter.gd' '"mass"' '"weight"' }; v = 'other_failure|inconclusive'; x = 1; t = 'weight|no check' }
+				@{ n = 'the check every 3 ticks'; do = { Edit-Text 'devtools/adapter.gd' $check $check.Replace('})', ', "every": 3})') }; v = 'inconclusive'; x = 1; t = 'only runs every 3 ticks' }
+				@{ n = 'the check every 0 ticks'; do = { Edit-Text 'devtools/adapter.gd' $check $check.Replace('})', ', "every": 0})') }; v = 'inconclusive'; x = 1; t = "no check 'mass'" }
+				@{ n = 'the check breaks off with an error'; do = { Edit-Text 'devtools/adapter.gd' $check 'tools.check("mass", {"get": func() -> String: return sim.nothing.more})' }; v = 'inconclusive'; x = 1; t = "'mass' can't run" }
+				@{ n = 'the check always content'; do = { Edit-Text 'devtools/adapter.gd' $check 'tools.check("mass", {"get": func() -> String: return ""})' }; v = 'inconclusive'; x = 1; t = 'the check judges it differently' }
+				@{ n = 'the first of the two drops avoided'; do = $around; v = 'inconclusive'; x = 1; t = 'another way before tick 362' }
+				@{ n = 'the same, with checkpoints only'; do = { & $no; & $around }; sparse = $true; v = 'inconclusive'; x = 1; t = 'nothing was compared' }
+				@{ n = 'the correction, with checkpoints only'; do = { & $no; & $fix }; sparse = $true; v = 'inconclusive'; x = 1; t = 'nothing was compared.*give the simulation a `hash`' }
+				@{ n = 'the correction, and numbers that end early'; do = { & $fix; Edit-Recording { param($d) $d.tick_hashes.values = @($d.tick_hashes.values | Select-Object -First 100) } }; v = 'inconclusive'; x = 1; t = 'nothing was compared' }
+				@{ n = 'the correction, and a recording that doesn''t name its code'; do = { & $fix; Edit-Recording { param($d) $d.code = @{} } }; v = 'inconclusive'; x = 1; t = 'unknown whether the code changed' }
+				@{ n = 'the correction, and a tolerance'; do = { & $fix; Edit-Text 'devtools/adapter.gd' '"rate": 60' '"tolerance": 0.5, "rate": 60' }; v = 'incompatible'; x = 2; t = 'recorded with exact' }
+				@{ n = 'the correction, and a warning'; do = { & $fix; Edit-Text 'sim.gd' "func step() -> void:`n" "func step() -> void:`n`tif tick == 200: push_warning(`"only a warning`")`n" }; v = 'fixed'; x = 0; t = 'holds there now' }
+				@{ n = 'the correction, and an error at tick 200'; do = { & $fix; Edit-Text 'sim.gd' "func step() -> void:`n" "func step() -> void:`n`tif tick == 200: push_error(`"injected error`")`n" }; v = 'inconclusive'; x = 1; t = '1 error\(s\), the first: injected error' }
+				@{ n = 'the correction, and a setting that is gone at tick 200'; do = { & $fix; Edit-Recording { param($d) $d.entries = @($d.entries | Where-Object { $_[0] -lt 200 }) + , @(200, 'value', 'gone.setting', 123) + @($d.entries | Where-Object { $_[0] -ge 200 }) } }; v = 'broke_off'; x = 2; t = 'for tick 200, failed: the setting gone\.setting' }
+				@{ n = 'the correction, and an error after the answer'; do = { & $fix; Edit-Text 'devtools/adapter.gd' "func setup(tools: Object) -> void:`n" "func setup(tools: Object) -> void:`n`ttools.tree_exiting.connect(func() -> void: push_error(`"too late`"))`n" }; v = 'inconclusive'; x = 1; t = 'answer doesn''t know of.*FIXED' }
+				@{ n = 'the correction, and a crash after the answer'; do = { & $fix; Edit-Text 'devtools/adapter.gd' "func setup(tools: Object) -> void:`n" "func setup(tools: Object) -> void:`n`ttools.tree_exiting.connect(func() -> void: OS.crash(`"in the test`"))`n" }; v = 'broke_off'; x = 2; t = 'then ended with exit code' }
+				@{ n = 'a game that hangs'; do = { & $fix; Edit-Text 'sim.gd' "func step() -> void:`n" "func step() -> void:`n`tif tick == 200: OS.delay_msec(6000)`n" }; with = '-TimeoutSec', '3'; v = 'broke_off'; x = 2; t = 'longer than 3' }
+			)
+			# Each in a project and a user folder of its own, six at a time
+			$waiting = [System.Collections.Generic.Queue[object]]::new()
+			for ($i = 0; $i -lt $cases.Count; $i++) {
+				$case = $cases[$i]
+				$case.place = "$root\case $i"; $case.id = $ids[[int][bool]$case.sparse]
+				Copy-Item $project $case.place -Recurse
+				$case.user = "$root\user case $i"
+				$capture = "$($case.user)\Godot\app_userdata\Devtools Fixture\devtools\captures\$($case.id)"
+				[void](New-Item -ItemType Directory -Force (Split-Path $capture)); Copy-Item "$user\Godot\app_userdata\Devtools Fixture\devtools\captures\$($case.id)" $capture -Recurse
+				Push-Location $case.place; [Environment]::CurrentDirectory = $case.place
+				try { & $case.do } finally { Pop-Location; [Environment]::CurrentDirectory = $kit }
+				$waiting.Enqueue($case)
+			}
+			$active = @()
+			while ($waiting.Count -or $active) {
+				$active = @($active | Where-Object { -not $_.process.HasExited })
+				while ($waiting.Count -and $active.Count -lt 6) {
+					$case = $waiting.Dequeue()
+					$env:APPDATA = $case.user
+					$with = @('-NoProfile', '-Command', "`"& '$kit\scripts\capture.ps1' -Project '$($case.place)' -Id $($case.id) -Replay -Json $($case.with -join ' ') > '$($case.place).json'; exit `$LASTEXITCODE`"")
+					$case.process = Start-Process $shell $with -PassThru -WindowStyle Hidden; [void]$case.process.Handle
+					$active += $case
+				}
+				Start-Sleep -Milliseconds 100
+			}
+			$env:APPDATA = $user
+			foreach ($case in $cases) {
+				$shown = [IO.File]::ReadAllText("$($case.place).json")
+				$answer = try { ConvertFrom-JsonText $shown } catch { @{} }
+				Assert "$($case.n): $($case.v), exit $($case.x). $($answer.text ?? $answer.error)" ($answer.verdict -match "^($($case.v))$" -and $case.process.ExitCode -eq $case.x -and $answer.exit -eq $case.x -and "$($answer.text) $($answer.error)" -match $case.t) "exit $($case.process.ExitCode) $shown"
+				# What the engine itself said and ended with, where nothing happened after it
+				$raw = if ($answer.log) { [regex]::Match([IO.File]::ReadAllText($answer.log), '(?m)^DEVTOOLS (.*)$').Groups[1].Value.Trim() }
+				if ($raw -and -not $answer.engine_verdict) { $line = ConvertFrom-JsonText $raw; if ($line.verdict -cne $answer.verdict -or $line.exit -ne $answer.exit) { Assert '  the engine''s own line says the same' $false $raw } }
+			}
+			# As text it is the same
+			foreach ($i in 0, 3, 16, 18) { $case = $cases[$i]; $env:APPDATA = $case.user; $code = Invoke-Kit 'capture.ps1' '-Project', $case.place, '-Id', $case.id, '-Replay'; Assert "  as text: $($case.n)" ($code -eq $case.x -and $out -cmatch "^$($case.v.ToUpper().Replace('_', ' ')): " -and $out -match $case.t) "$code $out" }
+			$env:APPDATA = $cases[18].user
+			Assert 'play.ps1 doesn''t overlook an error after the answer either' ((Invoke-Kit 'play.ps1' '-Project', $cases[18].place, '-Scenario', 'two_drops', '-Headless') -eq 1 -and $out -match 'too late') $out
+			$env:APPDATA = $user
+		}
 		'overhead' {
 			$with = New-Fixture 'with'
 			Assert 'install' ((Invoke-Kit 'devtools.ps1' '-Project', $with, '-Install') -eq 0) $out
@@ -273,9 +419,9 @@ try {
 			foreach ($project in $with, $without) { (Start-Godot @('--headless', '--path', $project, '--import') "$root\import.log").WaitForExit() }
 			Use-UserFolder 'overhead'
 			$results = foreach ($round in 1..3) {
-				foreach ($state in 'absent', 'idle', 'metrics', 'panel', 'recording', 'recording large') {
+				foreach ($state in 'absent', 'idle', 'metrics', 'panel', 'recording', 'recording hash', 'recording touch', 'recording large') {
 					$log = "$root\$state $round.log"
-					$process = Start-Godot (@('--no-header', '--path', $(if ($state -eq 'absent') { $without } else { $with }), '--resolution', '540x960', '--position', '-4000,-4000', '--script', "$kit\tests\devtools\overhead.gd", '--', "--state=$($state.Split(' ')[0])") + $(if ($state -match 'large') { '--cells=20000' })) $log
+					$process = Start-Godot (@('--no-header', '--path', $(if ($state -eq 'absent') { $without } else { $with }), '--resolution', '540x960', '--position', '-4000,-4000', '--script', "$kit\tests\devtools\overhead.gd", '--', "--state=$($state.Split(' ')[0])") + $(if ($state -match 'large') { '--cells=20000' } elseif ($state -match 'hash') { '--hash' } elseif ($state -match 'touch') { '--touch' })) $log
 					if (-not $process.WaitForExit(40000)) { & taskkill.exe /T /F /PID $process.Id 2>&1 | Out-Null }
 					if ([IO.File]::ReadAllText($log) -match '(?m)^OVERHEAD (.*)$') { $one = $Matches[1] | ConvertFrom-Json; $one.state = $state; $one } else { Assert "$state, round $round" $false ([IO.File]::ReadAllText($log) + [IO.File]::ReadAllText("$log.err")) }
 				}
@@ -287,7 +433,7 @@ try {
 				Write-Output "$($group.Name): process $(Get-Spread $all.process_ms) ms, p99 $(Get-Spread $all.process_p99_ms); drawing $(Get-Spread $all.drawing_ms), p99 $(Get-Spread $all.drawing_p99_ms); tick $(Get-Spread @($all | ForEach-Object { [math]::Round($_.tick_usec, 1) })) us; memory $(Get-Spread $all.memory_mb) MB; $($all[1].nodes) nodes$(if ($all[1].opening_ms) { "; opening it $(Get-Spread $all.opening_ms) ms" })"
 				if ($all[0].capture) { Write-Output "    history: $($all[1].window | ConvertTo-Json -Compress)`n    capture: game held $(Get-Spread $all.capture.held_ms) ms, state alone $(Get-Spread $all.capture.state_ms), on disk after $(Get-Spread $all.capture.done_ms), $($all[1].capture.bytes) bytes" }
 			}
-			Assert 'every state was measured three times' (@($results).Count -eq 18)
+			Assert 'every state was measured three times' (@($results).Count -eq 24)
 		}
 		'release' {
 			$project = New-Fixture 'game'

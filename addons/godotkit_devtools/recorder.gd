@@ -23,11 +23,15 @@ var last_tick := 0
 var cost := 0
 var parts: Array[Dictionary] = []
 var events: Array[Array] = []
+## Events have an allowance of their own, an eighth of the limit
+var event_bytes := 0
 
 var _sim: Simulation
 var _values: Values
 var _close_at := -1
 var _end := {}
+## Events that were refused, so that one in every tick doesn't fill the log
+var _refused := {}
 
 
 func _init(values: Values) -> void:
@@ -57,6 +61,7 @@ func stop(why: String) -> void:
 	reason = why
 	parts.clear()
 	events.clear()
+	event_bytes = 0
 	bytes = 0
 	_close_at = -1
 	_end = {}
@@ -67,22 +72,59 @@ func _fail(why: String) -> String:
 	return why
 
 
-## kind: "command" or "value"
-func add(kind: String, name: String, data: Variant) -> void:
+## kind: "command" or "value". Returns "" or why the recording had to end.
+func add(kind: String, name: String, data: Variant) -> String:
 	if not on or _end:
-		return
-	parts[-1].entries.append([last_tick + 1, kind, name, data])
-	var size := 48 + name.length() + (var_to_bytes(data).size() if data != null else 0)
+		return ""
+	var kept: Variant = data
+	if kind == "command":
+		var wrong := Files.find_unsaveable(data, "data")
+		if wrong:
+			# Without this command a replay would take another course
+			stop("the command '%s' can't be recorded: %s" % [name, wrong])
+			return reason
+		kept = _own(data)
+	parts[-1].entries.append([last_tick + 1, kind, name, kept])
+	var size := 48 + name.length() + _size(kept)
 	parts[-1].bytes += size
 	bytes += size
+	return ""
 
 
-func note_event(name: String, data: Variant) -> void:
-	if _end:
-		return
-	events.append([last_tick, name, data])
-	if events.size() > 200:
-		events.pop_front()
+## Returns "" or, the first time, why it wasn't noted. Nothing depends on an event, so the recording goes on.
+func note_event(name: String, data: Variant) -> String:
+	if not on or _end:
+		return ""
+	var wrong := Files.find_unsaveable(data, "data")
+	if wrong:
+		if _refused.has(name):
+			return ""
+		_refused[name] = true
+		return "the event '%s' can't be noted: %s" % [name, wrong]
+	events.append([last_tick, name, _own(data)])
+	event_bytes += 48 + name.length() + _size(events[-1][2])
+	while events.size() > 200 or event_bytes > limit / 8:
+		var old: Array = events.pop_front()
+		event_bytes -= 48 + old[1].length() + _size(old[2])
+	return ""
+
+
+## The game may use its arrays and dictionaries again for the next touch. So those are kept as bytes, which nothing can change, and which know their size.
+static func _own(data: Variant) -> Variant:
+	return data if typeof(data) < TYPE_OBJECT else var_to_bytes(data)
+
+
+## The data of a command or event as the game gave it. Bytes that a game gives are wrapped too, so bytes here are always a wrapping.
+static func given(kept: Variant) -> Variant:
+	return bytes_to_var(kept) if kept is PackedByteArray else kept
+
+
+static func _size(kept: Variant) -> int:
+	match typeof(kept):
+		TYPE_NIL: return 0
+		TYPE_PACKED_BYTE_ARRAY: return kept.size()
+		TYPE_STRING, TYPE_STRING_NAME, TYPE_NODE_PATH: return 8 + 2 * str(kept).length()
+	return 16
 
 
 ## A check failed at this tick: don't let its cause roll out
@@ -145,7 +187,7 @@ func window() -> Dictionary:
 	if not on:
 		return {"recording": false, "reason": reason}
 	return {"recording": true, "from_tick": parts[0].tick, "to_tick": last_tick, "seconds": snappedf((last_tick - parts[0].tick) / _sim.rate, 0.01), "target_seconds": seconds,
-		"checkpoints": parts.size(), "commands": parts.reduce(func(sum: int, part: Dictionary) -> int: return sum + part.entries.size(), 0), "bytes": bytes, "limit_bytes": limit, "checkpoint_bytes": parts[-1].state.size(),
+		"checkpoints": parts.size(), "event_bytes": event_bytes, "every_tick": _sim.can("hash"), "commands": parts.reduce(func(sum: int, part: Dictionary) -> int: return sum + part.entries.size(), 0), "bytes": bytes, "limit_bytes": limit, "checkpoint_bytes": parts[-1].state.size(),
 		"checkpoint_usec": cost, "reason": reason}
 
 
@@ -157,5 +199,7 @@ func freeze() -> Dictionary:
 	for part in parts:
 		var one := part.duplicate()
 		one.entries = part.entries.duplicate()
+		# Packed arrays are shared between a dictionary and its copy
+		one.hashes = part.hashes.duplicate()
 		copy.append(one)
 	return {"parts": copy, "end": _end if _end else _now(), "events": events.duplicate(), "rate": _sim.rate, "exact": _sim.exact, "tolerance": _sim.tolerance}

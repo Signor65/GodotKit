@@ -10,7 +10,7 @@
 .EXAMPLE
   pwsh -File tests/devtools-android.ps1 -Avd Medium_Phone_API_37.0 -Pictures C:\Temp\pictures
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param([string]$Avd = '', [string]$Serial = '', [string]$Pictures = '', [switch]$Keep)
 
 $ErrorActionPreference = 'Stop'
@@ -109,7 +109,7 @@ try {
 	Assert '  every file, and where it is from' ((Test-Path "$here\$first\screenshot.png") -and (Test-Path "$here\$first\replay.json") -and (Get-Content "$here\$first\origin.json" -Raw) -match 'emulator-' -and -not (Get-ChildItem $here -Force -Filter '.part*')) $out
 	Assert '  what is on the device stays as it was' ((Invoke-Shell "run-as $package ls -lR files/devtools") -eq $before)
 	Assert '  a second time: already here' ((Invoke-Capture '-Pull', '-Id', $first, '-Serial', $Serial) -eq 0 -and $out -match 'already here') $out
-	Assert '  it replays on this computer, with the same code and the same states' ((Invoke-Capture '-Id', $first, '-Replay', '-Json') -eq 0 -and ($out | ConvertFrom-Json).same_code -and ($out | ConvertFrom-Json).verdict -eq 'same') $out
+	Assert '  it replays on this computer, with the same code and the same state in every tick' ((Invoke-Capture '-Id', $first, '-Replay', '-Json') -eq 0 -and ($out | ConvertFrom-Json).same_code -and ($out | ConvertFrom-Json).verdict -eq 'same' -and ($out | ConvertFrom-Json).compared.every_tick) $out
 	Assert 'the preset too: pulled, known the second time' ((Invoke-Capture '-Pull', '-Preset', 'phone', '-Serial', $Serial) -eq 0 -and $out -match 'copied from' -and [IO.File]::ReadAllText("$(Split-Path $here)\presets\phone.json").Trim() -eq $preset.Replace("`r", '').Trim() -and (Invoke-Capture '-Pull', '-Preset', 'phone', '-Serial', $Serial) -eq 0 -and $out -match 'already here') $out
 	Add-Content "$(Split-Path $here)\presets\phone.json" ' '
 	Assert '  another one of that name here stays, and an unknown one is refused' ((Invoke-Capture '-Pull', '-Preset', 'phone', '-Serial', $Serial) -eq 2 -and $out -match 'another preset' -and (Invoke-Capture '-Pull', '-Preset', 'nothing', '-Serial', $Serial) -eq 2 -and $out -match 'There is: phone') $out

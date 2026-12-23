@@ -9,7 +9,7 @@
 .EXAMPLE
   pwsh -File tests/new-game.ps1
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param([switch]$Keep)
 
 $ErrorActionPreference = 'Stop'

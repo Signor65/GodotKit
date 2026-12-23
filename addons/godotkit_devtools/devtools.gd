@@ -153,6 +153,12 @@ func scenario(id: String, about: Dictionary) -> void:
 
 ## A rule that must always hold: get func() -> String, "" while it does. Looked at after every tick, or every `every` ticks.
 func check(id: String, about: Dictionary) -> void:
+	var every: Variant = about.get("every", 1)
+	if not Files.is_whole(every) or every < 1:
+		_told("check", id, "'every' is a number of ticks, so a whole number from 1 on, not %s" % every)
+		return
+	about = about.duplicate()
+	about.every = int(every)
 	_offer("check", checks, id, about, "get", ["get", "every", "owner"])
 
 
@@ -198,17 +204,22 @@ func ticked() -> void:
 		_feed(tick)
 
 
-## The tick that runs now used this command
+## The tick that runs now used this command. Its data must be plain: numbers, text, vectors, arrays, dictionaries. It is copied, so the game may use it again.
 func command(name: String, data: Variant = null) -> void:
 	if not player.replaying:
 		_expected.erase(name)
-		recorder.add("command", name, data)
+		var wrong := recorder.add("command", name, data)
+		if wrong:
+			push_error("GodotKit devtools: %s. Recording ends here" % wrong)
+			updated.emit()
 
 
 ## Something worth finding later in a recording
 func event(name: String, data: Variant = null) -> void:
 	if not player.replaying:
-		recorder.note_event(name, data)
+		var wrong := recorder.note_event(name, data)
+		if wrong:
+			push_error("GodotKit devtools: " + wrong)
 
 
 func _own(about: Dictionary) -> Object:
@@ -366,9 +377,20 @@ func run_checks(tick: int) -> void:
 	if failure:
 		return
 	for id: String in checks:
-		if tick % int(checks[id].get("every", 1)):
+		var about: Dictionary = checks[id]
+		if tick % about.every or about.has("broken"):
 			continue
-		var text := str(checks[id].get.call())
+		var before := errors.mine
+		var answer: Variant = about.get.call()
+		var text: String = answer if answer is String or answer is StringName else ""
+		# A function that breaks off returns "" or null, and that must not count as "the rule holds"
+		if text == "" and (errors.mine != before or not (answer is String or answer is StringName)):
+			about.broken = "it reported an error at tick %d" % tick if errors.mine != before else "it must return a text, \"\" while the rule holds, and returned a %s" % type_string(typeof(answer))
+			player.saw_check(id, tick, "error")
+			push_error("GodotKit devtools: check %s isn't used any more: %s" % [id, about.broken])
+			updated.emit()
+			continue
+		player.saw_check(id, tick, "failed" if text else "held")
 		if text:
 			failure = {"check": id, "tick": tick, "text": text}
 			recorder.keep_failure(tick)
@@ -563,7 +585,7 @@ func run(what: String, with := {}) -> Dictionary:
 			metrics.sample()
 			result = {"metrics": metrics.summary()}
 		"capture": result = await capture(str(with.get("note", "")))
-		"captures": result = {"captures": Captures.list().map(func(one: Dictionary) -> Dictionary: return {"id": one.id, "note": one.report.get("note", ""), "tick": one.report.get("tick"), "failure": one.report.get("failure"), "error": one.error})}
+		"captures": result = {"captures": Captures.list(project_id).map(func(one: Dictionary) -> Dictionary: return {"id": one.id, "note": one.report.get("note", ""), "tick": one.report.get("tick"), "failure": one.report.get("failure"), "error": one.error})}
 		"replay": result = await replay(str(with.get("id")), int(with.get("stop_at", -1)), float(with.get("timeout", 60.0)), float(with.get("pace", 0.0)))
 		"result": return last_result
 		_: result = {"error": "there is no '%s'. There are: status, values, set, reset, presets, save_preset, load_preset, compare_presets, scenarios, start, restart, pause, resume, speed, step, run, stop, record, metrics, capture, captures, replay, result" % what}
@@ -593,22 +615,35 @@ func describe_scenarios() -> Array:
 
 ## Plays a capture once more and says what that means
 func replay(id: String, stop_at := -1, timeout := 60.0, pace := 0.0) -> Dictionary:
-	var found := Captures.find(id)
-	if not found:
-		return {"verdict": "incompatible", "error": "there is no capture '%s'" % id}
+	if player.running or _capturing:
+		return {"verdict": "incompatible", "error": "something is running already"}
+	# Whatever is wrong with the capture is found before the running game is touched
+	var found := Captures.find(id, project_id)
+	if found.error:
+		return {"verdict": "incompatible", "error": found.error if not found.folder else "%s: %s" % [id, found.error]}
 	var data := Files.read_json(found.folder + "/replay.json")
 	if data.has("error"):
-		return {"verdict": "incompatible", "error": "it has no recording: %s" % found.report.get("support", {}).get("reason", data.error)}
+		return {"verdict": "incompatible", "error": "it has no recording: %s" % (found.report.support.get("reason") if found.report.support.get("reason") else data.error)}
+	var unusable := Captures.judge_replay(data.data, project_id)
 	var scene := str(data.data.get("scene", ""))
+	if not unusable and str(data.data.get("capture")) != id:
+		unusable = "its recording is that of another capture (%s)" % data.data.get("capture")
+	if not unusable and scene not in known_scenes():
+		unusable = "its scene %s isn't one that the tools may open" % scene
+	if unusable:
+		return {"verdict": "incompatible", "error": unusable}
+	errors.watch()
 	active = {}
 	values.forget_changes()
 	var wrong: String = await open_scene(scene)
 	if wrong:
+		errors.watched()
 		return {"verdict": "incompatible", "error": wrong}
 	clock.hold()
 	var recorded := recording_wanted
 	var result := await player.replay(data.data, Files.read_json(found.folder + "/states.json").get("data", {}), stop_at, timeout, pace)
 	recording_wanted = recorded
+	result.errors = errors.watched()
 	result.merge(CommandLine.judge(result, data.data, Files.identify_code()))
 	result.id = id
 	last_result = result

@@ -1,6 +1,6 @@
 extends SceneTree
 ## The rules of the development tools, checked inside a running copy of the fixture game: --script checks.gd -- --part=<name>
-## Parts: values, presets, metrics, scenarios, recording, replay, captures. tests/devtools.ps1 runs them side by side, each with a user folder of its own.
+## Parts: values, presets, metrics, scenarios, recording, payloads, replay, evidence, captures, retention. tests/devtools.ps1 runs them side by side, each with a user folder of its own.
 
 const FILES := "res://addons/godotkit_devtools/files.gd"
 
@@ -358,8 +358,11 @@ func check_replay() -> void:
 		ok(answer.get("verdict") == "incompatible" and answer.error != "" or wrong[0].begins_with("a state") and answer.get("verdict") == null and answer.difference != {}, "%s: %s" % [wrong[0], answer.get("error", "found by the comparison")], answer)
 	var gone: Dictionary = await try.call(func(d: Dictionary) -> void: d.entries[1][2] = "sim.gone")
 	same(gone.verdict, "broke_off", "a setting that is gone breaks it off: " + gone.error)
+	var by_tick: Dictionary = await try.call(func(d: Dictionary) -> void: d.entries[0][0] += 40)
+	same([by_tick.difference.precise, by_tick.difference.tick], [true, int(data.entries[0][0])], "one command 40 ticks later: the numbers of the ticks name the first one that differs")
+	tools.sim._calls.erase("hash")
 	var other: Dictionary = await try.call(func(d: Dictionary) -> void: d.entries[0][0] += 40)
-	ok(other.difference != {} and not other.difference.precise, "one command 40 ticks later: the first checkpoint that differs is named", other.difference)
+	ok(other.difference != {} and not other.difference.precise, "without them, the first checkpoint that differs is named", other.difference)
 	ok(other.difference.agreed_until < other.difference.tick and "state." in other.difference.what, "and what differs: " + str(other.difference.get("what")), other.difference)
 	same((await tools.player.replay(data, states, -1, 0.0)).verdict, "broke_off", "no time left breaks it off, and isn't taken for a success")
 
@@ -447,13 +450,15 @@ func check_captures() -> void:
 	ok(second.id != first.id and FileAccess.get_file_as_bytes("%s/%s/replay.json" % [folder, first.id]) == before, "a second one doesn't touch the first")
 
 	var captures: GDScript = load("res://addons/godotkit_devtools/captures.gd")
-	same(captures.annotate(first.id, "kept", true), "", "one can be protected")
+	same(captures.annotate(first.id, tools.project_id, "kept", true), "", "one can be protected")
 	tools.config.keep_captures = 3
 	DirAccess.make_dir_recursive_absolute(folder + "/20200101-000000-000-dead")
 	FileAccess.open(folder + "/20200101-000000-000-dead/report.json", FileAccess.WRITE).store_string("{broken")
 	DirAccess.make_dir_recursive_absolute(folder + "/my own notes")
 	DirAccess.make_dir_recursive_absolute("user://devtools/pulled/20200101-000000-000-0001")
-	files.write_json("user://devtools/pulled/20200101-000000-000-0001/report.json", report)
+	var pulled := report.duplicate(true)
+	pulled.id = "20200101-000000-000-0001"
+	files.write_json("user://devtools/pulled/20200101-000000-000-0001/report.json", pulled)
 	var made := []
 	var removed := []
 	for i in 5:
@@ -463,8 +468,8 @@ func check_captures() -> void:
 	same(removed, [second.id, made[0], made[1]], "beyond three, the oldest go")
 	for kept: String in ["captures/" + first.id, "captures/20200101-000000-000-dead", "captures/my own notes", "pulled/20200101-000000-000-0001"]:
 		ok(DirAccess.dir_exists_absolute("user://devtools/" + kept), "%s stays" % kept.get_slice("/", 1).left(24))
-	same(captures.find("20200101-000000-000-dead"), {}, "a damaged one can't be used")
-	same(captures.list().filter(func(one: Dictionary) -> bool: return one.error != "").size(), 1, "and is listed as damaged")
+	has_text(captures.find("20200101-000000-000-dead", tools.project_id).error, "isn't valid JSON", "a damaged one can't be used")
+	same(captures.list(tools.project_id).filter(func(one: Dictionary) -> bool: return one.error != "").size(), 1, "and is listed as damaged")
 
 	# Not written completely: a file where its folder should be
 	var evidence: Dictionary = tools._collect("x", false)
@@ -473,7 +478,7 @@ func check_captures() -> void:
 	var failed: Dictionary = captures.write(evidence, null, 20)
 	ok("isn't complete" in failed.get("error", ""), "one that can't be finished is an error, not half a capture", failed)
 	ok(DirAccess.dir_exists_absolute(folder + "/20300101-000000-000-0000/there"), "and leaves what was there")
-	same(captures.list().filter(func(one: Dictionary) -> bool: return ".part" in one.id).size(), 0, "what is unfinished isn't listed")
+	same(captures.list(tools.project_id).filter(func(one: Dictionary) -> bool: return ".part" in one.id).size(), 0, "what is unfinished isn't listed")
 	tools._capturing = true
 	ok((await tools.run("capture")).has("error"), "two at the same time aren't possible")
 	tools._capturing = false
@@ -481,3 +486,337 @@ func check_captures() -> void:
 	var bare: Dictionary = await tools.run("capture")
 	same([bare.support.replay, bare.support.reason], ["none", "turned off"], "without a recording it says that there is none")
 	ok((await tools.run("replay", {"id": bare.id})).has("error"), "and can't be replayed")
+
+
+# --- Which captures may be removed
+
+func check_retention() -> void:
+	var folder := "user://devtools/captures/"
+	await tools.run("start", {"id": "empty"})
+	await tools.run("run", {"ticks": 10})
+	tools.config.keep_captures = 100
+	var model: Dictionary = await tools.run("capture")
+	var report: Dictionary = files.read_json(folder + model.id + "/report.json").data
+	# Folders that look like captures of this game, all older than the real ones. What each has, and what is wrong with it.
+	var make := func(id: String, change: Callable, place := "captures") -> void:
+		var to := "user://devtools/%s/%s" % [place, id]
+		DirAccess.make_dir_recursive_absolute(to)
+		var data: Dictionary = report.duplicate(true)
+		data.id = id
+		change.call(data)
+		files.write_json(to + "/report.json", data)
+		files.write_json(to + "/settings.json", {"of": id})
+	var nothing := func(_data: Dictionary) -> void: pass
+	make.call("20200101-000000-000-0001", func(d: Dictionary) -> void: d.project.id = "someone-else")
+	files.write_json(folder + "20200101-000000-000-0001/notes.json", {"mine": true})
+	make.call("20200101-000000-000-0002", func(d: Dictionary) -> void: d.erase("project"))
+	make.call("20200101-000000-000-0003", func(d: Dictionary) -> void: d.project = "fixture-0001")
+	make.call("20200101-000000-000-0004", func(d: Dictionary) -> void: d.schema = 2)
+	make.call("20200101-000000-000-0005", func(d: Dictionary) -> void: d.schema = "1")
+	make.call("20200101-000000-000-0006", func(d: Dictionary) -> void: d.id = "20200101-000000-000-9999")
+	make.call("20200101-000000-000-0007", func(d: Dictionary) -> void: d.kind = "something")
+	make.call("20200101-000000-000-0008", func(d: Dictionary) -> void: d.protected = true)
+	make.call("20200101-000000-000-0009", nothing, "pulled")
+	make.call("20200101-000000-000-0010", nothing)
+	files.write_json(folder + "20200101-000000-000-0010/notes.json", {"mine": true})
+	make.call("20200101-000000-000-0011", nothing)
+	DirAccess.make_dir_absolute(folder + "20200101-000000-000-0011/more")
+	make.call("20200101-000000-000-0012", nothing)
+	FileAccess.open(folder + "20200101-000000-000-0012/hidden.txt", FileAccess.WRITE).store_string("mine")
+	OS.execute("attrib.exe", ["+h", ProjectSettings.globalize_path(folder + "20200101-000000-000-0012/hidden.txt").replace("/", "\\")])
+	make.call("20200101-000000-000-0013", nothing)
+	FileAccess.open(folder + "20200101-000000-000-0013/report.json", FileAccess.WRITE).store_string("{broken")
+	DirAccess.make_dir_absolute(folder + "20200101-000000-000-0014")
+	# A link to a folder somewhere else, which looks like a capture
+	make.call("20200101-000000-000-0015", nothing, "elsewhere")
+	OS.execute("cmd.exe", ["/c", "mklink", "/J", ProjectSettings.globalize_path(folder + "20200101-000000-000-0015").replace("/", "\\"), ProjectSettings.globalize_path("user://devtools/elsewhere/20200101-000000-000-0015").replace("/", "\\")])
+	ok(FileAccess.file_exists(folder + "20200101-000000-000-0015/report.json"), "the link of the test is there")
+	var stays := _tree("user://devtools")
+	# And three that are its own
+	for i in 3:
+		make.call("20200102-000000-000-000%d" % i, nothing)
+	tools.config.keep_captures = 2
+	var made: Dictionary = await tools.run("capture")
+	same(made.removed, ["20200102-000000-000-0002", "20200102-000000-000-0001", "20200102-000000-000-0000"], "its own old captures go, and the others take none of the places")
+	var now := _tree("user://devtools")
+	var lost := stays.keys().filter(func(file: String) -> bool: return now.get(file) != stays[file])
+	same(lost, [], "everything else is there, byte for byte")
+	same(DirAccess.get_directories_at(folder).has(model.id), true, "and so is the newest but one")
+	var why := {}
+	for one: Dictionary in made.get("not_removed", []):
+		why[one.id.right(4)] = one.why
+	same(why.keys(), ["0015", "0012", "0011", "0010"], "its own ones that hold something else are named")
+	has_text(" ".join(why.values()), "a link there is another file in it: hidden.txt there is a folder in it: more there is another file in it: notes.json", "with the reason")
+
+	# Protected or changed between the first look and the removal, and a removal that was cut off
+	var captures: GDScript = load("res://addons/godotkit_devtools/captures.gd")
+	make.call("20200103-000000-000-0001", func(d: Dictionary) -> void: d.protected = true)
+	has_text(captures._remove("20200103-000000-000-0001", tools.project_id), "protected", "one that was protected meanwhile isn't removed")
+	ok(FileAccess.file_exists(folder + "20200103-000000-000-0001/settings.json"), "and is back in its place")
+	var held := FileAccess.open(folder + model.id + "/report.json", FileAccess.READ)
+	has_text(captures._remove(model.id, tools.project_id), "in use", "nor one whose report somebody has open")
+	held.close()
+	DirAccess.rename_absolute(folder + "20200103-000000-000-0001", folder + ".old-20200103-000000-000-0001")
+	DirAccess.make_dir_absolute(folder + ".old-20200103-000000-000-0002")
+	tools.config.keep_captures = 100
+	await tools.run("capture")
+	ok(FileAccess.file_exists(folder + "20200103-000000-000-0001/settings.json"), "one that an interrupted removal had put aside comes back")
+	ok(DirAccess.dir_exists_absolute(folder + ".old-20200103-000000-000-0002"), "and what can't be told stays aside")
+
+	# Diagnosed without touching the game that runs
+	await tools.run("set", {"id": "sim.fall_every", "value": 9})
+	var scene := current_scene
+	var state: Dictionary = sim().save()
+	for wrong: Array in [["0001", "another project"], ["0002", "another project"], ["0003", "another project"], ["0004", "schema 2"], ["0005", "schema 1"], ["0006", "another capture"], ["0007", "no capture"], ["0013", "isn't valid JSON"], ["0014", "doesn't exist"]]:
+		var answer: Dictionary = await tools.run("replay", {"id": "20200101-000000-000-" + wrong[0]})
+		ok(answer.verdict == "incompatible" and wrong[1] in answer.error, "replaying %s: %s" % [wrong[0], answer.error], answer)
+		ok(captures.annotate("20200101-000000-000-" + wrong[0], tools.project_id, "x", null) != "", "nor does it take a note")
+	var copied := files.read_json(folder + model.id + "/replay.json").data as Dictionary
+	files.write_json(folder + "20200101-000000-000-0010/replay.json", copied)
+	has_text((await tools.run("replay", {"id": "20200101-000000-000-0010"})).error, "of another capture", "a recording from another capture")
+	copied.capture = "20200101-000000-000-0010"
+	copied.scene = "res://nowhere.tscn"
+	files.write_json(folder + "20200101-000000-000-0010/replay.json", copied)
+	has_text((await tools.run("replay", {"id": "20200101-000000-000-0010"})).error, "isn't one that the tools may open", "a scene that is gone")
+	same([current_scene == scene, sim().fall_every], [true, 9], "the scene and its settings are as they were")
+	same(sim().save(), state, "and so is its state")
+
+
+func _tree(folder: String) -> Dictionary:
+	var all := {}
+	var root := DirAccess.open(folder)
+	root.include_hidden = true
+	for file in root.get_files():
+		all[folder.path_join(file)] = FileAccess.get_file_as_bytes(folder.path_join(file)).hex_encode()
+	for sub in root.get_directories():
+		all[folder.path_join(sub)] = "folder"
+		all.merge(_tree(folder.path_join(sub)))
+	return all
+
+
+# --- What a game gives with a command may change afterwards
+
+func check_payloads() -> void:
+	var recorder: RefCounted = tools.recorder
+	await tools.run("start", {"id": "empty"})
+	var payload := {"points": [1], "path": PackedVector2Array([Vector2(1, 2)])}
+	var bytes := PackedByteArray([1, 2, 3])
+	tools.command("aim", payload)
+	tools.command("raw", bytes)
+	tools.event("touch", payload)
+	payload.points[0] = 9
+	payload.path[0] = Vector2(9, 9)
+	bytes[0] = 9
+	var frozen: Dictionary = recorder.freeze()
+	payload.points[0] = 42
+	payload.path[0] = Vector2(42, 42)
+	bytes[0] = 42
+	# What gets written, through the function that writes it
+	var captures: GDScript = load("res://addons/godotkit_devtools/captures.gd")
+	var write := func(history: Dictionary, name: String) -> Dictionary:
+		var folder := "user://" + name
+		DirAccess.make_dir_recursive_absolute(folder)
+		captures._write_history({"project": {"id": "fixture-0001", "name": "x", "code": {}}, "id": name, "scene": "res://main.tscn", "failure": null, "artifacts": {}, "missing": []}, history, folder)
+		return files.read_json(folder + "/replay.json").data
+	var written: Dictionary = write.call(frozen, "first")
+	var want := {"points": [1], "path": PackedVector2Array([Vector2(1, 2)])}
+	same(files.unpack(written.entries[0][3]), want, "a command keeps what it was given, whatever the game does with it before and after the capture")
+	same(files.unpack(written.entries[1][3]), PackedByteArray([1, 2, 3]), "also plain bytes, as bytes")
+	same(files.unpack(written.events[0][2]), want, "and so does an event")
+
+	# One buffer for every touch, as games do it
+	await tools.run("start", {"id": "empty"})
+	var buffer := PackedVector2Array([Vector2.ZERO])
+	for i in 5:
+		buffer[0] = Vector2(i, i)
+		sim().queue.append(["aim", buffer])
+		await tools.run("step")
+	var ticks: int = sim().tick
+	frozen = recorder.freeze()
+	sim().step()
+	written = write.call(frozen, "second")
+	same(written.entries.map(func(one: Array) -> Variant: return files.unpack(one[3])), range(5).map(func(i: int) -> PackedVector2Array: return PackedVector2Array([Vector2(i, i)])), "a buffer that is used again: every tick has its own points")
+	same(written.tick_hashes["values"].size(), ticks, "and a tick after the capture adds nothing to it")
+	var seen := []
+	sim().command_used.connect(func(_name: String, data: Variant) -> void: seen.append(data))
+	var played: Dictionary = await tools.player.replay(written, {})
+	same([played.stopped_at, played.difference, seen], [ticks, {}, range(5).map(func(i: int) -> PackedVector2Array: return PackedVector2Array([Vector2(i, i)]))], "a replay gives them back to the game")
+
+	# What can't be kept
+	await tools.run("start", {"id": "empty"})
+	var told: int = tools.errors.mine
+	for i in 3:
+		tools.event("bad of the test", {"node": self})
+	same(tools.errors.mine - told, 1, "an event with an object is reported once")
+	same([recorder.on, recorder.events.size()], [true, 0], "it is refused, and the recording goes on")
+	tools.command("bad of the test", {"list": [self]})
+	same(recorder.on, false, "a command with an object ends it, because a replay would miss it")
+	has_text(recorder.reason, "data.list[0] is a Object", "and says where")
+	tools.command("aim", {"list": [self]})
+	tools.event("aim", {"list": [self]})
+	same([recorder.parts.size(), recorder.events.size()], [0, 0], "while nothing is recorded, nothing is looked at")
+	await tools.run("start", {"id": "empty"})
+	var circle := []
+	circle.append(circle)
+	tools.command("circle of the test", circle)
+	has_text(recorder.reason, "contains itself", "a list that contains itself doesn't hang it")
+	circle.clear()
+
+	# Its size
+	await tools.run("start", {"id": "empty"})
+	var stroke := PackedVector2Array()
+	stroke.resize(1000)
+	var before: int = recorder.bytes
+	tools.command("stroke", stroke)
+	ok(recorder.bytes - before >= 8000 and recorder.bytes - before < 8200, "a stroke of 1000 points counts with its size", recorder.bytes - before)
+	tools.command("move", 1)
+	same(recorder.parts[-1].entries[-1][3], 1, "a plain number is kept as it is")
+	recorder.limit = 80000
+	for i in 5:
+		tools.event("stroke", stroke)
+	ok(recorder.events.size() == 1 and recorder.event_bytes <= 10000, "events have an allowance, and the oldest go", [recorder.events.size(), recorder.event_bytes])
+	recorder.limit = 8 << 20
+
+
+# --- What a replay may claim
+
+func check_evidence() -> void:
+	var line: GDScript = load("res://addons/godotkit_devtools/command_line.gd")
+	var state: Dictionary = sim().save()
+	state.rng += 1
+	same(tools.sim.state_hash() == hash(state), false, "the fixture's number for a tick knows its random numbers")
+	for wrong: Variant in [0, -1, 1.5, "3", null, true, NAN]:
+		tools.check("odd", {"get": func() -> String: return "", "every": wrong})
+		same(tools.checks.has("odd"), false, "a check every %s ticks of the test is refused" % str(wrong))
+	tools.check("odd", {"get": func() -> String: return "", "every": 2.0})
+	same(tools.checks.odd.every, 2, "every 2.0 is every 2")
+	tools.checks.erase("odd")
+
+	# A failure at tick 130 between two checkpoints
+	await tools.run("start", {"id": "empty", "seed": 5})
+	await tools.run("run", {"ticks": 100})
+	sim().queue.append(["drop", null])
+	await tools.run("run", {"ticks": 29})
+	var fails := [130]
+	tools.check("rule", {"get": func() -> String: return "broken" if sim().tick == fails[0] else ""})
+	await tools.run("run", {"ticks": 100})
+	same(tools.failure, {"check": "rule", "tick": 130, "text": "broken"}, "the failure")
+	# Changed while the game is held: that waits for tick 131, and belongs to the capture
+	await tools.run("set", {"id": "look.shape", "value": "round"})
+	var capture: Dictionary = await tools.run("capture")
+	var folder: String = "user://devtools/captures/" + capture.id
+	var data: Dictionary = files.read_json(folder + "/replay.json").data
+	var states: Dictionary = files.read_json(folder + "/states.json").data
+	same([data.entries[-1][0], data.end.tick], [131.0, 130.0], "a change after the last tick is in it")
+	var try := func(change: Callable, code := {"code": "new"}, stop := -1, with: Variant = null) -> Dictionary:
+		var other: Dictionary = data.duplicate(true)
+		other.code = {"code": "old"}
+		change.call(other)
+		var result: Dictionary = await tools.player.replay(other, states if with == null else with, stop)
+		result.merge(line.judge(result, other, code))
+		return result
+	var nothing := func(_d: Dictionary) -> void: pass
+	var judged: Dictionary = await try.call(nothing)
+	same([judged.verdict, judged.compared.every_tick], ["reproduced", true], "played again, it fails again")
+	fails[0] = -1
+	judged = await try.call(nothing)
+	same(judged.verdict, "inconclusive", "the check says something else about the same state: no fix. " + judged.text)
+	has_text(judged.get("lacks", ""), "still ends in the recorded state", "because the state is the recorded one")
+	# From here on the game itself does something else in tick 130
+	var step: Callable = tools.sim._calls.step
+	var other_at := [130]
+	tools.sim._calls.step = func() -> void:
+		if sim().tick + 1 == other_at[0]: sim().cursor += 1
+		step.call()
+	judged = await try.call(nothing)
+	same([judged.verdict, judged.compared.until, judged.difference.precise], ["fixed", 129, true], "every tick before it as recorded, and that one not: " + judged.text)
+	judged = await try.call(nothing, {"code": "old"})
+	same([judged.verdict, judged.same_code], ["not_reproduced", true], "with the same code that is no fix")
+	for unknown: Array in [[nothing, {}], [func(d: Dictionary) -> void: d.code = {}, {"code": "new"}], [func(d: Dictionary) -> void: d.erase("code"), {"code": "new"}]]:
+		judged = await try.call(unknown[0], unknown[1])
+		same([judged.verdict, judged.same_code], ["inconclusive", null], "with unknown code neither: " + judged.lacks)
+	other_at[0] = 129
+	judged = await try.call(nothing)
+	same([judged.verdict, judged.difference.tick], ["inconclusive", 129], "another way one tick earlier: no fix")
+	judged = await try.call(nothing, {"code": "new"}, 128)
+	same([judged.verdict, judged.stopped_at], ["same_so_far", 128], "stopped before that, it is the same so far")
+	judged = await try.call(nothing, {"code": "new"}, 129)
+	same(judged.verdict, "differs_so_far", "stopped at it, it isn't")
+
+	# Less evidence
+	other_at[0] = 130
+	var sparse := func(d: Dictionary) -> void: d.tick_hashes["values"] = []
+	for less: Array in [["no numbers for the ticks", sparse, 120], ["numbers that end early", func(d: Dictionary) -> void: d.tick_hashes["values"].resize(125), 125], ["only one number, for the tick before", func(d: Dictionary) -> void:
+			d.tick_hashes = {"from_tick": 129, "values": [d.tick_hashes["values"][128]]}, 120]]:
+		judged = await try.call(less[1])
+		same([judged.verdict, judged.compared.until, judged.compared.every_tick], ["inconclusive", less[2], false], less[0] + ": " + judged.text)
+		has_text(judged.lacks, "between tick %d and 130" % less[2], "and it says where the gap is")
+	judged = await try.call(sparse, {"code": "new"}, 70)
+	ok(judged.verdict == "same_so_far" and "weren't compared" in judged.text, "only checkpoints: that is said, too: " + judged.text)
+	judged = await try.call(sparse, {"code": "new"}, 30)
+	same(judged.verdict, "inconclusive", "stopped before the first checkpoint, nothing is known: " + judged.text)
+	await try.call(sparse, {"code": "new"}, 129)
+	var there: String = files.fingerprint(var_to_bytes(sim().save()))
+	judged = await try.call(func(d: Dictionary) -> void:
+		d.tick_hashes["values"] = []
+		d.checkpoints.insert(2, {"tick": 129.0, "fingerprint": there}))
+	same([judged.verdict, judged.compared.every_tick], ["fixed", false], "a checkpoint of the tick before settles all before it: " + judged.text)
+	var number: Callable = tools.sim._calls.hash
+	tools.sim._calls.erase("hash")
+	judged = await try.call(nothing)
+	same([judged.verdict, judged.compared.tick_numbers], ["inconclusive", 0], "an adapter without `hash` now: the numbers can't be compared")
+	tools.sim._calls.hash = func() -> int: return 7
+	judged = await try.call(nothing)
+	ok(judged.verdict == "inconclusive" and "another function" in judged.difference.what, "another `hash`: found, because the states agree: " + judged.text)
+	# A number that leaves something out agrees where the state doesn't
+	tools.sim._calls.hash = func() -> int: return 7
+	other_at[0] = 100
+	judged = await try.call(func(d: Dictionary) -> void: d.tick_hashes["values"] = d.tick_hashes["values"].map(func(_one: String) -> String: return "7"))
+	same([judged.verdict, judged.difference.agreed_until, judged.difference.precise], ["inconclusive", 60, false], "a `hash` that leaves something out proves nothing: " + judged.text)
+	tools.sim._calls.hash = number
+	other_at[0] = 130
+
+	# Other rules for what counts as the same
+	for change: Array in [["ticks_per_second", 30.0], ["tolerance", 0.5], ["exact", false]]:
+		judged = await try.call(func(d: Dictionary) -> void: d.timing[change[0]] = change[1])
+		ok(judged.verdict == "incompatible" and change[0] in judged.error, judged.error, judged)
+
+	# Entries that can't be played
+	var queued := []
+	var apply: Callable = tools.sim._calls.apply
+	tools.sim._calls.apply = func(name: String, what: Variant) -> void:
+		queued.append(name)
+		apply.call(name, what)
+	var with := func(entries: Array) -> Callable: return func(d: Dictionary) -> void: d.entries = entries
+	for broken: Array in [["no list", [[90, "command"]]], ["no list at all", [5]], ["a kind that isn't there", [[90, "call", "drop", null]]], ["a kind that isn't text", [[90, 3, "drop", null]]], ["half a tick", [[90.5, "command", "drop", null]]], ["a tick as text", [["90", "command", "drop", null]]],
+			["before the start", [[0, "command", "drop", null]]], ["after the end", [[132, "command", "drop", null]]], ["out of order", [[95, "command", "drop", null], [90, "command", "drop", null]]], ["data that isn't packed", [[90, "command", "drop", {"a": 1}]]],
+			["data of a type that isn't there", [[90, "command", "drop", {"type": "Nope", "args": []}]]], ["half a number", [[90, "command", "drop", "i:abc"]]]]:
+		sim().cursor = 7
+		judged = await try.call(with.call(broken[1]))
+		ok(judged.verdict == "incompatible" and "damaged at entry" in judged.error and sim().cursor == 7, "%s: %s" % [broken[0], judged.get("error")], judged)
+	for one: Array in [["a setting that is gone", [90, "value", "gone.setting", 123], "doesn't exist"], ["a value out of range", [90, "value", "sim.fall_every", 500], "above the maximum"], ["a value of another type", [90, "value", "sim.fall_every", "x"], "int"]]:
+		queued.clear()
+		judged = await try.call(with.call([[80, "command", "drop", null], one[1], [90, "command", "drop", null], [90, "value", "sim.fall_every", 6]]))
+		ok(judged.verdict == "broke_off" and one[2] in judged.error and "entry 1" in judged.error, "%s: %s" % [one[0], judged.error], judged)
+		same([judged.failed_entry, judged.stopped_at, queued], [{"tick": 90, "index": 1}, 89, ["drop"]], "nothing after it was given to the game, and tick 90 didn't run")
+	tools.sim._calls.apply = func(_name: String, _what: Variant) -> void: push_error("refused, of the test")
+	judged = await try.call(nothing)
+	ok(judged.verdict == "broke_off" and "reported an error" in judged.error, "a command that the game answers with an error: " + judged.error, judged)
+	tools.sim._calls.apply = apply
+
+	# Checks that can't be asked
+	judged = await try.call(nothing)
+	same(judged.verdict, "fixed", "all is well again")
+	var rule: Dictionary = tools.checks.rule
+	tools.checks.erase("rule")
+	judged = await try.call(nothing)
+	ok(judged.verdict == "inconclusive" and "no check 'rule'" in judged.lacks, "a check that is gone: " + judged.text)
+	for broken: Array in [["returns nothing", func() -> Variant: return null], ["returns true", func() -> bool: return true], ["reports an error", func() -> String:
+			push_error("in the check of the test")
+			return ""]]:
+		tools.checks.rule = {"get": broken[1], "every": 1, "owner": rule.owner}
+		judged = await try.call(nothing)
+		ok(judged.verdict == "inconclusive" and "can't run" in judged.lacks and tools.failure == {}, "a check that %s: %s" % [broken[0], judged.text], judged)
+	tools.checks.rule = {"get": func() -> String: return "", "every": 4, "owner": rule.owner}
+	judged = await try.call(nothing)
+	ok(judged.verdict == "inconclusive" and "every 4 ticks" in judged.lacks, "a check that skips the tick: " + judged.text)

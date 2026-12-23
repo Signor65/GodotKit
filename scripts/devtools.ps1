@@ -9,14 +9,14 @@
   -Remove        takes the addon and its two entries out. The game's devtools folder, and presets and captures in user://, stay.
   -CheckPackage  an exported .apk, .aab, .pck, .exe or .zip: are the tools in it? Every release needs a 0 here.
   -Force         also replaces or removes addon files that were changed here. Copies of them go to devtools/backup first.
-  Everything is prepared beside the old version and swapped in at the end, so a failure leaves the old one. An open editor would overwrite
-  project.godot, so close it first.
+  Everything is prepared beside the old version and swapped in at the end, so a failure leaves the old one. The folder for that says whose it is; anything
+  else with a similar name is left alone and named. An open editor would overwrite project.godot, so close it first.
   Exit codes: 0 done, or all is well; 1 something needs attention, or nothing was changed because of it; 2 could not run.
 .EXAMPLE
   pwsh -File devtools.ps1 -Project C:\Dev\MyGame -Install
   pwsh -File devtools.ps1 -Project C:\Dev\MyGame -CheckPackage builds\mygame-release.apk
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param(
 	[string]$Project = '.',
 	[switch]$Status,
@@ -82,10 +82,10 @@ function Get-FileList([string]$Folder) {
 }
 
 # What was changed since it was installed: name and how
-function Get-LocalChanges {
-	$record = Read-JsonFile "$here\installed.json"
+function Get-LocalChanges([string]$Folder = $here) {
+	$record = Read-JsonFile "$Folder\installed.json"
 	if (-not $record -or -not $record.files) { return @([pscustomobject]@{ name = 'installed.json'; how = 'missing or damaged, so changes can''t be told' }) }
-	$now = Get-FileList $here
+	$now = Get-FileList $Folder
 	foreach ($name in $record.files.Keys) { if (-not $now.Contains($name)) { [pscustomobject]@{ name = $name; how = 'missing' } } elseif ($now[$name] -ne $record.files[$name]) { [pscustomobject]@{ name = $name; how = 'changed' } } }
 	# Godot writes .uid files itself
 	foreach ($name in $now.Keys) { if (-not $record.files.Contains($name) -and $name -notlike '*.uid') { [pscustomobject]@{ name = $name; how = 'added' } } }
@@ -142,19 +142,44 @@ function Get-WithoutEntries([string]$Text) {
 	}
 	return $Text
 }
-function Save-Text([string]$Path, [string]$Text) { [IO.File]::WriteAllText("$Path.godotkit-new", $Text); [IO.File]::Move("$Path.godotkit-new", $Path, $true) }
 
 # --- State
 
-# A swap that was cut off by a power failure has left the old version under this name, and perhaps nothing in its place.
-function Restore-Interrupted {
-	$old = @(Get-ChildItem -LiteralPath $addons -Directory -Force -Filter '.godotkit_devtools.old-*' -ErrorAction Ignore | Sort-Object LastWriteTime)
-	if ($old -and -not (Test-Path -LiteralPath $here)) {
-		[IO.Directory]::Move($old[-1].FullName, $here)
-		Write-Output 'Put the addon back that an interrupted update had left aside.'
-		$old = @($old | Select-Object -SkipLast 1)
+# A swap happens in a folder beside the addon, .godotkit_devtools.swap-<id>, with "new", "old" and swap.json. Only a folder whose swap.json has the same id,
+# and which holds nothing else, is one of ours.
+function Set-Swap([string]$Folder, [string]$State) { Save-Text "$Folder\swap.json" (([ordered]@{ kind = 'godotkit.devtools.swap'; id = (Split-Path $Folder -Leaf) -replace '^.*-'; state = $State } | ConvertTo-Json) + "`n") }
+function New-Swap {
+	$folder = "$addons\.godotkit_devtools.swap-$([guid]::NewGuid().ToString('N'))"
+	[void](New-Item -ItemType Directory $folder)
+	try { Set-Swap $folder 'open' } catch { Remove-Item -LiteralPath $folder; throw }
+	return $folder
+}
+function Get-SwapState($Folder) {
+	if ($Folder.Name -notmatch '^\.godotkit_devtools\.swap-([0-9a-f]{32})$' -or $Folder.LinkType) { return '' }
+	$id = $Matches[1]
+	$record = Read-JsonFile "$($Folder.FullName)\swap.json"
+	if ($record -isnot [System.Collections.IDictionary] -or $record.kind -cne 'godotkit.devtools.swap' -or $record.id -cne $id) { return '' }
+	if (@(Get-ChildItem -LiteralPath $Folder.FullName -Force | Where-Object { $_.LinkType -or -not ($_.PSIsContainer ? $_.Name -in 'new', 'old' : $_.Name -match '^swap\.json(\.[0-9a-f]{32}\.part)?$') })) { return '' }
+	return [string]$record.state
+}
+# What earlier runs left beside the addon: folder, ours, and old, the version that can be put back if the addon is gone. 2.5.0 had no swap.json. Its old version
+# counts if every file in it is as it was installed.
+function Get-Leftovers {
+	foreach ($folder in Get-ChildItem -LiteralPath $addons -Directory -Force -Filter '.godotkit_devtools.*' -ErrorAction Ignore | Sort-Object LastWriteTime -Descending) {
+		$state = Get-SwapState $folder
+		$old = if ($state -eq 'open' -and (Test-Path -LiteralPath "$($folder.FullName)\old")) { "$($folder.FullName)\old" } elseif (-not $state -and $folder.Name -like '.godotkit_devtools.old-*' -and -not $folder.LinkType -and -not @(Get-LocalChanges $folder.FullName)) { $folder.FullName } else { '' }
+		[pscustomobject]@{ folder = $folder.FullName; ours = [bool]$state; old = $old }
 	}
-	@($old) + @(Get-ChildItem -LiteralPath $addons -Directory -Force -Filter '.godotkit_devtools.new-*' -ErrorAction Ignore) | Where-Object { $_ } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+}
+function Restore-Interrupted {
+	foreach ($one in Get-Leftovers) {
+		if ($one.old -and -not (Test-Path -LiteralPath $here)) {
+			[IO.Directory]::Move($one.old, $here)
+			Write-Output 'Put the addon back that an interrupted update had left aside.'
+		}
+		if ($one.ours) { Remove-Item -LiteralPath $one.folder -Recurse -Force }
+		elseif (Test-Path -LiteralPath $one.folder) { Write-Output "NOTE left alone, because it isn't certain whose it is: $($one.folder)" }
+	}
 }
 function Backup-Changes($Changes) {
 	$changed = @($Changes | Where-Object how -in 'changed', 'added')
@@ -187,13 +212,15 @@ if (-not ($Install -or $Update -or $Remove)) {
 	$has = Test-Entries $text
 	$user = Get-GodotUserData $Project
 	$id = Get-ProjectId $Project
-	if (@(Get-ChildItem -LiteralPath $addons -Directory -Force -Filter '.godotkit_devtools.old-*' -ErrorAction Ignore) -and -not (Test-Path -LiteralPath $here)) { Write-Output 'ATTENTION an update was interrupted. -Install or -Update puts it right.'; exit 1 }
+	$leftovers = @(Get-Leftovers)
+	if (@($leftovers | Where-Object old) -and -not (Test-Path -LiteralPath $here)) { Write-Output 'ATTENTION an update was interrupted. -Install or -Update puts it right.'; exit 1 }
 	if (-not (Test-Path -LiteralPath $here)) {
 		Write-Output "Not installed$(if ($has.autoload -or $has.plugin) { ', but project.godot still has its entries, so the game reports an error at start. -Remove takes them out, -Install puts the addon back.' })"
 		if ($id) { Write-Output "The game's own files are there: devtools\ (project $id). Presets and captures: $user\devtools" }
 		exit [int]($has.autoload -or $has.plugin)
 	}
 	$notes = @()
+	$leftovers | Where-Object { -not $_.ours } | ForEach-Object { "NOTE beside the addon, and it isn't certain whose it is: $($_.folder)" }
 	$version = Get-AddonVersion $here
 	$newest = Get-AddonVersion $source
 	Write-Output "Installed: $version$(if ($version -ne $newest) { ", and this kit has $newest. -Update brings it in." })"
@@ -225,14 +252,15 @@ $made = -not (Test-Path -LiteralPath $addons)
 if (-not $Remove) { [void](New-Item -ItemType Directory -Force $addons) }
 $lock = if (Test-Path -LiteralPath $addons) { Open-Lock (Join-Path $addons '.godotkit_devtools.lock') 5000 }
 if (-not $lock -and (Test-Path -LiteralPath $addons)) { Stop-Setup 'another run is changing the tools of this project.' }
-$aside = $staging = ''
+# What has happened so far, for the way back: the swap folder, whether the old version is in it and the new one in place, and what was written to project.godot
+$swap = $written = ''
+$aside = $placed = $done = $false
 try {
 	Restore-Interrupted
 	$before = [IO.File]::ReadAllText($projectFile)
 	$has = Test-Entries $before
 	$there = Test-Path -LiteralPath $here
 	$changes = @(if ($there) { Get-LocalChanges })
-	$suffix = [IO.Path]::GetRandomFileName()
 
 	if ($Remove) {
 		$uses = @(Find-Uses)
@@ -242,8 +270,8 @@ try {
 		else {
 			if ($changes) { Backup-Changes $changes }
 			$new = Get-WithoutEntries $before
-			if ($there) { $aside = "$addons\.godotkit_devtools.old-$suffix"; [IO.Directory]::Move($here, $aside) }
-			if ($new -ne $before) { Save-Text $projectFile $new }
+			if ($there) { $swap = New-Swap; [IO.Directory]::Move($here, "$swap\old"); $aside = $true }
+			if ($new -ne $before) { Save-Text $projectFile $new; $written = $new }
 			Write-Output "Removed the addon and its entries in project.godot.$(if ($uses) { " STILL USED BY: $($uses -join ', ')" })"
 		}
 		$kept = @(if (Test-Path -LiteralPath "$Project\devtools") { "$Project\devtools" }; if (Test-Path -LiteralPath "$(Get-GodotUserData $Project)\devtools") { "$(Get-GodotUserData $Project)\devtools" })
@@ -260,7 +288,8 @@ try {
 		elseif ($there -and $Install) { Deny "addon files were changed here: $(($changes | ForEach-Object { "$($_.name) ($($_.how))" }) -join ', '). -Update -Force brings the original back and keeps copies in devtools\backup." }
 		else {
 			if ($changes -and -not $Force) { Deny "these addon files were changed here and would be lost: $(($changes | ForEach-Object { "$($_.name) ($($_.how))" }) -join ', '). -Force replaces them and keeps copies in devtools\backup." }
-			$staging = "$addons\.godotkit_devtools.new-$suffix"
+			$swap = New-Swap
+			$staging = "$swap\new"
 			foreach ($name in $new.Keys) {
 				[void](New-Item -ItemType Directory -Force (Split-Path "$staging\$name"))
 				Copy-Item -LiteralPath "$source\$name" "$staging\$name"
@@ -269,13 +298,12 @@ try {
 			if (@($new.Keys | Where-Object { $new[$_] -ne $copied[$_] })) { throw 'the copy differs from the kit' }
 			[IO.File]::WriteAllText("$staging\installed.json", ([ordered]@{ version = $version; files = $copied } | ConvertTo-Json) + "`n")
 			if ($changes) { Backup-Changes $changes }
-			if ($there) { $aside = "$addons\.godotkit_devtools.old-$suffix"; [IO.Directory]::Move($here, $aside) }
-			[IO.Directory]::Move($staging, $here)
-			$staging = ''
-			Write-Output "Addon: $version $(if ($there) { "put in place of $(Get-AddonVersion $aside)" } else { 'installed' }), $($new.Count) files"
+			if ($there) { [IO.Directory]::Move($here, "$swap\old"); $aside = $true }
+			[IO.Directory]::Move($staging, $here); $placed = $true
+			Write-Output "Addon: $version $(if ($there) { "put in place of $(Get-AddonVersion "$swap\old")" } else { 'installed' }), $($new.Count) files"
 		}
 		$text = Get-WithEntries $before
-		if ($text -ne $before) { Save-Text $projectFile $text; Write-Output 'project.godot: added the autoload and the plugin' }
+		if ($text -ne $before) { Save-Text $projectFile $text; $written = $text; Write-Output 'project.godot: added the autoload and the plugin' }
 		$mine = @(Get-ChildItem -LiteralPath "$Project\devtools" -ErrorAction Ignore)
 		$others = @($mine | Where-Object Name -notin 'adapter.gd', 'adapter.gd.uid', 'devtools.json', 'backup')
 		if ($others -and -not (Test-Path -LiteralPath "$Project\devtools\devtools.json")) { Write-Output "NOTE the game already has a devtools folder. Release exports now leave out all of it, also $($others[0].Name)." }
@@ -290,16 +318,19 @@ try {
 		}
 		Write-Output 'In a debug run: F3 panel, F2 capture, F4 metrics, F9 pause, F10 step.'
 	}
-	if ($aside) { Remove-Item -LiteralPath $aside -Recurse -Force; $aside = '' }
+	if ($swap) { Set-Swap $swap 'done' }
+	$done = $true
 } catch {
-	if ($aside -and (Test-Path -LiteralPath $aside)) {
-		if (Test-Path -LiteralPath $here) { Remove-Item -LiteralPath $here -Recurse -Force }
-		[IO.Directory]::Move($aside, $here)
-		if ($before -and [IO.File]::ReadAllText($projectFile) -ne $before) { Save-Text $projectFile $before }
-	}
-	Stop-Setup "$($_.Exception.Message) The project is as it was before."
+	$why = $_.Exception.Message
+	try {
+		if ($placed) { [IO.Directory]::Move($here, "$swap\new"); $placed = $false }
+		if ($aside) { [IO.Directory]::Move("$swap\old", $here); $aside = $false }
+		if ($written -and [IO.File]::ReadAllText($projectFile) -ceq $written) { Save-Text $projectFile $before }
+	} catch { Stop-Setup "$why Then putting things back failed: $($_.Exception.Message) Close what uses the addon, and run this again.$(if ($aside) { " The old version is in $swap\old." })" }
+	Stop-Setup "$why The addon and project.godot are as they were before."
 } finally {
-	if ($staging -and (Test-Path -LiteralPath $staging)) { Remove-Item -LiteralPath $staging -Recurse -Force }
+	# Nothing of the old version is needed any more, or it is back in its place. If a file in here is in use, the next run removes the folder.
+	if ($swap -and ($done -or -not $aside)) { try { Remove-Item -LiteralPath $swap -Recurse -Force } catch { Write-Output "NOTE couldn't be removed yet, the next run does it: $swap" } }
 	if ($lock) { $lock.Dispose() }
 	# An addons folder that only the tools needed
 	if (($made -or $Remove) -and (Test-Path -LiteralPath $addons) -and -not (Get-ChildItem -LiteralPath $addons -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $addons }

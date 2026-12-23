@@ -1,7 +1,7 @@
 extends RefCounted
 ## Names, paths and files of the development tools. A file is written completely or not at all.
 
-const VERSION := "1.0.0"
+const VERSION := "1.1.0"
 const ROOT := "user://devtools"
 const PRESETS := ROOT + "/presets"
 const CAPTURES := ROOT + "/captures"
@@ -81,21 +81,34 @@ static func unpack(value: Variant) -> Variant:
 	return JSON.to_native(value)
 
 
+## Is this what pack() writes? Anything else becomes null, or loses a part, without a word to the caller.
+static func is_packed(value: Variant) -> bool:
+	var again: Variant = JSON.parse_string(JSON.stringify(pack(unpack(value)), "", true, true))
+	return JSON.stringify(again, "", true, true) == JSON.stringify(value, "", true, true)
+
+
+## A whole number from JSON, where every number is a float
+static func is_whole(value: Variant) -> bool:
+	return value is int or value is float and is_finite(value) and value == floorf(value)
+
+
 ## Where in this value is something that can't be saved? "" if nowhere.
-static func find_unsaveable(value: Variant, at := "state") -> String:
+static func find_unsaveable(value: Variant, at := "state", depth := 0) -> String:
+	if depth > 32:
+		return at.left(60) + "... is nested too deeply, or contains itself"
 	match typeof(value):
 		TYPE_OBJECT, TYPE_CALLABLE, TYPE_SIGNAL, TYPE_RID:
 			return "%s is a %s" % [at, type_string(typeof(value))]
 		TYPE_ARRAY:
 			for i: int in value.size():
-				var found := find_unsaveable(value[i], "%s[%d]" % [at, i])
+				var found := find_unsaveable(value[i], "%s[%d]" % [at, i], depth + 1)
 				if found:
 					return found
 		TYPE_DICTIONARY:
 			for key: Variant in value:
-				var found := find_unsaveable(key, "a key of " + at)
+				var found := find_unsaveable(key, "a key of " + at, depth + 1)
 				if not found:
-					found = find_unsaveable(value[key], "%s.%s" % [at, key])
+					found = find_unsaveable(value[key], "%s.%s" % [at, key], depth + 1)
 				if found:
 					return found
 	return ""

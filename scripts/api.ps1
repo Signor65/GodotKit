@@ -26,7 +26,7 @@
   pwsh -File api.ps1 -Class CharacterBody2D -Member move_and_slide
   pwsh -File api.ps1 -Class RenderingServer -Search texture -Limit 5
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param(
 	[string]$Class = '',
 	[string]$Member = '',

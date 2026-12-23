@@ -29,7 +29,7 @@
   pwsh -File blender-api.ps1 -Operator export_scene.gltf -Search tangent
   pwsh -File blender-api.ps1 -CheckScript C:\Dev\MyGame-art\dispenser.py
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param(
 	[string]$Type = '',
 	[string]$Operator = '',

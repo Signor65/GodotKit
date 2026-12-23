@@ -8,7 +8,7 @@ want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.co
 
 | Needed | Check or get it |
 | :- | :- |
-| Claude Code, Git, PowerShell 7 | `claude --version`, `git --version`, `pwsh --version` |
+| Claude Code, Git, PowerShell 7.5 or newer | `claude --version`, `git --version`, `pwsh --version` |
 | Godot 4.8, console build | In `C:\DevTools\Godot`, on `PATH`, or named by the `GODOT` environment variable |
 | `uv`, for the editor connection | `winget install astral-sh.uv` |
 | Android SDK, from Android Studio | SDK Manager: Platform 36, Build-Tools 36.1.0, Platform-Tools, Command-line Tools. Device Manager: one x86_64 emulator |
@@ -18,7 +18,7 @@ want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.co
 
 ## Start a new game
 
-In PowerShell 7. The folder must not exist yet, or be empty:
+In PowerShell 7.5 or newer. The folder must not exist yet, or be empty:
 
 ```powershell
 cd C:\Dev\GodotKit
@@ -110,7 +110,7 @@ registers the `godot-ai` server for that folder only, and turns telemetry off. T
 - **Turn off:** `claude mcp remove --scope local godot-ai`, disable the plugin in Project Settings > Plugins, delete `addons/godot_ai`.
 - Commit `addons/godot_ai`: without it a fresh clone or worktree logs errors about a missing autoload.
 
-Checked with godot-ai 4.6.2, Godot 4.8, uv 0.14 and Claude Code 2.1.356. The script needs PowerShell 7.
+Checked with godot-ai 4.6.2, Godot 4.8, uv 0.14 and Claude Code 2.1.356. The script needs PowerShell 7.5.
 
 ## In-game tools (optional)
 
@@ -137,8 +137,9 @@ Then ask Claude: "Register the falling speed and the board with the in-game tool
 
 - **Your source stays as it is.** Changed settings and presets are in the game's `user://` folder until you ask Claude to put them into the source.
 - **Replays are exact** when the game's simulation can save and load its whole state and gets its input as commands. The capture says whether that is so, and why not. Tweens, particles and rigid bodies aren't replayed.
+- **"Fixed" means proven.** The replay compares every tick up to the failure, and the same check has to run there and hold. For that, the adapter gives the simulation a `hash`; without it, the replay says `INCONCLUSIVE` and the test decides.
 - **Releases don't have it.** A release export leaves the addon and `devtools/` out. `devtools.ps1 -Project $game -CheckPackage <file>` proves it for the file you are about to upload.
-- **Captures can be personal**: they hold pictures and details of the device. They stay on this PC, outside the project; don't commit them. The 20 newest are kept, and protected ones.
+- **Captures can be personal**: they hold pictures and details of the device. They stay on this PC, outside the project; don't commit them. The 20 newest of a game are kept, and protected ones; nothing of another game is ever removed.
 - **In Git** belong `addons/godotkit_devtools` and `devtools/`. `-Remove` takes out the addon and keeps `devtools/`, presets and captures.
 - **Cost** in a small test game on this PC: 0.02 ms a frame when it isn't used, 0.02 to 0.3 ms once a second for recording, 3 ms for a capture. All numbers are in [docs/spec/handoff.md](docs/spec/handoff.md); a phone wasn't measured.
 

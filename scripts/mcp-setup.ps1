@@ -1,4 +1,4 @@
-#requires -Version 7
+#Requires -Version 7.5
 <#
 .SYNOPSIS
   Add the Hi-Godot MCP server (github.com/hi-godot/godot-ai) to one Godot project, or report its state.

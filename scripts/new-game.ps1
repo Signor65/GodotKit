@@ -17,7 +17,7 @@
   pwsh -File new-game.ps1 -Project 'C:\Dev\My Game' -Name 'My Game' -PackageId com.yourname.mygame
   pwsh -File new-game.ps1 -Project C:\Dev\Racer -PackageId com.yourname.racer -Template 3d-mobile -Git -Plugin -Editor
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param(
 	[string]$Project = '',
 	[string]$Name = '',

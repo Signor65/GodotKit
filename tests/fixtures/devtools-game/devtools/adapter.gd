@@ -25,7 +25,7 @@ func scene(tools: Object, root: Node) -> void:
 	tools.condition("cleared", {"met": func() -> bool: return sim.cleared > 0, "about": "A row was cleared"})
 	tools.view("grid", {"label": "Empty cells", "get": func() -> bool: return root.show_grid, "set": func(on: bool) -> void: root.show_grid = on; root.queue_redraw()})
 	tools.simulation({"tick": func() -> int: return sim.tick, "step": root.advance, "save": sim.save, "load": sim.restore, "apply": func(name: String, data: Variant) -> void: sim.queue.append([name, data]),
-		"seed": func() -> int: return sim.game_seed, "refresh": root.queue_redraw, "rate": 60})
+		"hash": func() -> int: return hash(sim.save()), "seed": func() -> int: return sim.game_seed, "refresh": root.queue_redraw, "rate": 60})
 	sim.ticked.connect(tools.ticked)
 	sim.command_used.connect(tools.command)
 

@@ -640,7 +640,7 @@ func show_capture(id: String) -> void:
 
 
 func _build_captures() -> void:
-	var all := Captures.list()
+	var all := Captures.list(tools.project_id)
 	if all.is_empty():
 		_empty("Nothing captured yet. %s saves a picture, the state and what led to it." % tools.config.shortcuts.capture)
 		return
@@ -660,7 +660,10 @@ func _build_captures() -> void:
 		if one.pulled:
 			parts.append(Look.label("device", Look.MUTED, 12))
 		if one.error:
-			parts.append(Look.label("damaged", Look.BAD, 12))
+			var why := Look.label("can't be used", Look.BAD, 12)
+			why.tooltip_text = one.error
+			why.mouse_filter = Control.MOUSE_FILTER_STOP
+			parts.append(why)
 		elif failed:
 			parts.append(Look.label("%s, tick %d" % [failed.check, failed.tick], Look.BAD, 12))
 		else:
@@ -682,7 +685,7 @@ func _build_capture(one: Dictionary) -> void:
 	var save := func(_ignored: Variant = null) -> void:
 		if note.text != str(report.get("note", "")):
 			report.note = note.text
-			var wrong := Captures.annotate(one.id, note.text, null)
+			var wrong := Captures.annotate(one.id, tools.project_id, note.text, null)
 			_tell(wrong if wrong else "Note saved", wrong != "")
 	note.focus_exited.connect(save)
 	note.tree_exiting.connect(save)
@@ -690,12 +693,14 @@ func _build_capture(one: Dictionary) -> void:
 	var play := Look.button("Replay", func() -> void:
 		var done := await _do("replay", {"id": one.id, "pace": tools.sim.rate if tools.sim else 60.0})
 		if not done.has("error"):
-			_tell("%s: %s" % [done.verdict.capitalize(), done.text], done.verdict not in ["same", "fixed", "same_so_far"]), "From its first checkpoint, at normal speed", "play")
+			_tell("%s: %s" % [done.verdict.capitalize(), done.text], done.verdict not in tools.CommandLine.GOOD), "From its first checkpoint, at normal speed", "play")
 	play.disabled = support.replay == "none"
 	var locked: bool = report.get("protected", false)
 	var protect := Look.button("Protected" if locked else "Protect", func() -> void:
-		Captures.annotate(one.id, null, not locked)
-		_again(), "Protected captures are never removed to make room", "lock" if locked else "unlock")
+		var wrong := Captures.annotate(one.id, tools.project_id, null, not locked)
+		_again()
+		if wrong:
+			_tell(wrong, true), "Protected captures are never removed to make room", "lock" if locked else "unlock")
 	var actions := Look.row([play, protect])
 	actions.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_body.add_child(actions)

@@ -9,7 +9,7 @@
   pwsh -File tests/asset.ps1
   pwsh -File tests/asset.ps1 -Only sprite -Keep
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param([string]$Blender = '', [string]$Only = '', [int]$Parallel = 6, [switch]$Keep)
 
 $ErrorActionPreference = 'Stop'

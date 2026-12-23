@@ -11,7 +11,7 @@
   pwsh -File tests/verify.ps1 -Gut C:\some\game\addons\gut -GdUnit C:\other\game\addons\gdUnit4
   pwsh -File tests/verify.ps1 -Only custom -Keep
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param(
 	[string]$Gut = '',
 	[string]$GdUnit = '',

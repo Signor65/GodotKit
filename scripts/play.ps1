@@ -15,7 +15,7 @@
   pwsh -File play.ps1 -Project . -Scenario almost_full -Seed 7 -Preset slow
   pwsh -File play.ps1 -Project . -Scenario almost_full -Ticks 3000 -Headless
 #>
-#Requires -Version 7
+#Requires -Version 7.5
 param(
 	[string]$Project = '.',
 	[switch]$ListScenarios,
@@ -115,6 +115,7 @@ if ($Headless) {
 	$shown = @($answer.metrics.Keys | Where-Object { $_ -notin 'fps', 'frame_ms', 'frame_worst_ms', 'draw_calls', 'nodes', 'tick', 'seed' } | Sort-Object | ForEach-Object { $v = $answer.metrics[$_].value; "$_ $(if ($v -is [double]) { [math]::Round($v, 3) } else { $v })$(if ($answer.metrics[$_].unit) { " $($answer.metrics[$_].unit)" })" })
 	Write-Output "  state $($answer.fingerprint)$(if ($shown) { ", $($shown -join ', ')" })"
 	$answer.errors | Select-Object -First 5 | ForEach-Object { "  $($_.kind) at tick $($_.tick): $($_.text)  $($_.script ?? $_.at)" }
+	if (-not $answer.errors) { $answer.engine_errors | Select-Object -First 5 | ForEach-Object { "  $_" } }
 	if ($answer.capture) { Write-Output "  capture: $($answer.capture.error ?? $answer.capture.id)" }
 	exit $answer.exit
 }

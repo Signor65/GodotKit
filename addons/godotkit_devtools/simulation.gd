@@ -5,8 +5,8 @@ extends RefCounted
 ##   step   func() -> void         runs exactly one tick, now
 ##   save   func() -> Dictionary   everything that decides what happens next, with the state of its random numbers. Not the input that waits for the next tick.
 ##   load   func(state) -> void    puts that back
-##   apply  func(name, data)       gives the game a command that its next tick uses, the same way as play does
-##   hash   func() -> int          optional and cheap: a number for the whole state, taken after every tick
+##   apply  func(name, data)       gives the game a command that its next tick uses, the same way as play does. Plain data only
+##   hash   func() -> int          optional: a number for the whole state, with that of its random numbers, taken after every tick. Only with it can a replay prove a fix
 ##   seed   func() -> int          optional
 ##   refresh func() -> void        optional: redraw after ticks that ran while the game was paused
 ##   rate   ticks per second (60)

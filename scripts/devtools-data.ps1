@@ -36,20 +36,34 @@ function Get-GodotUserData([string]$Project) {
 }
 function Get-SafeName([string]$Name) { return ($Name.Trim() -replace '[:*?"<>|/\\]', '-') }
 
+# JSON as tables, with texts that look like a date left as texts, which needs PowerShell 7.5. Throws an ArgumentException if the text isn't JSON.
+function ConvertFrom-JsonText([string]$Text) { return ConvertFrom-Json $Text -AsHashtable -DateKind String }
+# Nothing if the file is missing, can't be opened or holds no JSON. Any other trouble is one of this script or shell, and comes through.
 function Read-JsonFile([string]$Path) {
-	try { return [IO.File]::ReadAllText($Path) | ConvertFrom-Json -AsHashtable -DateKind String } catch { return $null }
+	try { return ConvertFrom-JsonText ([IO.File]::ReadAllText($Path)) } catch [ArgumentException], [IO.IOException], [UnauthorizedAccessException] { return $null }
+}
+
+# Replaces a file in one step. The new one is written beside it, under a name that nobody else has.
+function Save-Text([string]$Path, [string]$Text) {
+	$part = "$Path.$([guid]::NewGuid().ToString('N')).part"
+	$file = [IO.FileStream]::new($part, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+	try {
+		try { $bytes = [Text.UTF8Encoding]::new($false).GetBytes($Text); $file.Write($bytes, 0, $bytes.Length); $file.Flush($true) } finally { $file.Dispose() }
+		[IO.File]::Move($part, $Path, $true)
+	} catch { [IO.File]::Delete($part); throw }
 }
 function Get-ProjectId([string]$Project) { $config = Read-JsonFile (Join-Path $Project 'devtools\devtools.json'); return $(if ($config) { [string]$config.project_id } else { '' }) }
 
 # Names of captures and presets become file names, so nothing else gets through. The same rule as files.gd.
 function Test-DataName([string]$Name) { return $Name -match '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' -and $Name -notmatch '^(con|prn|aux|nul|com.|lpt.)$' }
 
-# Captures of this project on this computer, the newest first: id, folder, pulled, report, error
+# Captures of this project on this computer, the newest first: id, folder, pulled, report, error. The same rules as judge_report() in captures.gd.
 function Get-Captures([string]$Data, [string]$ProjectId) {
 	$all = foreach ($place in 'captures', 'pulled') {
 		foreach ($folder in Get-ChildItem -LiteralPath "$Data\devtools\$place" -Directory -ErrorAction Ignore | Where-Object { Test-DataName $_.Name }) {
 			$report = Read-JsonFile "$($folder.FullName)\report.json"
-			$wrong = if (-not $report) { 'report.json is missing or damaged' } elseif ($report.kind -ne 'godotkit.capture') { 'this is no capture' } elseif ($report.schema -ne 1) { "it has schema $($report.schema), and this script reads 1" } elseif ($report.project.id -ne $ProjectId) { "it belongs to another project ($($report.project.name))" } else { '' }
+			$wrong = if ($report -isnot [System.Collections.IDictionary]) { 'report.json is missing or damaged' } elseif ($report.kind -cne 'godotkit.capture') { 'this is no capture' } elseif ($report.schema -is [string] -or $report.schema -ne 1) { "it has schema $($report.schema), and this script reads 1" }
+			elseif (-not $ProjectId -or $report.project.id -cne $ProjectId) { "it belongs to another project ($($report.project.name))" } elseif ($report.id -cne $folder.Name) { "its report is that of another capture ($($report.id))" } elseif (-not $report.support -or -not $report.window) { "its report isn't complete" } else { '' }
 			[pscustomobject]@{ id = $folder.Name; folder = $folder.FullName; pulled = $place -eq 'pulled'; report = $report; error = $wrong }
 		}
 	}
@@ -62,8 +76,20 @@ function Test-DevtoolsInstalled([string]$Project) { return (Test-Path -LiteralPa
 function Invoke-Devtools([string]$Name, [string[]]$With, [int]$TimeoutSec) {
 	$stage = Invoke-GodotStage $Name (@('--') + $With) $TimeoutSec -OutputOnly
 	$line = @($stage.lines | Where-Object { $_ -like 'DEVTOOLS {*' })[-1]
-	$answer = if ($line) { try { $line.Substring(9) | ConvertFrom-Json -AsHashtable -DateKind String } catch { $null } }
-	if (-not $answer) { $answer = @{ error = $(if ($stage.timedOut) { "the game took longer than $TimeoutSec s" } else { 'the game ended without an answer from the tools' }); exit = 2 } }
+	$answer = if ($line) { try { ConvertFrom-JsonText $line.Substring(9) } catch [ArgumentException] { $null } }
+	if ($answer) {
+		# The game answers before it has ended. What went wrong after that, or before the tools were there, only shows in the process and its log.
+		$said = "$(([string]$answer.verdict).ToUpper().Replace('_', ' ')): $($answer.text ?? $answer.error)"
+		$ended = if ($stage.timedOut) { "the game answered, but didn't end within $TimeoutSec s" } elseif ($stage.exit -ne $answer.exit) { "the game answered with $($answer.exit), and then ended with exit code $($stage.exit)" }
+		if ($ended) {
+			if ($answer.verdict) { $answer.engine_verdict = $answer.verdict; $answer.verdict = 'broke_off'; $answer.text = "$ended. Its answer was $said" }
+			$answer.error = $ended
+			$answer.exit = 2
+		} elseif ($stage.errors -and $answer.exit -eq 0 -and $With -contains '--devtools-run') {
+			if ($answer.verdict) { $answer.engine_verdict = $answer.verdict; $answer.verdict = 'inconclusive'; $answer.text = "The log has $(@($stage.errors).Count) error(s) that the answer doesn't know of. Its answer was $said" }
+			$answer.exit = 1
+		}
+	} else { $answer = @{ error = $(if ($stage.timedOut) { "the game took longer than $TimeoutSec s" } else { 'the game ended without an answer from the tools' }); exit = 2 } }
 	$answer.log = $stage.log
 	$answer.engine_errors = @($stage.errors)
 	return $answer
