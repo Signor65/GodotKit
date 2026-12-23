@@ -39,8 +39,9 @@ For `compare`, change one thing only, use the same seed and starting state, swit
 build, and vary which one is tried first.
 
 ## 3. Check that it runs
-`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/check.ps1" -Project <dir>`: Godot exits 0 even when scripts are
-broken, so don't trust its exit code. Then give the user the exact command to play it, the controls and what to watch for.
+`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Quick -Scene <scene>`: Godot exits 0 even when
+scripts are broken, so don't trust its exit code. Look at one screenshot (`scripts/shot.gd`, usage in its header) to see that it is readable. To check that the controls respond, drive a few inputs from a
+short script, or in the open editor (`${CLAUDE_PLUGIN_ROOT}/skills/game-verify/references/runtime.md`). No test suite for something that may be thrown away. Then give the user the exact command to play it, the controls and what to watch for.
 
 ## 4. Decide
 Recommend **continue**, **iterate** (name the change), **pivot** (name the new hypothesis) or **discard**, citing

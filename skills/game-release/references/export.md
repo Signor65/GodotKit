@@ -22,7 +22,7 @@ platform="Android"
 runnable=true
 export_filter="all_resources"
 include_filter=""
-exclude_filter="test/*, addons/gut/*, prototypes/*"
+exclude_filter="test/*, tests/*, addons/gut/*, addons/gdUnit4/*, addons/godot_ai/*, prototypes/*"
 export_path="builds/game-debug.apk"
 
 [preset.0.options]
@@ -41,9 +41,19 @@ screen/immersive_mode=true
 - Ask for the package name before a first public build; it can't change after publishing. A placeholder is fine for a debug build.
 - `project.godot` needs `rendering/textures/vram_compression/import_etc2_astc=true`.
 - Turn on `architectures/x86_64` to run on a PC emulator.
+- Without a project icon (`config/icon`) the export logs an error.
 - Permissions: only what the game uses. Offline games don't need `INTERNET`. Haptics need `VIBRATE`.
 
+- Development addons: the godot-ai addon removes its `_mcp_game_helper` autoload from every export by itself, but its 342 files (1.6 MB) ship unless `addons/godot_ai/*` is excluded, as above. Excluding
+  the folder is safe: the game starts without errors. The addon must be present while exporting, or the autoload stays in and fails at start.
+
+## What is in the build
+`& $env:SystemRoot\System32\tar.exe -tf builds\game-debug.apk | Select-String 'godot_ai|gut/|gdUnit|test|prototype|keystore|\.md'` should print nothing of yours. Before a release also look for debug keys, cheats and
+`print` spam that aren't behind `OS.is_debug_build()`.
+
 ## Debug APK
+`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/android-test.ps1" -Project <dir> -Steps export` does the export and judges the result. Add `install,start` with `-Avd <name>` or `-Serial <serial>` to try it. By hand:
+
 ```
 mkdir builds
 <godot> --headless --path <dir> --export-debug "Android" builds/game-debug.apk

@@ -31,7 +31,7 @@ name a mode; otherwise infer it. Read only the reference the mode needs.
 - Answer in chat. Create or update `docs/design.md` only for `full`, when asked, or when it already
   exists and a decision changed.
 - Work by reasoning and arithmetic. Write and run a simulation only in `balance` mode or when asked. In other
-  modes, name the question a simulation could settle and offer it.
+  modes, name the question a simulation could settle and offer it. Don't open the editor or the MCP tools for a design question.
 
 ## Done when
 There is a clear recommendation with its reasoning, the biggest risk is named, and the next step is

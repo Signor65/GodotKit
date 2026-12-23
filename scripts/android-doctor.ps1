@@ -14,6 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\godot-path.ps1"
+. "$PSScriptRoot\android-sdk.ps1"
 $script:missing = 0
 # Godot 4.8 refuses to export, even without Gradle, unless these exact folders exist (android_sdk_manager.cpp).
 # Update this list when moving to a newer Godot.
@@ -42,13 +43,8 @@ foreach ($item in @(@('android_debug.apk', 'debug APK'), @('android_release.apk'
 }
 
 # Paths Godot will use
-$series = ($versionDir -split '\.')[0..1] -join '.'
-$settingsFile = Join-Path $env:APPDATA "Godot\editor_settings-$series.tres"
-$settings = if (Test-Path -LiteralPath $settingsFile) { Get-Content -LiteralPath $settingsFile -Raw } else { '' }
-function Get-EditorSetting([string]$Key) {
-	if ($settings -match ('(?m)^' + [regex]::Escape($Key) + ' = "(.*)"')) { return $Matches[1].Replace('\\', '\') }
-	return ''
-}
+$settings = Read-GodotEditorSettings $versionDir
+function Get-EditorSetting([string]$Key) { return Get-GodotEditorSetting $settings $Key }
 $studioJdk = 'C:\Program Files\Android\Android Studio\jbr'
 
 $java = Get-EditorSetting 'export/android/java_sdk_path'
@@ -67,10 +63,7 @@ if ($java -and (Test-Path -LiteralPath "$java\bin\java.exe")) {
 }
 
 $studioSdk = "$env:LOCALAPPDATA\Android\Sdk"
-$sdk = Get-EditorSetting 'export/android/android_sdk_path'
-$sdkFrom = 'editor setting'
-if (-not $sdk) { $sdk = $env:ANDROID_HOME; $sdkFrom = 'ANDROID_HOME' }
-if (-not $sdk) { $sdk = "$env:APPDATA\Godot\android-sdk"; $sdkFrom = "Godot's default" }
+$sdk, $sdkFrom = Find-AndroidSdk $settings
 if (Test-Path -LiteralPath $sdk) {
 	Write-Check OK 'Android SDK' "$sdk ($sdkFrom)"
 } elseif (Test-Path -LiteralPath $studioSdk) {

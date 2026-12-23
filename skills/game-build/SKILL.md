@@ -30,23 +30,27 @@ Feature or fix:
 3. Make the smallest coherent change. Expose tuning values with `@export` where someone will want to adjust them.
 4. Add a test when there is logic that can silently break (rules, scoring, saves, simulation) and the project has
    tests. Cosmetic changes don't need one.
-5. Run the check, then look at the diff.
+5. Verify (below), then look at the diff.
 6. Report what changed, what was checked, and what still needs a person or a device.
 
 For save migrations, threading, native code or replacing a core algorithm: write a test that pins the current
 behaviour first, and benchmark if speed is the reason.
 
+## Files, scripts or the live editor
+Edit code, resources and simple scenes as files. Use the editor (godot-ai MCP) when the work needs what only it has: unsaved or inherited scene state, computed layout and transforms, resources that need engine
+code to build, or the running game. Read `${CLAUDE_PLUGIN_ROOT}/skills/game-verify/references/runtime.md` first. Never change one scene through both at the same time, and never overwrite unsaved changes in an open editor.
+
 ## Debug
-Reproduce before fixing: a seed, a scene or a short headless script. State the invariant that breaks (for example,
+Reproduce before fixing: a seed, a scene or a short headless script. If it only happens in play, use the live game (`runtime.md`) to find the state that causes it. State the invariant that breaks (for example,
 "the grain count never changes during a step") and check it every step to find the first bad frame. Fix the cause,
 show the reproduction now passing, and keep it as a regression test if the project has tests. If it can't be
 reproduced, say so and add a check that will catch it next time, not a speculative fix.
 
-## Check
-`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/check.ps1" -Project <dir> [-Scene res://x.tscn] [-Frames 600]`
+## Verify
+`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Quick|Test|Full [-Target test_x] [-Scene res://x.tscn]`
 
-It imports, loads every script and scene, and runs the game headless. Godot exits 0 even when scripts are broken,
-so use this and not Godot's exit code. It can't see visuals, sound or feel.
+Do it without being asked, once the change is coherent and not after each edit. `Quick` imports if needed, loads everything and runs the game headless. `Test` runs the tests for what changed. `Full` is for wide changes.
+Changed something visible: render it once with `scripts/shot.gd` and look. Changed a shader: headless doesn't compile it, so render it. Godot exits 0 even when scripts are broken, so use this result and not Godot's exit code.
 
 ## Avoid
 Factories, dependency injection, global event buses, manager classes, deep inheritance, generic component
@@ -54,4 +58,4 @@ frameworks and new autoloads, unless this game has a specific problem that needs
 commits or pull requests unless asked.
 
 ## Done when
-The acceptance criteria are met, the check passes, and anything unverified is named.
+The acceptance criteria are met, verification passes, and anything unverified is named.

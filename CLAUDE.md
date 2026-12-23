@@ -7,6 +7,8 @@ Lightweight Claude Code toolkit for solo Godot game development. Godot 4.8:
 - The repo root is both the plugin and its marketplace (`.claude-plugin/`). Games load it in place, so edits here reach them.
 - `skills/<name>/SKILL.md` stays short; detail goes in `references/`, one file per mode. Scripts in `scripts/` are shared.
 - `templates/game-project/` is what a new game copies. Keep its settings in step with `.claude/settings.json`.
+- `scripts/godot-run.ps1` is the shared headless runner behind `check.ps1` and `verify.ps1`. After changing a script, run it on one scratch project before any batch.
+- The godot-ai addon belongs in games (`scripts/mcp-setup.ps1`), never in this repo.
 - After changing a skill: `claude plugin validate .`, then try it with `claude --plugin-dir .` in a scratch project.
 
 ## Working style

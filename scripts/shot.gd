@@ -34,6 +34,10 @@ func _initialize() -> void:
 	if _out == "" or _frames.is_empty():
 		_fail("Pass --out=<path prefix> and at least one frame.")
 		return
+	# Remove earlier images first, so a failed run can't leave an old one that looks new.
+	DirAccess.make_dir_recursive_absolute(_out.get_base_dir())
+	for target in _frames:
+		DirAccess.remove_absolute("%s_%d.png" % [_out, target])
 	await process_frame
 	if change_scene_to_file(_scene) != OK:
 		_fail("Could not load scene: " + _scene)

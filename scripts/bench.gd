@@ -2,10 +2,13 @@ extends SceneTree
 ## Runs a scene for a fixed number of frames and prints frame-time percentiles as JSON.
 ##
 ##   godot --path <project> --fixed-fps 60 --disable-vsync --script <abs path>/bench.gd -- \
-##       --scene=res://main.tscn --warmup=60 --frames=600 [--budget=16.67] [--out=C:/tmp/base.json]
+##       --scene=res://main.tscn --warmup=60 --frames=600 [--seed=7] [--budget=16.67] [--out=C:/tmp/base.json]
 ##
 ## --fixed-fps 60 gives one physics tick per frame at 60 ticks/s, so every run does the same work.
 ## Add --headless to measure script and simulation cost without rendering.
+## --seed sets the global random seed only; a game with its own generators must seed those itself.
+## Custom monitors are sampled every frame too, so a game can report one system's cost:
+##   Performance.add_custom_monitor("sim/step_ms", func() -> float: return last_step_ms)
 
 var _scene := ""
 var _warmup := 60
@@ -15,6 +18,8 @@ var _out := ""
 
 var _times := PackedFloat64Array()
 var _gpu := PackedFloat64Array()
+var _custom := {}
+var _seed := ""
 var _draw_calls := 0
 var _seen := 0
 var _first_delta := 0.0
@@ -34,6 +39,9 @@ func _initialize() -> void:
 			"frames": _frames = maxi(value.to_int(), 1)
 			"budget": _budget = value.to_float()
 			"out": _out = value
+			"seed":
+				_seed = value
+				seed(value.to_int())
 			_:
 				_fail("Unknown argument: " + arg)
 				return
@@ -63,6 +71,10 @@ func _on_frame() -> void:
 	_last = now
 	_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
 	_draw_calls = maxi(_draw_calls, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+	for monitor in Performance.get_custom_monitor_names():
+		if not _custom.has(monitor):
+			_custom[monitor] = PackedFloat64Array()
+		_custom[monitor].append(float(Performance.get_custom_monitor(monitor)))
 	if _times.size() >= _frames:
 		_report()
 
@@ -79,6 +91,9 @@ func _report() -> void:
 			over += 1
 	var result := {
 		"scene": _scene,
+		"seed": _seed,
+		"godot": Engine.get_version_info().string,
+		"renderer": RenderingServer.get_current_rendering_method(),
 		"platform": OS.get_name(),
 		"device": OS.get_model_name(),
 		"cpu": OS.get_processor_name(),
@@ -91,6 +106,8 @@ func _report() -> void:
 		"frames_over_budget": over,
 		"static_memory_growth_kb": (OS.get_static_memory_usage() - _memory_start) / 1024,
 	}
+	for monitor: StringName in _custom:
+		result[String(monitor)] = _stats(_custom[monitor])
 	if not headless:
 		result["gpu_ms"] = _stats(_gpu)
 		result["max_draw_calls"] = _draw_calls

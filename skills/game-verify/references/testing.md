@@ -1,7 +1,7 @@
 # Automated tests
 
 ## Framework
-Use whatever the project already has. Otherwise start with a plain headless check, and add a framework when there are more than a few tests.
+Use whatever the project already has. Otherwise start with `harness.gd` (below), and add a framework when there are more than a few test files.
 
 - **GUT is the default**: small, plain output, runs headless as is, and exits 1 on failure. Version 9.7.1 is published for 4.7, and no 4.8 release existed in
   December 2026, but it ran on 4.8 here with correct pass, fail and exit codes. Check for a 4.8 release before installing.
@@ -10,25 +10,25 @@ Use whatever the project already has. Otherwise start with a plain headless chec
 
 GUT: tests in `res://test/test_*.gd`, `extends GutTest`, functions named `test_*`.
 
+## Run
 ```
-<godot> --headless --path <dir> --import
-<godot> --headless --path <dir> -s addons/gut/gut_cmdln.gd -gdir=res://test -gexit
-<godot> --headless --path <dir> -s addons/gut/gut_cmdln.gd -gtest=res://test/test_x.gd -gexit
+pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Test -Target test_scoring
+pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Test -Target test_scoring:test_empty_board
+pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Full
 ```
-
-Run only the relevant file while working. Import first when classes were added, or they won't be found. A test file that doesn't parse can be skipped
-quietly, so check that the number of tests run is what you expect.
+It imports if files changed, and runs GUT, gdUnit4 and plain test scripts from `test/` or `tests/`. It also fails when a test file ran nothing, doesn't parse, stops early or hangs, which the frameworks alone can miss.
+`NONE` means there are no tests: that isn't a pass. A game with special needs can add `test/run.ps1`, which then decides. Run only the relevant file while working.
 
 ## Without a framework
-A `SceneTree` script, run with `--headless --script res://test/check_x.gd`, that prints failures and calls `quit(1)`. Count failures yourself: `assert()` is
-stripped from release builds and doesn't set the exit code. Add `--quit-after 600`, because an error before `quit()` leaves the process running.
+Copy `${CLAUDE_PLUGIN_ROOT}/templates/tests/harness.gd` to `res://test/`. Its first lines show a test file. It has `check`, `equal`, `near`, `run_ticks` for simulations and `expect_error` for errors
+provoked on purpose. Don't use `assert()`: it is stripped from release builds and doesn't set the exit code.
 
 ## What is worth testing
 - Rules: scoring, matching, clearing, win and fail. Table of inputs and expected results.
 - Invariants over many random steps with a fixed seed: material count, bounds, no overlaps, score never falls. Print the seed and step on failure.
 - Edges: empty, full, one cell, corners, simultaneous events, zero and huge delta, input during a transition.
 - Saves: round trip, missing file, corrupt file, older version, interrupted write.
-- Regressions: each fixed bug gets the smallest case that failed before.
+- Regressions: each fixed bug gets the smallest case that failed before. Run it before the fix to see it fail.
 - Determinism: same seed twice, same state hash.
 - Long runs: thousands of steps, watching memory and orphan nodes (`Performance.OBJECT_ORPHAN_NODE_COUNT`).
 

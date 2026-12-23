@@ -11,10 +11,14 @@ speeds after a few minutes. Default target: steady 60 FPS on a mainstream Androi
    - headless against windowed: a similar time means scripts or simulation; much slower windowed means rendering.
    - half the grid, cells or particles: does the time follow?
    - half the resolution: faster means fill rate (overdraw, shaders).
-   Then time the suspects with `Time.get_ticks_usec()` around them, or use the editor's profiler.
+   Then time the suspects with `Time.get_ticks_usec()` around them. With the editor open, its profiler names the slowest functions (`runtime.md`, Profiler).
+   For one system's cost in every run, add a custom monitor (`bench.gd` header).
 4. **Smallest change** that removes the bottleneck. One at a time.
 5. **Same benchmark again**, then check that behaviour is unchanged (state hash or test) and take a screenshot if rendering changed.
 6. **Report** p50, p95, p99, max and frames over budget before and after, with scene, seed, machine and build type. Not average FPS.
+
+Name what was measured: headless throughput (simulation cost only), desktop frame time, GPU time (only from `gpu_ms` or the visual profiler, never derived from CPU time), or a real phone.
+How fast a `--fixed-fps` run finishes isn't a frame rate.
 
 ## Traps
 - A `--script` run that hits an error before `quit()` never exits. Give your own scripts `--quit-after <frames>` and a command timeout. A long loop inside one

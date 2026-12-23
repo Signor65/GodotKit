@@ -3,14 +3,19 @@
 `adb` is in `<sdk>\platform-tools`. `pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/android-doctor.ps1"` finds the SDK and lists devices. No device or emulator
 means no device result: give the user the commands and stop there. An emulator can check lifecycle and layout, never performance, heat, touch feel or haptics.
 
+For the usual cases use the script. It exports, installs over the old copy, starts, reads only this app's log, and stops what it started:
+
 ```
-adb install -r game.apk
-adb shell monkey -p <package> -c android.intent.category.LAUNCHER 1      # start
-adb logcat -c                                                            # clear before reproducing
-adb logcat -d -s godot:V AndroidRuntime:E DEBUG:E libc:F                 # Godot output, Java and native crashes
-adb exec-out screencap -p > shot.png                                     # from Git Bash or cmd, not Windows PowerShell 5.1
-adb shell getprop ro.product.model
+pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/android-test.ps1" -Project <dir> -Avd <name> -Steps export,install,start,shot,resume
+pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/android-test.ps1" -Project <dir> -Serial <serial> -Steps start,input,shot -Touch 'tap 540 1200','wait 500'
 ```
+
+- `-Avd` boots an emulator without a window, throws its changes away and shuts it down: about two minutes in total. The preset needs `architectures/x86_64=true`.
+- A physical phone only with `-Serial`, and only when the user asked for it. `install` keeps the app's data; `kill` loses unsaved progress.
+- Look at the pictures it saves. After `resume` a black screen logs nothing. Injected taps don't test multitouch or feel.
+- Leave the device log and other apps alone: no `logcat -c`, and filter by package.
+
+By hand: `adb -s <serial> shell getprop ro.product.model`, `adb -s <serial> logcat -d -s godot:V AndroidRuntime:E DEBUG:E libc:F`.
 
 ## Lifecycle checks
 | Check | How | Expect |
