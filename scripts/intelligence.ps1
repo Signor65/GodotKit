@@ -140,7 +140,9 @@ function Add-Plugin([string]$Name, [string]$Extension) {
 	if ($Name -eq 'gdscript') {
 		$market = (Read-JsonFile "$claudeDir\plugins\known_marketplaces.json").godotkit
 		if ($market -and (Get-RealPath "$($market.installLocation)") -ne $kit) { Add-Item $Name 'failed' "the marketplace godotkit is $($market.installLocation), not this kit. Run this script from there, or remove that marketplace first."; return }
-		if (-not $market -or -not (Read-JsonFile "$Project\.claude\settings.json").extraKnownMarketplaces.godotkit) {
+		# One from GitHub is known already. Adding its clone as a folder would end its updates.
+		$remote = $market.source.source -and $market.source.source -ne 'directory'
+		if (-not $remote -and (-not $market -or -not (Read-JsonFile "$Project\.claude\settings.json").extraKnownMarketplaces.godotkit)) {
 			$done = Invoke-Claude @('plugin', 'marketplace', 'add', $kit, '--scope', 'local') $Project
 			if (-not $done.ok) { Add-Item $Name 'failed' "claude plugin marketplace add: $($done.said)"; return }
 			$entry.marketplace = $true

@@ -48,6 +48,22 @@ function Stop-Setup([string]$Reason) { Write-Output "NOT CREATED: $Reason"; exit
 $kit = (Resolve-Path -LiteralPath "$PSScriptRoot\..").ProviderPath.TrimEnd('\')
 $base = "$kit\templates\game-project"
 $harness = "$kit\templates\tests\harness.gd"
+# The released kit is the marketplace's clone, which Claude Code updates in place. The template names that one; from any other copy, a game gets that copy's path.
+$claudeDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { "$HOME\.claude" }
+$claudeDir = [IO.Path]::GetFullPath($claudeDir)
+$clone = "$claudeDir\plugins\marketplaces\godotkit"
+# An installed plugin, which is what a skill runs, sits in a folder for one version that is deleted after updates. No game may name that one.
+if ($kit.StartsWith("$claudeDir\plugins\cache\", [StringComparison]::OrdinalIgnoreCase)) {
+	if (-not (Test-Path -LiteralPath "$clone\scripts\new-game.ps1")) { Stop-Setup "$clone is missing. Get it back with: claude plugin marketplace update godotkit" }
+	& "$clone\scripts\new-game.ps1" @PSBoundParameters
+	exit $LASTEXITCODE
+}
+$released = $kit -eq $clone
+$asWritten = $released -and $clone -eq "$HOME\.claude\plugins\marketplaces\godotkit"
+# Claude Code knows one marketplace of each name, for all games. If that is the released one, a game made from another copy must not replace it.
+$known = "$claudeDir\plugins\known_marketplaces.json"
+$source = if (Test-Path -LiteralPath $known) { try { (Get-Content -LiteralPath $known -Raw | ConvertFrom-Json).godotkit.source.source } catch { Stop-Setup "$known can't be read: $($_.Exception.Message)" } }
+$ownMarket = -not $released -and (-not $source -or $source -eq 'directory')
 
 # Check everything before touching the disk
 if ($Template -notin $templates.Keys) { Stop-Setup "no template '$Template'. Use $($templates.Keys -join ', ')." }
@@ -106,11 +122,24 @@ try {
 	$godot = Find-Godot ''
 	Edit-File 'CLAUDE.md' {
 		param($text)
-		$text = $text.Replace('C:\Dev\GodotKit', $kit)
+		if (-not $asWritten) {
+			$text = [regex]::Replace($text, '(-File )?"?\$HOME/\.claude/plugins/marketplaces/godotkit((?:/[\w.-]+)+)"?', {
+				param($found)
+				$path = "$kit$($found.Groups[2].Value.Replace('/', '\'))"
+				if ($found.Groups[1].Success) { "-File `"$path`"" } else { $path }
+			})
+		}
 		if ($godot) { $text = $text.Replace('C:\DevTools\Godot\Godot_v4.8-stable_win64_console.exe', $godot) }
 		$text.Replace('<Game name>', $Name)
 	}
-	Edit-File '.claude\settings.json' { param($text) $text.Replace('C:\\Dev\\GodotKit', $kit.Replace('\', '\\')) }
+	if ($ownMarket) {
+		Edit-File '.claude\settings.json' {
+			param($text)
+			$github = '"source": \{\s*"source": "github"[^}]*\},\s*"autoUpdate": true'
+			if ($text -notmatch $github) { throw 'settings.json in the template has no marketplace to replace' }
+			$text.Replace($Matches[0], "`"source`": { `"source`": `"directory`", `"path`": $(ConvertTo-Json $kit) }")
+		}
+	}
 
 	# Is it whole?
 	foreach ($need in '.claude\settings.json', '.gitignore', '.gitattributes', '.editorconfig', 'CLAUDE.md', 'project.godot', 'export_presets.cfg', 'main.tscn', 'test\harness.gd') {
@@ -142,6 +171,10 @@ try {
 	if ($staging -and (Test-Path -LiteralPath $staging)) { Remove-Item -LiteralPath $staging -Recurse -Force }
 }
 Write-Output "Created $target ($Template, $PackageId)"
+if (-not $released) {
+	$skills = if ($ownMarket) { 'Its skills too.' } else { "Its skills are the released ones; for those in that folder: claude --plugin-dir '$kit'." }
+	Write-Output "Note: this game uses the scripts in $kit, with every edit made there. $skills For a game on the released kit, run $clone\scripts\new-game.ps1."
+}
 if ($PackageId -like 'com.example.*') { Write-Output 'Note: Google Play refuses com.example names. Change package/unique_name in export_presets.cfg before you publish.' }
 
 $failed = $false
@@ -152,8 +185,9 @@ function Invoke-Extra([string]$What, [string]$Repeat, [scriptblock]$Do) {
 }
 if ($Git) { Invoke-Extra 'git init' 'git init -b main' { git init -q -b main } }
 if ($Plugin) {
-	Invoke-Extra 'GodotKit skills' "claude plugin marketplace add `"$kit`" --scope project; claude plugin install godotkit@godotkit --scope project" {
-		claude plugin marketplace add $kit --scope project
+	$add = if ($ownMarket) { "claude plugin marketplace add `"$kit`" --scope project; " }
+	Invoke-Extra 'GodotKit skills' "${add}claude plugin install godotkit@godotkit --scope project" {
+		if ($ownMarket) { claude plugin marketplace add $kit --scope project }
 		if (-not $LASTEXITCODE) { claude plugin install godotkit@godotkit --scope project }
 	}
 }

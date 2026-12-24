@@ -37,6 +37,10 @@
 - 2.6.0: code intelligence, all of it opt-in; the brief is `docs/GodotKit-Code-Intelligence.md`. `scripts/intelligence.ps1` (Setup, Doctor, Smoke, Lint, Remove) for GDScript, Python, Blender's types and PowerShell; a second plugin in
   the marketplace, `godotkit-gdscript`, whose server is `scripts/gdscript-lsp.ps1`; `lsp-frames.ps1`; `new-game.ps1 -Intelligence`; a `pyproject.toml` for the kit's own Python; pointers in three skills and the games' `CLAUDE.md`. No new skill or hook.
 
+- 2.7.0: released versions. Games follow the `release` branch on GitHub through the marketplace, `main` is for development, and `CLAUDE.md` has the steps of a release with its review rule. This replaces "loads in place" above. Games' `CLAUDE.md`
+  names the scripts in Claude Code's clone of the marketplace, `~/.claude/plugins/marketplaces/godotkit`, whose path stays the same across versions; an installed plugin's path doesn't. `plugins/gdscript/start.ps1` finds the bridge from an installed
+  copy, which holds only the plugin's own folder. `new-game.ps1` hands over to that clone when a skill runs it from an installed copy, and never replaces a registered release with a folder. All seven skills start by themselves, which replaces "typed only" above: requests hardly ever name one. Their descriptions and the list in the games' `CLAUDE.md` decide which.
+
 ## GDScript bridge: what was looked at
 Claude Code 2.1.357 starts every language server over stdio, also one whose entry says `transport: socket`, and Godot's server only listens on a port, so something has to sit between.
 

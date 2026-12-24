@@ -321,6 +321,14 @@ $groups = [ordered]@{
 		Assert 'removed: the game is as before' ((Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and (& $shot) -eq $clean) "$out`n$(& $shot)"
 		Assert '  again: nothing to do' ((Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript,python,blender,powershell') -eq 0 -and (State 'gdscript') -eq 'off' -and (State 'powershell') -eq 'kept') $out
 
+		# The released kit is the clone of a marketplace on GitHub. Setup must not declare that clone as a folder, which would end its updates.
+		$known = "$config\plugins\known_marketplaces.json"; $was = Get-Content $known -Raw; $k = ConvertFrom-Json $was -AsHashtable
+		$k.godotkit = @{ source = @{ source = 'github'; repo = 'x/y'; ref = 'release' }; installLocation = $kit }; ConvertTo-Json $k -Depth 5 | Set-Content $known
+		$calls = (Get-Calls).Count
+		Assert 'a marketplace from GitHub: only the plugin is installed' ((Tool '-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and -not (@(Get-Calls | Select-Object -Skip $calls) -match 'marketplace add') -and (Get-Content -LiteralPath "$game\.claude\settings.local.json" -Raw) -notmatch 'extraKnownMarketplaces') "$out $(Get-Calls)"
+		Assert '  removed: the game is as before' ((Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and (& $shot) -eq $clean) $out
+		Set-Content $known $was
+
 		Set-Content -LiteralPath "$game\.claude\settings.local.json" '{"env":{"MINE":"1"},"enabledPlugins":{"other-gd@claude-plugins-official":true}}'
 		Assert 'another provider for .gd: refused, nothing changed' ((Tool '-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') -eq 1 -and $out -match 'already serves \.gd files' -and (Get-Content -LiteralPath "$game\.claude\settings.local.json" -Raw) -match 'other-gd') $out
 		Set-Content -LiteralPath "$game\.claude\settings.local.json" '{"env":{"MINE":"1"}}'

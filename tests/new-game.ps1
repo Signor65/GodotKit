@@ -16,9 +16,11 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\scripts\godot-path.ps1"
 if (-not (Find-Godot '')) { Write-Output 'CANNOT RUN: Godot not found.'; exit 2 }
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
+$ownConfig = $env:CLAUDE_CONFIG_DIR  # what is registered on this PC must not matter
 $shell = (Get-Process -Id $PID).Path
 $root = Join-Path ([IO.Path]::GetTempPath()) "godotkit new games $PID"
 $kit = "$root\moved kit"
+$env:CLAUDE_CONFIG_DIR = "$root\no claude"
 $script:bad = 0
 function Assert([string]$What, [bool]$Ok, [string]$Shown = '') { Write-Output "$(if ($Ok) { 'PASS' } else { 'FAIL' }) $What"; if (-not $Ok) { $script:bad++; if ($Shown) { Write-Output "    $Shown" } } }
 function New-Game([string[]]$With) { $script:out = @(& $shell -NoProfile -File "$kit\scripts\new-game.ps1" @With 2>&1 | ForEach-Object { "$_" }) -join "`n"; return $LASTEXITCODE }
@@ -39,7 +41,7 @@ try {
 	$text = Get-Content "$plain\project.godot" -Raw
 	Assert '  720x1280, portrait, Mobile' ($text -match 'viewport_width=720' -and $text -match 'viewport_height=1280' -and $text -match 'orientation=1' -and $text -match 'rendering_method="mobile"' -and $text -match 'config/name="Default Game"')
 	Assert '  same project.godot as the shared template, apart from the name' (((Get-Content "$junk\project.godot" -Raw).Replace('<Game name>', 'Default Game')) -ceq $text)
-	Assert '  package id, moved kit path' ((Get-Content "$plain\export_presets.cfg" -Raw) -match 'unique_name="com.godotkit.plain"' -and (Get-Content "$plain\CLAUDE.md" -Raw).Contains("$kit\scripts\verify.ps1") -and
+	Assert '  package id, moved kit path' ((Get-Content "$plain\export_presets.cfg" -Raw) -match 'unique_name="com.godotkit.plain"' -and (Get-Content "$plain\CLAUDE.md" -Raw).Contains("-File `"$kit\scripts\verify.ps1`"") -and -not (Get-Content "$plain\CLAUDE.md" -Raw).Contains('/marketplaces/') -and
 		(Get-Content "$plain\.claude\settings.json" -Raw | ConvertFrom-Json).extraKnownMarketplaces.godotkit.source.path -eq $kit)
 	$files = @(Get-ChildItem $plain -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($plain.Length + 1) })
 	Assert '  hidden files there, no caches, secrets or orphaned .uid' ('.gitignore' -in $files -and '.claude\settings.json' -in $files -and 'kept.gd.uid' -in $files -and -not ($files -match 'cache\.bin|gone|local\.json|keystore|mcp\.json|gitignore\.txt')) ($files -join ', ')
@@ -58,10 +60,35 @@ try {
 	Assert 'empty folder accepted; a failing extra keeps the game and says how to repeat it' ($code -eq 1 -and (Test-Path "$wide\project.godot") -and (Test-Path "$wide\.git") -and $out -match 'FAILED: editor connection.*mcp-setup' -and $out -match 'Done: GodotKit skills') $out
 	Assert '  plugin commands use project scope' ((Get-Content "$root\claude.txt" -Raw) -match 'marketplace add .*moved kit.* --scope project' -and (Get-Content "$root\claude.txt" -Raw) -match 'install godotkit@godotkit --scope project')
 	Assert '  code intelligence only when asked for' ((Get-Content "$root\claude.txt" -Raw) -notmatch 'godotkit-gdscript' -and $out -notmatch 'code intelligence') $out
-	# This claude says yes and does nothing: the setup looks for itself. With a real one: tests/intelligence.ps1
+	# Another copy of the kit is registered as the marketplace, so the setup refuses. The setup itself: tests/intelligence.ps1
+	New-Item -ItemType Directory "$env:CLAUDE_CONFIG_DIR\plugins" | Out-Null; $registered = "$env:CLAUDE_CONFIG_DIR\plugins\known_marketplaces.json"
+	ConvertTo-Json @{ godotkit = @{ source = @{ source = 'directory'; path = "$root\other kit" }; installLocation = "$root\other kit" } } -Depth 5 | Set-Content $registered
 	$known = "$root\Known Game"; $own = $env:LOCALAPPDATA; $env:PATH = "$root\bin;$path"; $env:LOCALAPPDATA = "$root\local"
 	try { $code = New-Game '-Project', $known, '-PackageId', 'com.godotkit.known', '-Intelligence' } finally { $env:PATH = $path; $env:LOCALAPPDATA = $own }
-	Assert '  -Intelligence that did not take: exit 1, the game stays, and the command to repeat it' ($code -eq 1 -and (Test-Path "$known\project.godot") -and $out -match 'FAILED: code intelligence.*intelligence\.ps1.* -Mode Setup -Project .* -Feature gdscript') $out
+	Assert '  -Intelligence that did not take: exit 1, the game stays, and the command to repeat it' ($code -eq 1 -and (Test-Path "$known\project.godot") -and $out -match 'not this kit' -and $out -match 'FAILED: code intelligence.*intelligence\.ps1.* -Mode Setup -Project .* -Feature gdscript') $out; Remove-Item $registered
+	# The released kit is the marketplace's clone. Its games follow the marketplace. $HOME of the script is a stand-in too.
+	$person = "$root\my home"; $config = "$person\.claude"; $clone = "$config\plugins\marketplaces\godotkit"; $cache = "$config\plugins\cache\godotkit\godotkit\2.7.0"; $away = "$root\claude elsewhere"
+	foreach ($to in $clone, $cache, "$away\plugins\marketplaces\godotkit") { New-Item -ItemType Directory $to | Out-Null; Copy-Item "$kit\scripts", "$kit\templates" $to -Recurse }
+	function New-Released([string]$From, [string]$Folder, [string]$ConfigDir) {
+		$was = $env:PATH, $env:CLAUDE_CONFIG_DIR, $env:USERPROFILE; Remove-Item "$root\claude.txt" -ErrorAction Ignore
+		$env:PATH = "$root\bin;$env:PATH"; $env:CLAUDE_CONFIG_DIR = $ConfigDir; $env:USERPROFILE = $person
+		try { $script:out = @(& $shell -NoProfile -File "$From\scripts\new-game.ps1" -Project $Folder -PackageId com.godotkit.released -Plugin 2>&1 | ForEach-Object { "$_" }) -join "`n"; $script:code = $LASTEXITCODE } finally { $env:PATH, $env:CLAUDE_CONFIG_DIR, $env:USERPROFILE = $was }
+		$script:market = (Get-Content "$Folder\.claude\settings.json" -Raw | ConvertFrom-Json).extraKnownMarketplaces.godotkit
+		$script:text = Get-Content "$Folder\CLAUDE.md" -Raw; $script:calls = Get-Content "$root\claude.txt" -Raw
+	}
+	function Test-Channel { return $code -eq 0 -and $market.source.source -eq 'github' -and $market.source.ref -eq 'release' -and $market.autoUpdate -eq $true -and $calls -match 'install godotkit@godotkit --scope project' -and $calls -notmatch 'marketplace add' }
+	New-Released $clone "$root\Released Game" ''
+	Assert 'from the released kit: follows the release branch, which is not added again as a folder' ((Test-Channel) -and $out -notmatch 'Note: this game uses') "$out $calls"
+	$named = @([regex]::Matches($text, '\$HOME(/\.claude/plugins/marketplaces/godotkit/[\w./-]+\w)') | ForEach-Object { $_.Groups[1].Value })
+	Assert '  its CLAUDE.md names the clone from the home folder, quoted, and nothing of this PC' ($text.Contains('-File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/verify.ps1"') -and -not $text.Contains($root) -and $text -notmatch '~/\.claude')
+	Assert '  every script it names exists' ($named.Count -ge 4 -and -not ($named | Where-Object { $_ -match '/scripts/' -and -not (Test-Path "$person$_") })) ($named -join ', ')
+	New-Released $cache "$root\Skill Game" ''
+	Assert 'from an installed plugin, as a skill runs it: the same, and no folder of one version' ((Test-Channel) -and $text.Contains('"$HOME/.claude/plugins/marketplaces/godotkit/scripts/verify.ps1"') -and $text -notmatch 'cache') "$out $calls"
+	New-Released "$away\plugins\marketplaces\godotkit" "$root\Away Game" $away.Replace('\', '/')
+	Assert 'Claude settings elsewhere, with forward slashes: the paths that are really there' ((Test-Channel) -and $text.Contains("-File `"$away\plugins\marketplaces\godotkit\scripts\verify.ps1`"") -and $text -notmatch '\$HOME') "$out $calls"
+	ConvertTo-Json @{ godotkit = @{ source = @{ source = 'github'; repo = 'x/y'; ref = 'release' }; installLocation = $clone } } -Depth 5 | Set-Content "$config\plugins\known_marketplaces.json"
+	New-Released $kit "$root\Trial Game" ''
+	Assert 'from another copy, with the released one registered: that stays, for all other games' ((Test-Channel) -and $text.Contains("-File `"$kit\scripts\verify.ps1`"") -and $out -match 'skills are the released ones.*--plugin-dir') "$out $calls"
 	$deep = "$root\Deep Game"
 	Assert '3d-mobile created, with its own scene' ((New-Game '-Project', $deep, '-PackageId', 'com.godotkit.deep', '-Template', '3d-mobile') -eq 0 -and (Get-Content "$deep\main.tscn" -Raw) -match 'type="Node3D"') $out
 	foreach ($dir in $wide, $deep) { $text = Get-Content "$dir\project.godot" -Raw; Assert "  $(Split-Path $dir -Leaf): 1280x720, landscape" ($text -match 'viewport_width=1280' -and $text -match 'viewport_height=720' -and $text -match 'orientation=0') }
@@ -105,6 +132,7 @@ try {
 		Verify '-Mode', 'Full', '-RequireTests' | Add-Member want 1 -PassThru
 	} | Sort-Object game | ForEach-Object -Begin { $n = 0 } { $n++; Assert "$($_.game): verify $($_.with) exits $($_.want)$(if (($n - 1) % 5 -ge 3) { ', with a test' })" ($_.exit -eq $_.want) $_.raw }
 } finally {
+	$env:CLAUDE_CONFIG_DIR = $ownConfig
 	if (-not $Keep) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Ignore }
 }
 Write-Output "$(if ($bad) { "$bad check(s) FAILED" } else { 'All passed' }), $([math]::Round($clock.Elapsed.TotalSeconds))s$(if ($Keep) { ", games in $root" })"

@@ -1,8 +1,7 @@
 ---
 name: game-polish
-description: Art direction, UI, screenshot critique, animation, effects, audio, haptics and game feel for a Godot game.
+description: "Improve how a Godot game looks, sounds and feels: art, colours, UI, HUD, menus, layout, shaders, animation, particles, sound, music, haptics, juice. Use when something looks ugly, cluttered or hard to read, overlaps, sounds annoying or feels flat or unresponsive, when a screenshot should be judged, or when asked to make it prettier or more satisfying."
 argument-hint: "[art|ui|critique|feel|audio] [scene, action or screenshot]"
-disable-model-invocation: true
 ---
 
 # Game polish

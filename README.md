@@ -1,8 +1,8 @@
 # GodotKit
 
 Seven Claude Code skills for making small Godot games alone, Android first, with scripts that let Claude check its own work.
-No subagents, hooks or required workflow. Ordinary requests work without any skill; the skills add domain knowledge when you
-want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game, and so are [tools inside the running game](#in-game-tools-optional), [code intelligence](#code-intelligence-optional) and [Blender](#blender-assets-optional).
+No subagents, hooks or required workflow. Ask in plain words: the skills add domain knowledge and start by themselves
+when a request fits. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game, and so are [tools inside the running game](#in-game-tools-optional), [code intelligence](#code-intelligence-optional) and [Blender](#blender-assets-optional).
 
 ## Set up this PC (once)
 
@@ -14,14 +14,23 @@ want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.co
 | Android SDK, from Android Studio | SDK Manager: Platform 36, Build-Tools 36.1.0, Platform-Tools, Command-line Tools. Device Manager: one x86_64 emulator |
 | Godot's Android settings | Open any project, turn on Advanced Settings (top right). Editor > Manage Export Templates: download. Editor Settings > Export > Android: Android SDK Path, and Java SDK Path (JDK 17 or later; an AAB for the store needs 17) |
 
-`pwsh -File C:\Dev\GodotKit\scripts\android-doctor.ps1 -Project <any game>` names each missing Android piece.
+`pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/android-doctor.ps1" -Project <any game>` names each missing Android piece.
+
+## Get GodotKit (once)
+
+```powershell
+claude plugin marketplace add "Signor65/GodotKit#release"
+```
+
+That is all: Claude Code keeps a clone of the `release` branch in `~/.claude/plugins/marketplaces/godotkit`, and the scripts run from there. Turn on its updates with `"autoUpdate": true` beside `"source"` of
+`godotkit` under `extraKnownMarketplaces` in `~/.claude/settings.json`; the settings of new games have it already. The skills are only on in games that install them, so they don't show up in other work.
 
 ## Start a new game
 
 In PowerShell 7.5 or newer. The folder must not exist yet, or be empty:
 
 ```powershell
-cd C:\Dev\GodotKit
+cd ~/.claude/plugins/marketplaces/godotkit
 pwsh -NoProfile -File .\scripts\new-game.ps1 -Project 'C:\Dev\My Game' -Name 'My Game' -PackageId com.yourname.mygame -Git -Plugin
 pwsh -NoProfile -File .\scripts\new-game.ps1 -Project 'C:\Dev\My Racer' -PackageId com.yourname.racer -Template 2d-landscape -Git -Plugin
 pwsh -NoProfile -File .\scripts\new-game.ps1 -Project 'C:\Dev\My World' -PackageId com.yourname.world -Template 3d-mobile -Git -Plugin
@@ -38,7 +47,7 @@ All three have the Mobile renderer, a debug Android preset for phones and the em
 
 Without the extras the command works offline and writes only the new folder. The extras are:
 - `-Git`: `git init`.
-- `-Plugin`: adds the skills to this game (`claude plugin marketplace add C:\Dev\GodotKit --scope project`, then `claude plugin install godotkit@godotkit --scope project`).
+- `-Plugin`: adds the skills to this game (`claude plugin install godotkit@godotkit --scope project`).
 - `-DevTools`: a tuning panel, scenarios and captures inside the running game (`devtools.ps1`, below). Works offline too.
 - `-Intelligence`: definitions, references and errors for Claude from Godot's own language server (`intelligence.ps1`, below). Works offline too.
 - `-Editor`: lets Claude use the open editor (`mcp-setup.ps1`, below). Close Godot first, and use a normal terminal, **not Claude Code**. It never runs unless you ask.
@@ -49,24 +58,29 @@ Then:
 1. Write the one-sentence pitch at the top of `CLAUDE.md`.
 2. In Godot's Project Manager: Import, and choose the folder.
 3. Run `claude` in the folder. Type `/godotkit:` to see the seven skills. With `-Editor`, `/mcp` should list `godot-ai` as connected.
-4. Try the phone build: `pwsh -File C:\Dev\GodotKit\scripts\android-test.ps1 -Project . -Avd <emulator>`. `emulator -list-avds` in the SDK's `emulator` folder shows the names.
+4. Try the phone build: `pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/android-test.ps1" -Project . -Avd <emulator>`. `emulator -list-avds` in the SDK's `emulator` folder shows the names.
 5. First commit, including `*.uid`, `*.import` and, if you used it, `addons/godot_ai`. For GitHub: `gh repo create <name> --private --source . --push`.
 
 **By hand:** the portrait starter is still `templates/game-project` as it is: copy it, rename `gitignore.txt` to `.gitignore`, copy `templates/tests/harness.gd` to `test/`, and replace `<Game name>` and `com.example.game`.
 
-**An existing game:** copy only what it lacks from `templates/game-project`, and merge `CLAUDE.md`, `.gitignore` and `.claude/settings.json` by hand. Then run the two `claude plugin` commands above in its folder.
+**An existing game:** copy only what it lacks from `templates/game-project`, and merge `CLAUDE.md`, `.gitignore` and `.claude/settings.json` by hand. Then run the `claude plugin install` command above in its folder.
 
-**Later updates:** skills and scripts load straight from `C:\Dev\GodotKit`, so an edit here reaches every game at its next session, or after `/reload-plugins`. The [in-game tools](#in-game-tools-optional) are a copy too, in games that have them: `devtools.ps1 -Project <dir> -Update`. The template files are copies: when
+**A game made before 2.7.0** still uses the folder that GodotKit was in. After "Get GodotKit" above, in the game's folder:
+1. In `.claude/settings.json`, replace the `godotkit` block under `extraKnownMarketplaces` with the one in `templates/game-project/.claude/settings.json`.
+2. In `CLAUDE.md`, replace `C:\Dev\GodotKit\` in the commands by `$HOME/.claude/plugins/marketplaces/godotkit/`, in double quotes, and add the section "Skills" from `templates/game-project/CLAUDE.md`.
+3. Run `claude plugin update godotkit@godotkit --scope project`, and with code intelligence also `claude plugin update godotkit-gdscript@godotkit --scope local`. Start a new session.
+
+**Later updates:** games made or moved to 2.7.0 get what is on the `release` branch, not what is being worked on. Claude Code fetches it some minutes into a session; the skills change at the next one, or after `/reload-plugins`. To do it now: `claude plugin marketplace update godotkit`, then `claude plugin update godotkit@godotkit --scope project`. The [in-game tools](#in-game-tools-optional) are a copy too, in games that have them: `devtools.ps1 -Project <dir> -Update`. The template files are copies: when
 they change, merge the difference into existing games by hand, or ask Claude to.
 
 **Where it writes:** the game's folder, two bookkeeping files under `~/.claude/plugins`, the MCP registration for that folder in `~/.claude.json`, and two Godot AI entries in Godot's editor settings. Your global
-Claude settings aren't changed. Remove the plugin with `claude plugin uninstall godotkit@godotkit --scope project`. Try it without installing: `claude --plugin-dir C:\Dev\GodotKit`.
+Claude settings aren't changed. Remove the plugin with `claude plugin uninstall godotkit@godotkit --scope project`. Try it without installing: `claude --plugin-dir "$HOME/.claude/plugins/marketplaces/godotkit"`.
 
 ## Everyday guide
 
 The full version, with prompts to copy, is [docs/guide.html](docs/guide.html): open it in a browser.
 
-Ask in plain words; most work needs no skill. Claude verifies finished changes itself. Type a skill when you want its way of working, with
+Ask in plain words: Claude loads the skill that fits, and verifies finished changes itself. Type a skill when you want a certain one or a certain mode, with
 `/godotkit:` in front: `/godotkit:game-design ideate ...`
 
 | You want to | Do this | Then |
@@ -93,8 +107,8 @@ A good rhythm: one question or feature per session, `/clear` between unrelated j
 `new-game.ps1 -Editor` already does this. For a game you set up earlier:
 
 ```powershell
-pwsh -File C:\Dev\GodotKit\scripts\mcp-setup.ps1 -Project C:\Dev\MyGame           # safe to run again
-pwsh -File C:\Dev\GodotKit\scripts\mcp-setup.ps1 -Project C:\Dev\MyGame -Status
+pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/mcp-setup.ps1" -Project C:\Dev\MyGame           # safe to run again
+pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/mcp-setup.ps1" -Project C:\Dev\MyGame -Status
 ```
 
 Close Godot first and run it in a normal terminal, not inside Claude Code. It checks the release signature, copies the addon into the game, turns it on,
@@ -119,12 +133,12 @@ A panel inside the running game, for tuning by feel and for keeping rare moments
 
 ```powershell
 $game = 'C:\Dev\My Game'
-pwsh -File C:\Dev\GodotKit\scripts\devtools.ps1 -Project $game -Install       # also -Status, -Update, -Remove. New games: new-game.ps1 -DevTools
-pwsh -File C:\Dev\GodotKit\scripts\play.ps1 -Project $game -ListScenarios
-pwsh -File C:\Dev\GodotKit\scripts\play.ps1 -Project $game -Scenario full_board -Seed 7 -Preset heavy      # add -Headless to run and judge it without a window
-pwsh -File C:\Dev\GodotKit\scripts\capture.ps1 -Project $game -Latest         # what the last capture says
-pwsh -File C:\Dev\GodotKit\scripts\capture.ps1 -Project $game -Replay         # does it happen again with today's code?
-pwsh -File C:\Dev\GodotKit\scripts\capture.ps1 -Project $game -Pull           # from the debug build on the emulator; -Serial for a phone, -Preset <name> for a preset
+pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/devtools.ps1" -Project $game -Install       # also -Status, -Update, -Remove. New games: new-game.ps1 -DevTools
+pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/play.ps1" -Project $game -ListScenarios
+pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/play.ps1" -Project $game -Scenario full_board -Seed 7 -Preset heavy      # add -Headless to run and judge it without a window
+pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/capture.ps1" -Project $game -Latest         # what the last capture says
+pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/capture.ps1" -Project $game -Replay         # does it happen again with today's code?
+pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/capture.ps1" -Project $game -Pull           # from the debug build on the emulator; -Serial for a phone, -Preset <name> for a preset
 ```
 
 Then ask Claude: "Register the falling speed and the board with the in-game tools." What the panel shows is decided in the game's `devtools/adapter.gd`; without entries there, you get the metrics, the pause and the pictures.
@@ -152,13 +166,12 @@ How to write the adapter, and what each verdict of a replay means: [devtools.md]
 Lets Claude ask a language server where something is defined and used, and see an error right after an edit, instead of searching and reading whole files. One script sets it up, per folder, and only what you name:
 
 ```powershell
-$ci = 'C:\Dev\GodotKit\scripts\intelligence.ps1'
+$ci = "$HOME\.claude\plugins\marketplaces\godotkit\scripts\intelligence.ps1"
 pwsh -File $ci -Mode Setup -Project C:\Dev\MyGame -Feature gdscript        # an existing game. New games: new-game.ps1 -Intelligence
 pwsh -File $ci -Mode Setup -Project C:\Dev\MyGame-art -Feature blender     # generators next to a game: Pyright with this Blender's types
-pwsh -File $ci -Mode Setup -Feature python,blender,powershell             # for GodotKit's own scripts
 pwsh -File $ci -Mode Doctor -Project C:\Dev\MyGame                         # state of everything. Starts and changes nothing. -Json for scripts
 pwsh -File $ci -Mode Smoke -Project C:\Dev\MyGame -Feature gdscript        # really starts it: an error is found, and gone when fixed
-pwsh -File $ci -Mode Lint                                                 # changed .ps1 files, -Full for all, -Project for another repository
+pwsh -File $ci -Mode Lint -Project C:\Dev\MyRepository                   # changed .ps1 files, -Full for all
 pwsh -File $ci -Mode Remove -Project C:\Dev\MyGame -Feature gdscript       # takes back what Setup did
 ```
 
@@ -190,14 +203,14 @@ Two scripts answer "what is it called, what does it take, what is the default" f
 each new game's `CLAUDE.md`. They work the same by hand:
 
 ```powershell
-$api = 'C:\Dev\GodotKit\scripts\api.ps1'
+$api = "$HOME\.claude\plugins\marketplaces\godotkit\scripts\api.ps1"
 pwsh -File $api -Class CharacterBody2D -Member move_and_slide -Build     # -Build: once per Godot version, a few seconds
 pwsh -File $api -Class CharacterBody2D -Signal tree_exiting              # inherited members are found, and say from where
 pwsh -File $api -Class RenderingServer -Search texture -Limit 5
 pwsh -File $api -Class Node -Member process_mode -Detail                 # everything: all values, notes, examples
 pwsh -File $api -Status
 
-$bapi = 'C:\Dev\GodotKit\scripts\blender-api.ps1'                       # optional, needs Blender; the Godot lookup never touches it
+$bapi = "$HOME\.claude\plugins\marketplaces\godotkit\scripts\blender-api.ps1"                       # optional, needs Blender; the Godot lookup never touches it
 pwsh -File $bapi -Type BevelModifier -Member segments -Build
 pwsh -File $bapi -Operator export_scene.gltf -Member export_apply
 pwsh -File $bapi -Node ShaderNodeMix -Set data_type=RGBA
@@ -237,7 +250,7 @@ without it misses nothing. Blender runs in the background, only when you type `g
 The same without Claude:
 
 ```powershell
-$asset = 'C:\Dev\GodotKit\scripts\asset.ps1'
+$asset = "$HOME\.claude\plugins\marketplaces\godotkit\scripts\asset.ps1"
 pwsh -File $asset -Mode inspect -Source C:\Dev\MyGame-art\dispenser.py -Set width=0.9
 pwsh -File $asset -Mode export -Source C:\Dev\MyGame-art\dispenser.py -To C:\Dev\MyGame\assets\dispenser.glb
 pwsh -File $asset -Mode verify -Project C:\Dev\MyGame -Asset res://assets/dispenser.glb -Scene res://props/dispenser.tscn
@@ -278,18 +291,18 @@ an emulator only for Android behaviour.
 
 The first word can be a mode; leave it out and Claude infers it. Each mode loads one reference, not the whole library.
 
-| Skill | Modes | Starts by itself? |
+| Skill | Modes | Starts by itself for |
 | :- | :- | :- |
-| `game-design` | ideate, concept, loop, mechanics, balance, progression, full, critique | No |
-| `game-prototype` | plan, build, compare, evaluate | No |
-| `game-build` | new, feature, debug, refactor | No |
-| `game-polish` | art, ui, critique, feel, audio | No |
-| `game-verify` | test, scenario, regression, runtime, perf, compare, visual, device, playtest | Yes, for testing, investigation and performance questions |
-| `game-release` | doctor, debug, install, release, readiness | Yes, for Android builds and readiness |
-| `game-asset` | doctor, create, inspect, export, verify, sprite, promote | No |
+| `game-design` | ideate, concept, loop, mechanics, balance, progression, full, critique | Ideas, rules, balance, whether something is fun |
+| `game-prototype` | plan, build, compare, evaluate | Unproven ideas, "what if", comparing variants |
+| `game-build` | new, feature, debug, refactor | Building, changing or fixing behaviour, a brief, playtest notes |
+| `game-polish` | art, ui, critique, feel, audio | How it looks, sounds and feels, screenshots |
+| `game-verify` | test, scenario, regression, runtime, perf, compare, visual, device, playtest | Testing, investigation and performance questions |
+| `game-release` | doctor, debug, install, release, readiness | Android builds and readiness |
+| `game-asset` | doctor, create, inspect, export, verify, sprite, promote | 3D models, and sprites or icons rendered from them |
 
-The five marked No run only when you type them, so they cost no context otherwise. The other two start by themselves because
-guessing goes wrong there: measuring correctly and exporting for Android both have traps.
+Changing one known value or a line of text loads none. The skill list in a game's `CLAUDE.md` tells Claude when to load which; games made before 2.7.0 need that section from
+`templates/game-project/CLAUDE.md`. To keep one from starting by itself in a game, replace its line there with "Load `godotkit:game-design` only when I type it." (`skillOverrides` doesn't reach skills of plugins.)
 
 ```
 /godotkit:game-design ideate one-handed puzzle games about granular material
@@ -346,10 +359,7 @@ Usage is in the comment at the top of each file. Logs and pictures go to `<game>
 
 ## Move it to another machine
 
-This folder is the whole toolkit. Copy or clone it, then follow "Set up this PC" there.
-
-If the folders differ from this machine, new games get the right paths by themselves. For the rest, change:
-- `C:\Dev\GodotKit` in the `.claude/settings.json` and `CLAUDE.md` of games already set up, and in the commands above.
+Follow "Set up this PC" and "Get GodotKit" there. Games name the kit by its place in your home folder, so they work on both. Change by hand:
 - The Godot path in the `CLAUDE.md` of games already set up and in this repo's. If Godot isn't in `C:\DevTools\Godot` or on `PATH`, also set the `GODOT` environment variable.
 
 Run `mcp-setup.ps1` there for each game that uses the editor connection: the registration is per machine.
@@ -359,6 +369,10 @@ keystores aren't part of this folder.
 
 ## Working on GodotKit
 
+`main` is for development and `release` is what games get. `CLAUDE.md` has the steps of a release. To try unreleased work in a game: `claude --plugin-dir C:\Dev\GodotKit` there loads its skills; the scripts that
+the game's `CLAUDE.md` names stay the released ones. A game made by `new-game.ps1` from this folder names the
+scripts here, with every edit made to them.
+
 ```powershell
 claude plugin validate C:\Dev\GodotKit
 claude --plugin-dir C:\Dev\GodotKit
@@ -366,6 +380,7 @@ pwsh -File tests\verify.ps1          # after a change to verify.ps1 or what it u
 pwsh -File tests\new-game.ps1        # after a change to new-game.ps1 or templates, under a minute
 pwsh -File tests\api.ps1             # after a change to api.ps1, blender-api.ps1 or what they use, under a minute
 pwsh -File tests\intelligence.ps1    # after a change to intelligence.ps1, gdscript-lsp.ps1 or lsp-frames.ps1, about a minute
+pwsh -File scripts\intelligence.ps1 -Mode Setup -Feature python,blender,powershell     # once: code intelligence for the kit's own scripts
 pwsh -File scripts\intelligence.ps1 -Mode Lint     # changed PowerShell files
 pwsh -File tests\devtools.ps1        # after a change to the addon, devtools.ps1, play.ps1 or capture.ps1, about a minute
 pwsh -File tests\devtools-android.ps1 -Avd <emulator>     # the phone side of it, about four minutes

@@ -3,9 +3,11 @@
   "extraKnownMarketplaces": {
     "godotkit": {
       "source": {
-        "source": "directory",
-        "path": "C:\\Dev\\GodotKit"
-      }
+        "source": "github",
+        "repo": "Signor65/GodotKit",
+        "ref": "release"
+      },
+      "autoUpdate": true
     }
   },
   "enabledPlugins": {

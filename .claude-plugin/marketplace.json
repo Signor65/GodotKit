@@ -1,6 +1,6 @@
 {
   "name": "godotkit",
-  "description": "Local marketplace for the GodotKit plugin",
+  "description": "Marketplace for the GodotKit plugins. Games follow the release branch.",
   "owner": { "name": "Darryl" },
   "plugins": [
     {

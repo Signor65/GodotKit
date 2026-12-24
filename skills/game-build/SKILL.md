@@ -1,8 +1,7 @@
 ---
 name: game-build
-description: Implement or debug Godot gameplay, systems and project setup in typed GDScript.
+description: "Implement, change or fix a Godot game in typed GDScript: gameplay, physics and simulation, controls, scoring, saves, project setup. Use when asked to build a game or a feature, implement a brief or design document, act on playtest feedback, change how something behaves, or fix a bug or crash. Not for changing one known value or a line of text, and not for questions."
 argument-hint: "[new|feature|debug|refactor] [what to do]"
-disable-model-invocation: true
 ---
 
 # Game build

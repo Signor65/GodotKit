@@ -1,8 +1,7 @@
 ---
 name: game-prototype
-description: Build the smallest playable experiment that tests one gameplay hypothesis, or compare alternative mechanics side by side.
+description: "Build a rough playable that shows whether a game idea or mechanic works, or compare variants side by side. Use for a new unproven idea, 'let me try', 'what if', 'a quick version of', 'mock up', 'experiment with' or 'which one feels better'. Not for finished features in an existing game; that is game-build."
 argument-hint: "[plan|build|compare|evaluate] [mechanic or hypothesis]"
-disable-model-invocation: true
 ---
 
 # Game prototype

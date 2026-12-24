@@ -91,10 +91,10 @@ small{font-size:14px;color:var(--soft)}
 </nav>
 
 <section class="band" id="start">
-<h2>Start with plain words, then reach for a skill</h2>
-<p class="lead">Open the game in Godot, run <code>claude</code> in its folder, and ask. Five skills run only when you type them. <code>game-verify</code> and <code>game-release</code> can also start by themselves.</p>
+<h2>Plain words are enough</h2>
+<p class="lead">Open the game in Godot, run <code>claude</code> in its folder, and ask. Claude loads the skill that fits. Type one when you want a certain skill or mode.</p>
 <table class="stack">
-<thead><tr><th>You want to</th><th>Type</th><th>You get</th></tr></thead>
+<thead><tr><th>You want to</th><th>Skill</th><th>You get</th></tr></thead>
 <tbody>
 <tr><td>Find or judge an idea</td><td><code>/godotkit:game-design</code></td><td>Concepts, rules, balance arithmetic, honest critique. No code.</td></tr>
 <tr><td>Find out if it's fun</td><td><code>/godotkit:game-prototype</code></td><td>A rough playable that answers one question, with a rule for when to stop.</td></tr>
@@ -242,8 +242,8 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <div>
 <h3>Run it yourself</h3>
 <p>From the game's folder. <code>Quick</code> takes a few seconds on a small game.</p>
-<div class="pr"><pre>pwsh -File C:\Dev\GodotKit\scripts\verify.ps1 -Project . -Mode Full -RequireTests</pre></div>
-<div class="pr"><pre>pwsh -File C:\Dev\GodotKit\scripts\verify.ps1 -Project . -Mode Test -Target test_chain</pre></div>
+<div class="pr"><pre>pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/verify.ps1" -Project . -Mode Full -RequireTests</pre></div>
+<div class="pr"><pre>pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/verify.ps1" -Project . -Mode Test -Target test_chain</pre></div>
 <p><span class="warn">SKIP and NONE are not passes.</span> They mean something wasn't checked, for example that there are no tests yet. <code>-RequireTests</code> turns that into a failure, so leave it out until the game has a test.</p>
 </div>
 <div>
@@ -310,7 +310,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <div>
 <h3>On the emulator</h3>
 <p>Shows that the game installs, starts, fits the screen and survives leaving and coming back. It runs without a window, takes about two minutes and cleans up after itself.</p>
-<div class="pr"><pre>pwsh -File C:\Dev\GodotKit\scripts\android-test.ps1 -Project . -Avd Medium_Phone_API_37.0 -Steps export,install,start,shot,resume</pre></div>
+<div class="pr"><pre>pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/android-test.ps1" -Project . -Avd Medium_Phone_API_37.0 -Steps export,install,start,shot,resume</pre></div>
 </div>
 <div>
 <h3>On your phone</h3>
@@ -366,7 +366,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tbody>
 <tr><td>"No Godot editor is connected"</td><td>Godot isn't open on this project</td><td>Open it, then ask again. Everything else works without it.</td></tr>
 <tr><td>No <code>godot-ai</code> in <code>/mcp</code></td><td>Not registered for this folder</td><td>Close Godot and run <code>mcp-setup.ps1 -Project .</code> in a normal terminal.</td></tr>
-<tr><td>No <code>/godotkit:</code> skills</td><td>The plugin isn't installed in this game</td><td>Run the two <code>claude plugin</code> lines from the README.</td></tr>
+<tr><td>No <code>/godotkit:</code> skills</td><td>The plugin isn't installed in this game</td><td>Run <code>claude plugin install godotkit@godotkit --scope project</code> in its folder.</td></tr>
 <tr><td>A capture says "No recording"</td><td>Recording was off, or the game can't save and load its whole simulation yet</td><td>The capture names the reason. <code>"record": true</code> in <code>devtools/devtools.json</code> turns recording on for every run.</td></tr>
 <tr><td>A replay says INCONCLUSIVE or DIFFERS</td><td>The game took another course than recorded, or some ticks weren't compared, so it proves neither the bug nor the fix</td><td>The answer says what is missing. Often it's a timer or a random generator that the game doesn't save, or a <code>hash</code> in the adapter. Until then, trust the test.</td></tr>
 <tr><td>Parse errors in <code>addons/godotkit_devtools</code></td><td>Its in-game tools are older than 1.1.1, and your game has a class with the same name as one of their scripts, such as <code>Hud</code> or <code>Player</code></td><td>Close Godot and run <code>scripts\devtools.ps1 -Project . -Update</code>. Your class keeps its name.</td></tr>
@@ -377,7 +377,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tr><td>Claude reports an error that you can't find in the file</td><td>With code intelligence, it may have seen an older version of the file</td><td>"Run <code>verify.ps1 -Mode Quick</code>, and believe that." If it keeps happening, start a new session. <code>scripts\intelligence.ps1 -Mode Doctor -Project .</code> shows the state.</td></tr>
 <tr><td>Claude repeats a failing fix</td><td>It lacks evidence</td><td>"Stop. Reproduce it first and show me the values."</td></tr>
 </tbody></table>
-<p style="margin-top:24px">Starting another game? Three starters (portrait, landscape and 3D) come from one command, <code>scripts\new-game.ps1</code>. The full setup is in <code>C:\Dev\GodotKit\README.md</code>.</p>
+<p style="margin-top:24px">Starting another game? Three starters (portrait, landscape and 3D) come from one command, <code>scripts\new-game.ps1</code>. The full setup is in the README of GodotKit.</p>
 <small>Written for Godot 4.8, godot-ai 4.6.2 and Claude Code 2.1.356, December 2026.</small>
 </section>
 

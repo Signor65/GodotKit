@@ -1,8 +1,7 @@
 ---
 name: game-asset
-description: Make, inspect, export and verify 3D models and rendered sprites for a Godot game with Blender in the background.
+description: "Make, inspect, export and verify 3D models, rendered sprites and icons for a Godot game with Blender in the background. Use when asked for a model, a prop, a sprite or icon rendered from 3D, or for work on a .blend or .glb file. Not for drawn, procedural or shader art; that is game-polish."
 argument-hint: "[doctor|create|inspect|export|verify|sprite|promote] [asset, file or question]"
-disable-model-invocation: true
 ---
 
 # Game asset

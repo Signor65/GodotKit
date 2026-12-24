@@ -1,8 +1,7 @@
 ---
 name: game-design
-description: Generate, develop, balance and critique game ideas and mechanics for small, solo-built games.
+description: "Design and balance a small Godot game: ideas, mechanics, rules, scoring, difficulty, progression, power-ups. Use when the user wants ideas, asks whether something is fun, fair or worth adding, or says after playing that the game is too easy, too hard, boring, confusing or that a mechanic doesn't belong. For deciding what the game should do; once that is decided, game-build makes it."
 argument-hint: "[ideate|concept|loop|mechanics|balance|progression|full|critique] [idea or question]"
-disable-model-invocation: true
 ---
 
 # Game design
