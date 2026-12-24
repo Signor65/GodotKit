@@ -104,9 +104,13 @@ Updating: it uses the installed Godot. After a new Godot, or a new Claude Code t
 | `intelligence.ps1` on this PC (2.6.0) | Setup, Doctor, Smoke and Lint for the kit | Python and PowerShell work. Blender 5.3.1 is `degraded`: there is no `fake-bpy-module-5.3` on PyPI, so `bpy` is untyped here. Real 5.2 stubs found wrong attributes in a trial. Lint: no errors in 31 files, 136 warnings, most of them older |
 | Memory of the language server (2.6.0) | An almost empty game, 0, 10 and 35 s after the first result | Editor 684 MB working set, 634 MB private, steady; bridge 204 to 219 MB |
 | Setup in a game with the user's real Claude settings (2.6.0) | `new-game.ps1 -Intelligence`, Setup again, Doctor, Smoke, Remove; global settings, plugin lists and ledger compared before and after | Pass; the same as before |
+| Live Claude Code sessions (2.6.1, `claude -p`, 2.1.357, a dummy game) | Definition, references, hover and symbols with the LSP tool; a wrong type, a new class, a misspelt class, each corrected; read from the raw log of the session, not from what the model said | Lookups right. The misspelt class was reported with the edit, a new class gave no false error, nothing was left after a correction. The first edit of a session was corrected before Godot had started (2.9 s), so its error was never shown |
+| A real game (2.6.1) | Smoke, then all 34 own scripts of Sandemonium through the bridge, with its editor open and another session at work | No false errors; first result after 8 s, then 90 ms at most; 89 references in 11 files in 3.6 s; editor 808 MB, bridge 240 MB; `project.godot` unchanged |
 | The other suites (2.6.0) | `tests/verify.ps1` 55 runs, without the real frameworks (nothing they use changed); `tests/api.ps1` 217 checks, `tests/asset.ps1` 141, `tests/devtools.ps1`, `tests/new-game.ps1` | Pass. Two checks of `tests/asset.ps1` failed first, because `intelligence.ps1` mentions Blender; it is now the one named exception |
 
 ## Findings
+- Claude Code 2.1.357 hands on the diagnostics of a language server only if the session has a shell tool. Without one it receives them and never looks at them, without a message. `--debug-file` shows it: "getLSPDiagnosticAttachments called" is missing.
+- An open Claude Code session turned on a plugin that another command had installed for its folder as soon as its turn ended ("installed and active"), without `/reload-plugins`. The documentation doesn't promise that.
 - Godot's language server sends one result without a version for each text it gets, in order, so counting tells which text a result is about. Claude Code drops results with an older version, but doesn't take back an error that it has already shown.
 - A process started from the Store version of PowerShell leaves all job objects, so a child has to be put into the job by its handle. The console build of Godot starts a second process; the bridge starts the other build.
 - The language server learns a new `class_name` only from a scan of the files, which a headless editor doesn't repeat. The bridge restarts it once for each new class.
@@ -168,7 +172,7 @@ Updating: it uses the installed Godot. After a new Godot, or a new Claude Code t
   package `com.example.sandemonium`. Its first playable version is in, with the in-game tools 1.1.1; what was measured and what is open is in its `docs/playtest.md`. Not tried on a phone yet.
 
 ## Not verified
-- Code intelligence in a live Claude Code session, with a real edit and a real lookup. The plugin loads in the real `claude`, and the bridge was tested with a client that speaks as Claude Code does. The error that Claude has already seen is the part that only a session shows.
+- Code intelligence in an interactive session over a longer time; the live sessions below were short and without a window.
 - Code intelligence with C# or native extensions, with another Godot than 4.8, in a big game (time and memory), and Blender types with published stubs for 5.3.
 - The in-game tools on a physical phone: touch feel, frame cost, a real keyboard app. On iOS, on the web and in C# games.
 - The tools' operations through a live godot-ai session. Its own wrapper for `game_eval` was used to call them in a running game, without the server.

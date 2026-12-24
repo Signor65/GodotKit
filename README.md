@@ -162,7 +162,7 @@ pwsh -File $ci -Mode Lint                                                 # chan
 pwsh -File $ci -Mode Remove -Project C:\Dev\MyGame -Feature gdscript       # takes back what Setup did
 ```
 
-Then start a new Claude Code session in the folder, or type `/reload-plugins`.
+Then start a new Claude Code session in the folder. One that is already open turned the plugin on by itself at the end of its turn (Claude Code 2.1.357); if it doesn't, type `/reload-plugins`.
 
 | `-Feature` | What Claude gets | Comes from | Setup needs the network |
 | :- | :- | :- | :- |
@@ -173,6 +173,7 @@ Then start a new Claude Code session in the folder, or type `/reload-plugins`.
 
 - **How GDScript works:** with the first `.gd` file of a session, a Godot editor of its own starts without a window, on a free port of this PC, with settings of its own. It never uses, changes or closes an editor that you opened, and doesn't touch
   the editor connection above. It stops with the session, or after 30 minutes without a question. It took 685 MB of memory in a tiny game, plus about 210 MB for the bridge, for each session.
+- **When errors arrive:** with the edit that causes them, or with the next step. The first edit of a session comes before Godot is ready, so its errors come a few seconds later. Claude Code passes them on only where Claude has a shell tool, so a session or agent limited to reading and editing gets lookups, but no errors.
 - **Two sessions or worktrees** each get their own, so they can't mix up files. The setup is per folder and isn't in Git: run `Setup` in each new worktree. In a session above several games, the game of the file counts; `GODOTKIT_LSP_PROJECT` names one if you want only that.
 - **An error that looks wrong or old:** old results are thrown away, but an error that Claude has already seen can't be taken back from it. `verify.ps1 -Mode Quick` decides, for Python the `pyright` command, for a Blender script `asset.ps1`. Never change right code because of an old message. If it stays wrong, start a new session.
   A new `class_name` is learned when a file that uses it is edited or saved; that takes a few seconds, because Godot has to start again.
