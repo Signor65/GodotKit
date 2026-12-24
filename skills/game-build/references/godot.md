@@ -21,6 +21,13 @@
 - `_process` for visuals, `_physics_process` for movement and rules. Multiply by `delta` once: `velocity` in `move_and_slide()` is already per second.
 - Connect signals in code or in the scene, not both; double connections cause double effects.
 
+## Finding your way in the game's code
+If the LSP tool serves `.gd` files here, ask it for definitions, references and the symbols of a file before reading whole files; otherwise search. It knows the game's own code, `api.ps1` below knows the engine, and only the check script shows that it runs.
+- It has no symbol search for the whole project: find the first place with a text search, then go on from there.
+- Errors that arrive after an edit can be about older text. Compare with the saved file, and let `verify.ps1 -Mode Quick` decide. Don't change right code to silence one.
+- No error doesn't mean right: it misses unknown methods on typed objects of your own. Classes of native extensions look unknown to it.
+- It isn't there, or fails: work without it. `scripts/intelligence.ps1 -Mode Doctor -Project <dir>` says why; run Setup only when asked.
+
 ## Looking up the API
 `pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/api.ps1"` answers from the installed Godot in about half a second. Use it for a signature you don't know well, for what may differ between
 versions, and after an error that names a member. Not for calls you know. It is a reference: whether the code works, the check script shows.

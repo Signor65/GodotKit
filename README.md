@@ -2,7 +2,7 @@
 
 Seven Claude Code skills for making small Godot games alone, Android first, with scripts that let Claude check its own work.
 No subagents, hooks or required workflow. Ordinary requests work without any skill; the skills add domain knowledge when you
-want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game, and so are [tools inside the running game](#in-game-tools-optional) and [Blender](#blender-assets-optional).
+want it. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game, and so are [tools inside the running game](#in-game-tools-optional), [code intelligence](#code-intelligence-optional) and [Blender](#blender-assets-optional).
 
 ## Set up this PC (once)
 
@@ -40,6 +40,7 @@ Without the extras the command works offline and writes only the new folder. The
 - `-Git`: `git init`.
 - `-Plugin`: adds the skills to this game (`claude plugin marketplace add C:\Dev\GodotKit --scope project`, then `claude plugin install godotkit@godotkit --scope project`).
 - `-DevTools`: a tuning panel, scenarios and captures inside the running game (`devtools.ps1`, below). Works offline too.
+- `-Intelligence`: definitions, references and errors for Claude from Godot's own language server (`intelligence.ps1`, below). Works offline too.
 - `-Editor`: lets Claude use the open editor (`mcp-setup.ps1`, below). Close Godot first, and use a normal terminal, **not Claude Code**. It never runs unless you ask.
 
 If an extra fails, the game is still complete, and the command to repeat only that part is shown.
@@ -145,6 +146,42 @@ Then ask Claude: "Register the falling speed and the board with the in-game tool
 - **Cost** in a small test game on this PC: 0.02 ms a frame when it isn't used, 0.02 to 0.3 ms once a second for recording, 3 ms for a capture. All numbers are in [docs/spec/handoff.md](docs/spec/handoff.md); a phone wasn't measured.
 
 How to write the adapter, and what each verdict of a replay means: [devtools.md](skills/game-verify/references/devtools.md).
+
+## Code intelligence (optional)
+
+Lets Claude ask a language server where something is defined and used, and see an error right after an edit, instead of searching and reading whole files. One script sets it up, per folder, and only what you name:
+
+```powershell
+$ci = 'C:\Dev\GodotKit\scripts\intelligence.ps1'
+pwsh -File $ci -Mode Setup -Project C:\Dev\MyGame -Feature gdscript        # an existing game. New games: new-game.ps1 -Intelligence
+pwsh -File $ci -Mode Setup -Project C:\Dev\MyGame-art -Feature blender     # generators next to a game: Pyright with this Blender's types
+pwsh -File $ci -Mode Setup -Feature python,blender,powershell             # for GodotKit's own scripts
+pwsh -File $ci -Mode Doctor -Project C:\Dev\MyGame                         # state of everything. Starts and changes nothing. -Json for scripts
+pwsh -File $ci -Mode Smoke -Project C:\Dev\MyGame -Feature gdscript        # really starts it: an error is found, and gone when fixed
+pwsh -File $ci -Mode Lint                                                 # changed .ps1 files, -Full for all, -Project for another repository
+pwsh -File $ci -Mode Remove -Project C:\Dev\MyGame -Feature gdscript       # takes back what Setup did
+```
+
+Then start a new Claude Code session in the folder, or type `/reload-plugins`.
+
+| `-Feature` | What Claude gets | Comes from | Setup needs the network |
+| :- | :- | :- | :- |
+| `gdscript` | Definitions, references, hover, symbols of a file and errors in `.gd` files | Your Godot, through the small plugin `godotkit-gdscript` and `scripts/gdscript-lsp.ps1` | No |
+| `python` | The same for `.py` | Pyright 1.1.414 through Claude's official plugin `pyright-lsp`; a Pyright that is there already is used | Yes, if Pyright or the plugin is missing. Needs `uv` |
+| `blender` | Pyright knows `bpy`, for exactly the series of your Blender, such as 5.3 | [fake-bpy-module](https://github.com/nutti/fake-bpy-module). If your version has none, `bpy` stays untyped, never typed by another version | Yes |
+| `powershell` | `-Mode Lint` | PSScriptAnalyzer 1.25.0, for your user | Yes, once |
+
+- **How GDScript works:** with the first `.gd` file of a session, a Godot editor of its own starts without a window, on a free port of this PC, with settings of its own. It never uses, changes or closes an editor that you opened, and doesn't touch
+  the editor connection above. It stops with the session, or after 30 minutes without a question. It took 685 MB of memory in a tiny game, plus about 210 MB for the bridge, for each session.
+- **Two sessions or worktrees** each get their own, so they can't mix up files. The setup is per folder and isn't in Git: run `Setup` in each new worktree. In a session above several games, the game of the file counts; `GODOTKIT_LSP_PROJECT` names one if you want only that.
+- **An error that looks wrong or old:** old results are thrown away, but an error that Claude has already seen can't be taken back from it. `verify.ps1 -Mode Quick` decides, for Python the `pyright` command, for a Blender script `asset.ps1`. Never change right code because of an old message. If it stays wrong, start a new session.
+  A new `class_name` is learned when a file that uses it is edited or saved; that takes a few seconds, because Godot has to start again.
+- **What it doesn't know:** native extensions aren't loaded, so their classes look unknown. A misspelt method on one of your own typed objects isn't an error for Godot's language server. Searching symbols in the whole project, implementations and call lists aren't in Godot 4.8's server. Scenes, resources and shaders aren't covered.
+- **Without it** everything else works as before: Claude searches files, `api.ps1` looks up the engine, `verify.ps1` checks. All modes but `Setup` work offline.
+- **Doctor's states:** `configured`, `running`, `idle` (a session is open, Godot isn't started), `off`, `missing`, `degraded` (works in part, and says what is missing), `wrong project`, `failed`. The log of a session is in `%LOCALAPPDATA%\GodotKit\lsp`.
+- **Exit codes:** 0 fine, `Lint` also with warnings. 1 something failed or is missing, or `Lint` found errors. 2 it could not run. 3 nothing failed, but something is degraded, or `Smoke` skipped a step.
+- **Where it writes:** `.claude/settings.local.json` of the folder, which Git ignores, Claude's plugin list, and `%LOCALAPPDATA%\GodotKit`. For `blender` also a link in `.godot/godotkit`, and a `pyproject.toml` if the folder has no Pyright settings; if it has, it shows you the line to add. Godot makes missing `.uid` and `.import` files, as always.
+  Nothing of it gets into an export. `Remove` leaves whatever was there before, or is still used by another folder; PSScriptAnalyzer and Pyright of your own always stay.
 
 ## API lookups
 
@@ -281,6 +318,8 @@ They also work without Claude. Godot is found through `-Godot`, `$env:GODOT`, `C
 | `scripts/check.ps1 -Project <dir>` | The Quick part alone, as before. |
 | `scripts/api.ps1 -Class <name> -Member <name>` | Looks up the installed Godot's API in half a second. See "API lookups". |
 | `scripts/blender-api.ps1 -Type\|-Operator\|-Node\|-Symbol <name>` | The same for the installed Blender, and `-CheckScript` for scripts. Optional. |
+| `scripts/intelligence.ps1 -Mode <mode>` | Sets up, checks and removes code intelligence, and lints PowerShell. See "Code intelligence". |
+| `scripts/gdscript-lsp.ps1` | Connects Claude Code to a Godot language server of its own. Claude Code starts it; you don't. |
 | `scripts/bench.gd` | Frame-time percentiles for a scene, with a warning when frame pacing would spoil the numbers. |
 | `scripts/shot.gd` | PNGs of a scene at any resolution, so Claude can look before commenting on visuals. |
 | `scripts/android-doctor.ps1 -Project <dir>` | Lists what is missing for an Android export. Read-only. |
@@ -325,12 +364,14 @@ claude --plugin-dir C:\Dev\GodotKit
 pwsh -File tests\verify.ps1          # after a change to verify.ps1 or what it uses, about a minute
 pwsh -File tests\new-game.ps1        # after a change to new-game.ps1 or templates, under a minute
 pwsh -File tests\api.ps1             # after a change to api.ps1, blender-api.ps1 or what they use, under a minute
+pwsh -File tests\intelligence.ps1    # after a change to intelligence.ps1, gdscript-lsp.ps1 or lsp-frames.ps1, about a minute
+pwsh -File scripts\intelligence.ps1 -Mode Lint     # changed PowerShell files
 pwsh -File tests\devtools.ps1        # after a change to the addon, devtools.ps1, play.ps1 or capture.ps1, about a minute
 pwsh -File tests\devtools-android.ps1 -Avd <emulator>     # the phone side of it, about four minutes
 pwsh -File tests\asset.ps1           # after a change to asset.ps1 or what it uses, about a minute and a half; needs Blender
 ```
 
-All of them build throwaway projects in the temp folder. Most of `api.ps1` needs neither engine; without one, its part is listed as `SKIP`. For the `verify.ps1` cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.
+All of them build throwaway projects in the temp folder. Most of `api.ps1` and `intelligence.ps1` needs no engine; without one, its part is listed as `SKIP`. For the `verify.ps1` cases with the real frameworks, add `-Gut <addons\gut folder>` and `-GdUnit <addons\gdUnit4 folder>`; without them they are listed as `SKIP`.
 Raise `version` in `.claude-plugin/plugin.json` with each release.
 
 After updating GUT or gdUnit4 (written for GUT 9.7.1 and gdUnit4 6.2.3), run `tests\verify.ps1` with both options above. GodotKit relies on these parts of them, some of them private:
@@ -343,7 +384,7 @@ After updating GUT or gdUnit4 (written for GUT 9.7.1 and gdUnit4 6.2.3), run `te
 
 If the error tracking changes, tests that provoke errors on purpose start to fail. If a status is renamed, a skipped test could count as passed, so don't skip the run with the real frameworks.
 
-When Blender is upgraded, run `tests\api.ps1` and `tests\asset.ps1`: `scripts/blender/run_asset.py` is written for Blender 5.3 and its glTF exporter 5.3.43.
-When Godot is upgraded, run all suites, also with the frameworks, and recheck: the SDK package list in `android-doctor.ps1`, the GUT version in
+When Blender is upgraded, run `intelligence.ps1 -Mode Setup -Feature blender` again where you use it, and `tests\api.ps1` and `tests\asset.ps1`: `scripts/blender/run_asset.py` is written for Blender 5.3 and its glTF exporter 5.3.43.
+When Godot is upgraded, run all suites, also with the frameworks, and `intelligence.ps1 -Mode Smoke`, and recheck: the SDK package list in `android-doctor.ps1`, the GUT version in
 `skills/game-verify/references/testing.md`, the path and version in both `CLAUDE.md` files, and godot-ai (`$Version` in `mcp-setup.ps1`, the tool notes in `runtime.md`). Google Play facts in
 `skills/game-release/references/play-store.md` are dated December 2026.

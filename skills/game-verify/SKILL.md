@@ -23,7 +23,7 @@ Pick the one mode that answers the question, and read only its reference.
 
 ## Tools
 - Health check and tests: `pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Quick|Test|Full`. For Test and Full: `-Target <test file>`, and
-  `-RequireTests` once the game has tests. Godot exits 0 even when scripts are broken, so read this result and not Godot's exit code. A `SKIP` or `NONE` stage isn't a pass.
+  `-RequireTests` once the game has tests. Godot exits 0 even when scripts are broken, so read this result and not Godot's exit code. A `SKIP` or `NONE` stage isn't a pass. If the language server (LSP) says something else about a file, this result counts.
 - Benchmark a scene: `<godot> --headless --path <dir> --fixed-fps 60 --disable-vsync --script "${CLAUDE_PLUGIN_ROOT}/scripts/bench.gd" -- --scene=res://x.tscn --frames=600`.
   Drop `--headless` to include rendering.
 - Screenshot: `<godot> --path <dir> --resolution 540x1200 --fixed-fps 60 --script "${CLAUDE_PLUGIN_ROOT}/scripts/shot.gd" -- --scene=res://x.tscn --frames=30 --out=<project>/.godot/godotkit/shots/<name>`, then

@@ -30,6 +30,7 @@ Files and scripts first. Use MCP only for what they can't show: running game sta
 
 ## Code
 - Before an engine call you aren't sure of, or after an error that names one: `pwsh -NoProfile -File "C:\Dev\GodotKit\scripts\api.ps1" -Class Node -Member add_child` (or `-Signal`, `-Search <word>`). It has this Godot's own signatures. Not for calls you know.
+- If the LSP tool answers for `.gd` files, find definitions and references with it before reading whole files. An error from it that doesn't fit the saved file is old: `verify.ps1 -Mode Quick` decides. Never change right code to silence it.
 - Rules and simulation in plain classes with seeded randomness; scenes present the result.
 - Tuning values in `@export`. No new autoloads, managers or event buses without a specific need.
 

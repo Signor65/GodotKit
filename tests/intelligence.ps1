@@ -298,8 +298,8 @@ $groups = [ordered]@{
 		Assert 'any case of the path' ([bool]$answer.result) "$($answer.error.message)"; [void](Stop-LspClient $c)
 	}
 	'prepared: setup and removal' = {
-		$bin = New-Tools; $exe = New-StandIn 'godot'
-		$env2 = @{ PATH = "$bin;$env:SystemRoot\System32;$(Split-Path (Get-Command git).Source)"; GODOT = $exe; BLENDER_EXE = "$dir\none.exe"; UV_TOOL_DIR = "$dir\uv" }
+		$bin = New-Tools; $exe = New-StandIn 'godot'; $modeller = New-StandIn 'blender'
+		$env2 = @{ PATH = "$bin;$env:SystemRoot\System32;$(Split-Path (Get-Command git).Source)"; GODOT = $exe; BLENDER_EXE = $modeller; UV_TOOL_DIR = "$dir\uv" }
 		$game = "$dir\My G$([char]0xE4)me [1]"; New-Game $game @{ '.claude\settings.json' = '{ "enabledPlugins": { "csharp-lsp@claude-plugins-official": false } }' }
 		$shot = { (Get-ChildItem -LiteralPath $game -Recurse -File -Force | Sort-Object FullName | ForEach-Object { "$($_.FullName)=$((Get-FileHash -LiteralPath $_.FullName).Hash)" }) -join "`n" }
 		$clean = & $shot
@@ -334,6 +334,7 @@ $groups = [ordered]@{
 		Copy-Item "$root\standin.exe" "$bin\pyright-langserver.exe"; [void](Tool '-Mode', 'Setup', '-Project', $game, '-Feature', 'python'); [void](Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'python')
 		Assert 'a Pyright that was there before stays' ((State 'pyright') -eq 'kept' -and (Test-Path "$bin\pyright-langserver.exe")) $out
 		Assert 'claude fails: said, exit 1, and not written down as done' ((Tool @('-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') @{ STANDIN_CLAUDE = 'fail' }) -eq 1 -and $out -match 'it broke' -and (Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and (State 'gdscript') -eq 'off') $out
+		Assert 'none of this started Blender or Godot' (-not (Get-Notes $modeller) -and -not (Get-Notes $exe))
 		Assert 'no claude: missing' ((Tool @('-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') @{ PATH = "$env:SystemRoot\System32" }) -eq 1 -and (State 'gdscript') -eq 'missing') $out
 	}
 	'prepared: Blender versions' = {

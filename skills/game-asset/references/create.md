@@ -36,6 +36,7 @@ library around it. A helper shared by several assets may be a module in the same
 - `UNKNOWN (inconclusive)`, in JSON `conclusive: false`: the data never has such names (panels, `bpy.app`, `bpy.data...`, `gpu`, `bpy_extras`, sockets of node groups), so it doesn't mean that Blender lacks them. Look in the official docs
   or try it. "Not checked" from `-CheckScript` is the same: neither right nor wrong.
 - Exit code 3: run the command that the answer gives (once per Blender version, a few seconds). One question per call.
+- If Pyright checks `.py` files here, its types may be missing or incomplete for this Blender: this lookup and `-Mode inspect` count, not its complaints about `bpy`.
 
 ## Shape
 1. **Silhouette first.** Block out the large forms and look at the sheet. At actual size (the strip below the four views), can you tell what it is and where

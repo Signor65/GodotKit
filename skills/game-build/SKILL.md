@@ -17,7 +17,7 @@ Read a reference only when the task touches it:
 | Task | Read |
 | :- | :- |
 | New project | `${CLAUDE_SKILL_DIR}/references/new-project.md` |
-| Scene structure, state ownership, signals, resources, GDScript or 4.8 pitfalls, an engine call to look up | `${CLAUDE_SKILL_DIR}/references/godot.md` |
+| Scene structure, state ownership, signals, resources, GDScript or 4.8 pitfalls, an engine call to look up, using the language server | `${CLAUDE_SKILL_DIR}/references/godot.md` |
 | Grids, falling material, timestep, determinism, threads, native code | `${CLAUDE_SKILL_DIR}/references/simulation.md` |
 | Touch input, screen sizes, app lifecycle, back button, saves | `${CLAUDE_SKILL_DIR}/references/mobile.md` |
 

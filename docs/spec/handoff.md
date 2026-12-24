@@ -1,4 +1,4 @@
-# Handoff (2026-12-23)
+# Handoff (2026-12-24)
 
 `1-master-prompt.md` wins over `2-skill-specs.md` where they conflict. Usage is in the README.
 
@@ -34,6 +34,19 @@
   this game's and hold nothing else. Data of commands and events is copied. PowerShell 7.5 is now the minimum of every script that needs 7 (`ConvertFrom-Json -DateKind`); an older one is refused before anything happens. `check.ps1`, `verify.ps1` and the Android scripts still name no version. The installer's swap folder says whose it is; similar names are left alone.
   Form of captures: unchanged, still schema 1.
 - 2.5.2; the addon is 1.1.1. A game with a class of its own called `Hud`, `Player`, `Clock` or like any other script or class of the addon broke the tools. All of those names in the addon now start with `Dev`, and `tests/devtools.ps1` runs its engine and window groups in a game that has the plain ones.
+- 2.6.0: code intelligence, all of it opt-in; the brief is `docs/GodotKit-Code-Intelligence.md`. `scripts/intelligence.ps1` (Setup, Doctor, Smoke, Lint, Remove) for GDScript, Python, Blender's types and PowerShell; a second plugin in
+  the marketplace, `godotkit-gdscript`, whose server is `scripts/gdscript-lsp.ps1`; `lsp-frames.ps1`; `new-game.ps1 -Intelligence`; a `pyproject.toml` for the kit's own Python; pointers in three skills and the games' `CLAUDE.md`. No new skill or hook.
+
+## GDScript bridge: what was looked at
+Claude Code 2.1.357 starts every language server over stdio, also one whose entry says `transport: socket`, and Godot's server only listens on a port, so something has to sit between.
+
+| Candidate | Result |
+| :- | :- |
+| `twaananen/claude-code-gdscript` 0.4.1, `58f421b8f4e1466a76bf21293900fe650888d31b`, MIT | Rejected. On Windows it ends at once with exit code 0 (it compares `import.meta.url` with a path; seen by running it), and some of its own tests fail. From its source: any open port in its registry is trusted, the first project found is used, and the Godot it starts is never stopped |
+| `Sods2/claude-code-gdscript-lsp` 1.0.0, `4cfd43bb7f60367b816e58188480130b8656119e`, MIT | Rejected from its source, not run. It connects to 127.0.0.1:6005 without checking whose editor that is, tries again without a limit, doesn't repeat `initialize`, takes shaders as GDScript, and needs a global `npm link` |
+| Own bridge, PowerShell | Chosen: no new runtime, nothing to download. One private editor for each session (`--headless --editor --recovery-mode`, random ports, its own `APPDATA`), in a job that Windows ends together with the bridge. No code of either project is in it |
+
+Updating: it uses the installed Godot. After a new Godot, or a new Claude Code that behaves differently, run `intelligence.ps1 -Mode Smoke` and `tests/intelligence.ps1`. Pyright and PSScriptAnalyzer have fixed versions at the top of `intelligence.ps1`.
 
 ## Validated
 | What | How | Result |
@@ -87,8 +100,19 @@
 | The other suites (2.5.1) | `tests/verify.ps1` with the real frameworks, `tests/api.ps1`, `tests/new-game.ps1`, `tests/asset.ps1` | Pass: 70 runs, 217 checks, all starters, 141 checks. With all of them at once, one Godot died at the start of an import (exit `0xC06D007F`, no output); `tests/verify.ps1` alone passed |
 | `tests/devtools-android.ps1` (2.5.1) | 23 checks again, now with every tick compared between phone and PC | Pass, under four minutes. The numbers of all ticks were the same on both |
 | `tests/devtools.ps1` (2.5.2) | The full suite after the renaming, then the engine and window groups again with a game class for each of the addon's plain names, 321 and 98 checks. The old addon doesn't load in such a game | Pass. The other suites and the Android one weren't run: nothing they cover changed |
+| `tests/intelligence.ps1` (2.6.0) | 140 checks in thirteen groups. Prepared: framing byte by byte, paths, a server that dies, hangs, is mute, serves another game or whose port was taken, setup and removal with stand-ins, stubs from a local package index (missing, wrong checksum, another Blender). Real: two worktrees, a third game and a second client at once, stale and real errors, a killed editor, a user's editor beside it with `verify.ps1` running, three starters with the real `claude`, Pyright with the real Blender, PSScriptAnalyzer | Pass, 52 s |
+| `intelligence.ps1` on this PC (2.6.0) | Setup, Doctor, Smoke and Lint for the kit | Python and PowerShell work. Blender 5.3.1 is `degraded`: there is no `fake-bpy-module-5.3` on PyPI, so `bpy` is untyped here. Real 5.2 stubs found wrong attributes in a trial. Lint: no errors in 31 files, 136 warnings, most of them older |
+| Memory of the language server (2.6.0) | An almost empty game, 0, 10 and 35 s after the first result | Editor 684 MB working set, 634 MB private, steady; bridge 204 to 219 MB |
+| Setup in a game with the user's real Claude settings (2.6.0) | `new-game.ps1 -Intelligence`, Setup again, Doctor, Smoke, Remove; global settings, plugin lists and ledger compared before and after | Pass; the same as before |
+| The other suites (2.6.0) | `tests/verify.ps1` 55 runs, without the real frameworks (nothing they use changed); `tests/api.ps1` 217 checks, `tests/asset.ps1` 141, `tests/devtools.ps1`, `tests/new-game.ps1` | Pass. Two checks of `tests/asset.ps1` failed first, because `intelligence.ps1` mentions Blender; it is now the one named exception |
 
 ## Findings
+- Godot's language server sends one result without a version for each text it gets, in order, so counting tells which text a result is about. Claude Code drops results with an older version, but doesn't take back an error that it has already shown.
+- A process started from the Store version of PowerShell leaves all job objects, so a child has to be put into the job by its handle. The console build of Godot starts a second process; the bridge starts the other build.
+- The language server learns a new `class_name` only from a scan of the files, which a headless editor doesn't repeat. The bridge restarts it once for each new class.
+- `pyrightconfig.json` ends up in an export with "all resources", `pyproject.toml` doesn't.
+- PSScriptAnalyzer fails at random when it runs in several runspaces of one process.
+- PowerShell reads the output of `git` in the console's code page, which spoils names that aren't ASCII.
 - GUT ignores engine errors in `before_all`, `after_each` and autoloads, and reports a test that fails and then calls `pending()` as pending. gdUnit4 ignores `push_error` and engine errors by default.
   `scripts/runners/` asks each framework which errors its tests claimed, and `verify.ps1` fails on the rest. They read framework internals, so recheck them when a framework is updated (list in the README): if that breaks,
   expected errors are reported as failures, not the other way round.
@@ -144,6 +168,8 @@
   package `com.example.sandemonium`. Its first playable version is in, with the in-game tools 1.1.1; what was measured and what is open is in its `docs/playtest.md`. Not tried on a phone yet.
 
 ## Not verified
+- Code intelligence in a live Claude Code session, with a real edit and a real lookup. The plugin loads in the real `claude`, and the bridge was tested with a client that speaks as Claude Code does. The error that Claude has already seen is the part that only a session shows.
+- Code intelligence with C# or native extensions, with another Godot than 4.8, in a big game (time and memory), and Blender types with published stubs for 5.3.
 - The in-game tools on a physical phone: touch feel, frame cost, a real keyboard app. On iOS, on the web and in C# games.
 - The tools' operations through a live godot-ai session. Its own wrapper for `game_eval` was used to call them in a running game, without the server.
 - Replays of games with rigid bodies: only the tolerance and the wording were tested, with prepared data. Within a tolerance a replay never says `FIXED`.
