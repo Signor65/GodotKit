@@ -128,8 +128,6 @@ configuration changes.
 
 Do not uninstall or globally disable existing plugins.
 
-Do not break existing ERP development workflows.
-
 Do not modify unrelated repositories.
 
 Do not modify global configuration without explicit approval.
@@ -445,9 +443,6 @@ Confirm that trivial requests do not automatically trigger:
 - Pull requests.
 - Full test suites.
 - Unrelated documentation updates.
-
-Confirm that existing ERP development repositories retain
-their previous behaviour.
 
 Report any configuration changes that require a new Claude
 Code session before taking effect.

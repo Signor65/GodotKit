@@ -189,4 +189,3 @@ Updating: it uses the installed Godot. After a new Godot, or a new Claude Code t
 - Rigged characters beyond one bone, and baked textures. Blender versions other than 5.3.1. Publishing to a network drive, and from two PCs at once.
 - A release AAB, a physical phone, real performance, touch, haptics and sound.
 - Status bar, chat sidebar, notifications and herdr in an interactive session.
-- ERP repo behaviour: no ERP Git repo was found under `C:\Dev`. Gitflow and Superpowers still show as enabled in `status-bar`.
