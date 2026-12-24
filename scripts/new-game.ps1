@@ -11,6 +11,7 @@
   -Git         git init
   -Plugin      add the GodotKit skills to this game (claude plugin, project scope)
   -DevTools    add the in-game development tools: tuning, scenarios, capture and replay (devtools.ps1). Release exports leave them out.
+  -Intelligence  let Claude look up definitions, references and errors through Godot's own language server (intelligence.ps1). Works offline too.
   -Editor      connect Claude to the open Godot editor (mcp-setup.ps1). Close Godot first, and use a normal terminal.
   Exit codes: 0 done, 1 the game is there but an extra failed, 2 nothing was created.
 .EXAMPLE
@@ -26,6 +27,7 @@ param(
 	[switch]$Git,
 	[switch]$Plugin,
 	[switch]$DevTools,
+	[switch]$Intelligence,
 	[switch]$Editor
 )
 
@@ -156,6 +158,7 @@ if ($Plugin) {
 	}
 }
 if ($DevTools) { Invoke-Extra 'development tools' "pwsh -File `"$kit\scripts\devtools.ps1`" -Project . -Install" { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\devtools.ps1" -Project . -Install } }
+if ($Intelligence) { Invoke-Extra 'code intelligence' "pwsh -File `"$kit\scripts\intelligence.ps1`" -Mode Setup -Project . -Feature gdscript" { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\intelligence.ps1" -Mode Setup -Project . -Feature gdscript } }
 if ($Editor) { Invoke-Extra 'editor connection' "pwsh -File `"$kit\scripts\mcp-setup.ps1`" -Project ." { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\mcp-setup.ps1" -Project . } }
 
 Write-Output "Check it: pwsh -File `"$kit\scripts\verify.ps1`" -Project `"$target`" -Mode Full"

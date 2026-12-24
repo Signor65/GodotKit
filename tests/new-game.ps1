@@ -57,6 +57,11 @@ try {
 	try { $code = New-Game '-Project', $wide, '-Name', 'Say "Hi" \ & $1', '-PackageId', 'com.godotkit.wide', '-Template', '2d-landscape', '-Git', '-Plugin', '-Editor' } finally { $env:PATH = $path }
 	Assert 'empty folder accepted; a failing extra keeps the game and says how to repeat it' ($code -eq 1 -and (Test-Path "$wide\project.godot") -and (Test-Path "$wide\.git") -and $out -match 'FAILED: editor connection.*mcp-setup' -and $out -match 'Done: GodotKit skills') $out
 	Assert '  plugin commands use project scope' ((Get-Content "$root\claude.txt" -Raw) -match 'marketplace add .*moved kit.* --scope project' -and (Get-Content "$root\claude.txt" -Raw) -match 'install godotkit@godotkit --scope project')
+	Assert '  code intelligence only when asked for' ((Get-Content "$root\claude.txt" -Raw) -notmatch 'godotkit-gdscript' -and $out -notmatch 'code intelligence') $out
+	# This claude says yes and does nothing: the setup looks for itself. With a real one: tests/intelligence.ps1
+	$known = "$root\Known Game"; $own = $env:LOCALAPPDATA; $env:PATH = "$root\bin;$path"; $env:LOCALAPPDATA = "$root\local"
+	try { $code = New-Game '-Project', $known, '-PackageId', 'com.godotkit.known', '-Intelligence' } finally { $env:PATH = $path; $env:LOCALAPPDATA = $own }
+	Assert '  -Intelligence that did not take: exit 1, the game stays, and the command to repeat it' ($code -eq 1 -and (Test-Path "$known\project.godot") -and $out -match 'FAILED: code intelligence.*intelligence\.ps1.* -Mode Setup -Project .* -Feature gdscript') $out
 	$deep = "$root\Deep Game"
 	Assert '3d-mobile created, with its own scene' ((New-Game '-Project', $deep, '-PackageId', 'com.godotkit.deep', '-Template', '3d-mobile') -eq 0 -and (Get-Content "$deep\main.tscn" -Raw) -match 'type="Node3D"') $out
 	foreach ($dir in $wide, $deep) { $text = Get-Content "$dir\project.godot" -Raw; Assert "  $(Split-Path $dir -Leaf): 1280x720, landscape" ($text -match 'viewport_width=1280' -and $text -match 'viewport_height=720' -and $text -match 'orientation=0') }

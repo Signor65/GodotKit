@@ -368,7 +368,7 @@ function Test-Gdscript([string]$Temp) {
 	if (-not (Find-Godot $Godot)) { Add-Item 'gdscript' 'skipped' 'Godot not found'; return }
 	$game = $Project
 	if (-not $given) {
-		$game = "$Temp\Smoke Gäme"
+		$game = "$Temp\Smoke G$([char]0xE4)me"  # paths with spaces and more than ASCII are common
 		[void][IO.Directory]::CreateDirectory($game)
 		[IO.File]::WriteAllText("$game\project.godot", "config_version=5`n`n[application]`n`nconfig/name=`"Smoke`"`nconfig/features=PackedStringArray(`"4.8`")`n")
 		[IO.File]::WriteAllText("$game\rules.gd", "class_name SmokeRules`nextends RefCounted`n`nfunc double_it(value: int) -> int:`n`treturn value * 2`n")
@@ -457,20 +457,21 @@ function Test-Powershell {
 function Invoke-Lint {
 	$module = Find-Analyzer
 	if (-not $module) { Stop-Setup 'PSScriptAnalyzer is not installed, so nothing was checked: -Mode Setup -Feature powershell' }
-	$top = "$(& git -C $Project rev-parse --show-toplevel 2>$null)".Replace('/', '\')
-	if (-not $top) { Stop-Setup "$Project is not in a Git repository" }
-	function Read-Git([string[]]$Arguments) {
-		$psi = [System.Diagnostics.ProcessStartInfo]::new((Get-Command git -CommandType Application | Select-Object -First 1).Source)
-		foreach ($argument in @('-C', $top) + $Arguments) { $psi.ArgumentList.Add($argument) }
-		$psi.RedirectStandardOutput = $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false; $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+	# Through a process of its own: Git writes UTF-8, and the console's code page would spoil names that aren't ASCII
+	function Read-Git([string[]]$Arguments, [string]$In = $top, [switch]$Try) {
+		$psi = [System.Diagnostics.ProcessStartInfo]::new((Get-Command git -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source)
+		foreach ($argument in @('-C', $In) + $Arguments) { $psi.ArgumentList.Add($argument) }
+		$psi.RedirectStandardOutput = $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false; $psi.StandardOutputEncoding = $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
 		$git = [System.Diagnostics.Process]::Start($psi)
 		$notes = $git.StandardError.ReadToEndAsync()  # about line ends, mostly
 		$text = $git.StandardOutput.ReadToEnd(); $git.WaitForExit()
-		if ($git.ExitCode) { Stop-Setup "git $($Arguments -join ' '): $($notes.Result)" }
+		if ($git.ExitCode) { if ($Try) { return }; Stop-Setup "git $($Arguments -join ' '): $($notes.Result)" }
 		return $text.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
 	}
-	[void](& git -C $top rev-parse --verify -q HEAD)
-	$names = if ($Full -or $LASTEXITCODE) { Read-Git 'ls-files', '-z', '--cached', '--others', '--exclude-standard' }
+	$top = "$(Read-Git 'rev-parse', '--show-toplevel' $Project -Try)".Trim().Replace('/', '\')
+	if (-not $top) { Stop-Setup "$Project is not in a Git repository" }
+	$committed = Read-Git 'rev-parse', '--verify', '-q', 'HEAD' -Try
+	$names = if ($Full -or -not $committed) { Read-Git 'ls-files', '-z', '--cached', '--others', '--exclude-standard' }
 	else { @(Read-Git 'diff', '--name-only', '-z', '--diff-filter=d', 'HEAD') + @(Read-Git 'ls-files', '-z', '--others', '--exclude-standard') }
 	$files = @($names | Where-Object { $_ -match '\.(ps1|psm1|psd1)$' } | Select-Object -Unique | Where-Object { [IO.File]::Exists("$top\$_") })
 	$scope = if ($Full) { 'in the repository' } else { 'changed' }
@@ -484,7 +485,12 @@ function Invoke-Lint {
 			try { Invoke-ScriptAnalyzer -Path ([WildcardPattern]::Escape("$top\$name")) @with -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ file = $name; line = [int]$_.Line; severity = "$($_.Severity)"; rule = $_.RuleName; message = $_.Message } } }
 			catch { [pscustomobject]@{ file = $name; line = 0; severity = 'Error'; rule = 'AnalyzerFailed'; message = $_.Exception.Message } }
 		})
-	foreach ($one in $found) { Add-Item "$($one.file):$($one.line)" $(if ($one.severity -match 'Error') { 'error' } else { $one.severity.ToLowerInvariant() }) "$($one.rule): $($one.message.Split("`n")[0])" @{ file = $one.file; line = $one.line; rule = $one.rule } }
+	# One line for each rule in a file: rules about style tend to repeat
+	foreach ($group in $found | Group-Object file, rule | Sort-Object { $_.Group[0].severity -notmatch 'Error' }, Name) {
+		$one = $group.Group[0]
+		$lines = @($group.Group.line | Sort-Object -Unique)
+		Add-Item "$($one.file):$(($lines | Select-Object -First 8) -join ',')$(if ($lines.Count -gt 8) { ',...' })" $(if ($one.severity -match 'Error') { 'error' } else { $one.severity.ToLowerInvariant() }) "$($one.rule): $($one.message.Split("`n")[0])" @{ file = $one.file; lines = $lines; rule = $one.rule }
+	}
 	$errors = @($found | Where-Object severity -match 'Error').Count
 	Add-Item 'lint' $(if ($errors) { 'failed' } elseif ($found) { 'warnings' } else { 'clean' }) "$($files.Count) file(s) ${scope}: $errors error(s), $($found.Count - $errors) other(s)$(if ($with.Settings) { ', with PSScriptAnalyzerSettings.psd1' })"
 }

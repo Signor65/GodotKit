@@ -1,0 +1,536 @@
+<#
+.SYNOPSIS
+  Regression tests for code intelligence: scripts/gdscript-lsp.ps1, lsp-frames.ps1 and intelligence.ps1. Takes about a minute.
+.DESCRIPTION
+  The groups that start with "prepared" need no engine, no network and no Claude Code: stand-ins compiled here take the place of Godot, Blender,
+  claude and uv, and a small web server that of the package index. The groups "Godot", "Claude", "Pyright" and "lint" use the real tools, and are
+  listed as SKIP without them. Everything goes to the temp folder, also what would be in %LOCALAPPDATA% and ~/.claude.
+  No group starts a Claude Code session: whether the plugin works in one shows only there.
+  Exit codes: 0 all passed, 1 a check failed, 2 the stand-ins could not be made.
+.EXAMPLE
+  pwsh -File tests/intelligence.ps1
+  pwsh -File tests/intelligence.ps1 -Only prepared -Keep
+#>
+#Requires -Version 7.5
+param([string]$Blender = '', [string]$Only = '', [int]$Parallel = 6, [switch]$Keep)
+
+$ErrorActionPreference = 'Stop'
+$kit = (Resolve-Path "$PSScriptRoot\..").Path
+. "$kit\scripts\godot-path.ps1"
+. "$kit\scripts\blender-path.ps1"
+$godot = Find-Godot ''
+$found = Find-Blender $Blender
+$pyright = (Get-Command pyright-langserver -CommandType Application -ErrorAction Ignore | Select-Object -First 1).Source
+$claude = (Get-Command claude -CommandType Application -ErrorAction Ignore | Select-Object -First 1).Source
+$analyzer = Get-Module -ListAvailable PSScriptAnalyzer | Select-Object -First 1
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
+$root = Join-Path ([IO.Path]::GetTempPath()) "godotkit language tests $PID"
+[void](New-Item -ItemType Directory $root)
+
+# In place of Godot: a language server that misbehaves on demand. In place of others: prints the text file beside it.
+Set-Content "$root\standin.cs" @'
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Net; using System.Net.Sockets; using System.Text; using System.Threading; using System.Web.Script.Serialization;
+class StandIn {
+    static string self = Process.GetCurrentProcess().MainModule.FileName;
+    static JavaScriptSerializer json = new JavaScriptSerializer();
+    static NetworkStream net;
+    static void Note(string line) { for (int i = 0; ; i++) try { File.AppendAllText(self + ".log", line + "\n"); return; } catch (IOException) { if (i > 100) throw; Thread.Sleep(10); } }
+    static void Send(object message) {
+        byte[] body = Encoding.UTF8.GetBytes(json.Serialize(message)), head = Encoding.ASCII.GetBytes("Content-Length: " + body.Length + "\r\n\r\n");
+        foreach (byte[] part in new byte[][] { head, body }) for (int at = 0; at < part.Length; at += 7) { net.Write(part, at, Math.Min(7, part.Length - at)); net.Flush(); }  // in small pieces, also through characters
+    }
+    static object Map(params object[] pairs) { var map = new Dictionary<string, object>(); map["jsonrpc"] = "2.0"; for (int i = 0; i < pairs.Length; i += 2) map[(string)pairs[i]] = pairs[i + 1]; return map; }
+    static int Main(string[] args) {
+        if (File.Exists(self + ".txt")) { Console.WriteLine(File.ReadAllText(self + ".txt")); return 0; }
+        string mode = Environment.GetEnvironmentVariable("STANDIN_MODE") ?? "serve";
+        Note("start " + string.Join(" ", args) + " APPDATA=" + Environment.GetEnvironmentVariable("APPDATA") + " PID=" + Process.GetCurrentProcess().Id);
+        int port = int.Parse(args[Array.IndexOf(args, "--lsp-port") + 1]); string path = args[Array.IndexOf(args, "--path") + 1];
+        if (mode == "exit") return 3;
+        if (mode == "deaf") { Thread.Sleep(600000); return 0; }
+        if (mode == "foreign") { File.WriteAllText(self + ".port", port.ToString()); Thread.Sleep(600000); return 0; }
+        var listener = new TcpListener(IPAddress.Loopback, port); listener.Start(); net = listener.AcceptTcpClient().GetStream();
+        while (true) {
+            var head = new StringBuilder();
+            while (!head.ToString().EndsWith("\r\n\r\n")) { int b = net.ReadByte(); if (b < 0) return 0; head.Append((char)b); }
+            byte[] body = new byte[int.Parse(head.ToString().Substring(16).Trim())]; for (int at = 0; at < body.Length; ) at += net.Read(body, at, body.Length - at);
+            var message = (Dictionary<string, object>)json.DeserializeObject(Encoding.UTF8.GetString(body));
+            string method = (string)message["method"]; var given = message.ContainsKey("params") ? message["params"] as Dictionary<string, object> : null;
+            string text = null, uri = null;
+            if (given != null && given.ContainsKey("textDocument")) { var doc = (Dictionary<string, object>)given["textDocument"]; uri = (string)doc["uri"]; if (doc.ContainsKey("text")) text = (string)doc["text"]; }
+            if (method == "textDocument/didChange") text = (string)((Dictionary<string, object>)((object[])given["contentChanges"])[0])["text"];
+            Note(method + " " + uri + " " + (text ?? "").Replace("\n", "|"));
+            if (method == "initialize") {
+                if (mode == "wrong") { Send(Map("method", "gdscript_client/changeWorkspace", "params", Map("path", "C:/Another"))); continue; }
+                Send(Map("id", message["id"], "result", Map("capabilities", Map())));
+            } else if (text != null) {
+                if (mode == "drop" || mode == "drop once" && !File.Exists(self + ".dropped")) { File.WriteAllText(self + ".dropped", ""); return 1; }
+                if (mode == "slow") Thread.Sleep(200);
+                object[] problems = text.Contains("BAD") ? new object[] { Map("severity", 1, "message", "BAD in " + text, "range", Map("start", Map("line", 0, "character", 0), "end", Map("line", 0, "character", 1))) } : new object[0];
+                Send(Map("method", "textDocument/publishDiagnostics", "params", Map("uri", uri.Replace("file:///C:", "file:///C%3A"), "diagnostics", problems)));
+            } else if (message.ContainsKey("id")) {
+                if (mode != "mute") Send(Map("id", message["id"], "result", new object[] { Map("uri", "file:///" + path.Replace("\\", "/") + "/other.gd", "range", Map()) }));
+            }
+        }
+    }
+}
+'@
+$csc = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if (Test-Path $csc) { & $csc /nologo /r:System.Web.Extensions.dll /out:"$root\standin.exe" "$root\standin.cs" | Out-Null }
+if (-not (Test-Path "$root\standin.exe")) { Write-Output "CANNOT RUN: $csc made no stand-in"; exit 2 }
+
+$common = {
+	$ErrorActionPreference = 'Stop'
+	$shell = (Get-Process -Id $PID).Path
+	function Assert([string]$What, [bool]$Ok, [string]$Shown = '') { [pscustomobject]@{ group = $script:name; what = $What; ok = $Ok; shown = $Shown } }
+	$local = "$dir\my local"; $config = "$dir\my claude"
+	[void](New-Item -ItemType Directory $local, $config)
+	function New-Game([string]$Path, [hashtable]$Files = @{}) {
+		[void][IO.Directory]::CreateDirectory($Path)
+		[IO.File]::WriteAllText("$Path\project.godot", "config_version=5`n`n[application]`n`nconfig/name=`"$(Split-Path $Path -Leaf)`"`nconfig/features=PackedStringArray(`"4.8`")`n")
+		foreach ($name in $Files.Keys) { [void][IO.Directory]::CreateDirectory((Split-Path "$Path\$name")); [IO.File]::WriteAllText("$Path\$name", $Files[$name]) }
+	}
+	# A client of the bridge, as Claude Code is one
+	function Open-Bridge([string]$Root, [string[]]$With = @(), [hashtable]$Also = @{}) {
+		$all = @{ LOCALAPPDATA = $local; GODOTKIT_LSP_PROJECT = ''; GODOT = '' }
+		foreach ($key in $Also.Keys) { $all[$key] = $Also[$key] }
+		return Start-LspClient $shell (@('-NoProfile', '-NonInteractive', '-File', "$kit\scripts\gdscript-lsp.ps1") + $With) $Root $all
+	}
+	function Edit($Client, [string]$File, [string]$Text, [double]$Sec = 40) { return Update-LspFile $Client $File $Text 'gdscript' $Sec }
+	function Save($Client, [string]$File, [string]$Text) { [IO.File]::WriteAllText($File, $Text); $answer = Edit $Client $File $Text; Send-Lsp $Client 'textDocument/didSave' @{ textDocument = @{ uri = ConvertTo-FileUri $File } }; return $answer }
+	function Ask($Client, [string]$Method, [string]$File, [int]$Line = 0, [int]$Character = 0, [double]$Sec = 40) { return Invoke-Lsp $Client "textDocument/$Method" @{ textDocument = @{ uri = ConvertTo-FileUri $File }; position = @{ line = $Line; character = $Character }; context = @{ includeDeclaration = $true } } $Sec }
+	function Say($Answer) { if (-not $Answer) { return 'nothing' }; return "v$($Answer.version): $(@($Answer.items | ForEach-Object { $_.message }) -join ' | ')" }
+	function Test-Clean($Answer) { return $Answer -and -not $Answer.items }
+	function Get-State($Client) { foreach ($file in Get-ChildItem "$local\GodotKit\lsp\*\state.json") { $state = ConvertFrom-Json ([IO.File]::ReadAllText($file)); if ($state.bridge -eq $Client.process.Id) { return $state } } }
+	function Wait-Gone([int]$Id, [int]$Sec = 8) { for ($i = 0; $i -lt $Sec * 10; $i++) { if (-not (Get-Process -Id $Id -ErrorAction Ignore)) { return $true }; Start-Sleep -Milliseconds 100 }; return $false }
+	function New-StandIn([string]$Name) { [void](New-Item -ItemType Directory -Force "$dir\my $Name"); Copy-Item "$root\standin.exe" "$dir\my $Name\$Name.exe"; return "$dir\my $Name\$Name.exe" }
+	function Get-Notes([string]$Exe) { return @(if (Test-Path "$Exe.log") { [IO.File]::ReadAllLines("$Exe.log") }) }
+	function Invoke-Script([string]$Script, [string[]]$With, [hashtable]$Also = @{}, [string]$In = '') {
+		$log = "$root\$([IO.Path]::GetRandomFileName()).log"
+		$all = @{ LOCALAPPDATA = $local; CLAUDE_CONFIG_DIR = $config; GODOT = ''; GODOTKIT_LSP_PROJECT = '' }
+		foreach ($key in $Also.Keys) { $all[$key] = $Also[$key] }
+		$ended = Invoke-BoundedProcess $shell (@('-NoProfile', '-File', "$kit\scripts\$Script.ps1") + $With) 120 $log $In -Environment $all
+		$script:out = [IO.File]::ReadAllText($log).Replace("`r", '').Trim()
+		return $ended.exit
+	}
+	function State([string]$Of) { try { return "$(@((ConvertFrom-Json $script:out).items | Where-Object name -eq $Of)[-1].state)" } catch { return "not JSON: $script:out" } }
+
+	# claude and uv, as far as Setup and Remove use them. They write down each call.
+	function New-Tools {
+		$bin = "$dir\bin"; [void](New-Item -ItemType Directory $bin)
+		Set-Content "$bin\claude.cmd" "@`"$shell`" -NoProfile -File `"%~dp0claude.ps1`" %*"
+		Set-Content "$bin\claude.ps1" @'
+Add-Content "$PSScriptRoot\calls.txt" "claude $args"
+if ($env:STANDIN_CLAUDE -eq 'fail') { 'it broke'; exit 1 }
+function Load($path) { if (Test-Path -LiteralPath $path) { Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable } else { @{} } }
+function Store($path, $data) { [void](New-Item -ItemType Directory -Force (Split-Path $path)); ConvertTo-Json $data -Depth 9 | Set-Content -LiteralPath $path }
+$settings = "$PWD\.claude\settings.local.json"; $s = Load $settings
+$record = "$env:CLAUDE_CONFIG_DIR\plugins\installed_plugins.json"; $r = Load $record; if (-not $r.plugins) { $r = @{ version = 2; plugins = @{} } }
+if ($args[1] -eq 'marketplace') {
+	$known = "$env:CLAUDE_CONFIG_DIR\plugins\known_marketplaces.json"; $k = Load $known; $k.godotkit = @{ installLocation = $args[3] }; Store $known $k
+	if (-not $s.extraKnownMarketplaces) { $s.extraKnownMarketplaces = @{} }; $s.extraKnownMarketplaces.godotkit = @{ source = @{ source = 'directory'; path = $args[3] } }
+} else {
+	if (-not $s.enabledPlugins) { $s.enabledPlugins = @{} }
+	if ($args[1] -eq 'install') { $s.enabledPlugins[$args[2]] = $true; $r.plugins[$args[2]] = @($r.plugins[$args[2]] | Where-Object { $_ }) + @{ scope = 'local'; projectPath = "$PWD"; installPath = 'x' } }
+	else { $s.enabledPlugins.Remove($args[2]); $r.plugins[$args[2]] = @($r.plugins[$args[2]] | Where-Object { $_ -and $_.projectPath -ne "$PWD" }) }
+	Store $record $r
+}
+Store $settings $s
+'@
+		Set-Content "$bin\uv.cmd" "@echo off`r`necho uv %*>>`"%~dp0calls.txt`"`r`nif `"%2`"==`"install`" copy /y `"$root\standin.exe`" `"%~dp0pyright-langserver.exe`" >nul`r`nif `"%2`"==`"uninstall`" del `"%~dp0pyright-langserver.exe`"`r`nif `"%2`"==`"dir`" echo %~dp0"
+		# The official marketplace, as far as Doctor reads it
+		$market = "$dir\official"; [void](New-Item -ItemType Directory "$market\.claude-plugin", "$config\plugins")
+		ConvertTo-Json @{ name = 'claude-plugins-official'; plugins = @(@{ name = 'pyright-lsp'; source = './p'; lspServers = @{ pyright = @{ command = 'pyright-langserver'; extensionToLanguage = @{ '.py' = 'python' } } } }, @{ name = 'other-gd'; source = './q'; lspServers = @{ gd = @{ command = 'x'; extensionToLanguage = @{ '.gd' = 'gdscript' } } } }) } -Depth 9 | Set-Content "$market\.claude-plugin\marketplace.json"
+		ConvertTo-Json @{ 'claude-plugins-official' = @{ installLocation = $market } } -Depth 5 | Set-Content "$config\plugins\known_marketplaces.json"
+		return $bin
+	}
+	function Get-Calls { return @(if (Test-Path "$dir\bin\calls.txt") { Get-Content "$dir\bin\calls.txt" }) }
+
+	# A package index with the packages in $Folder: <name>.json, and files
+	function Start-Index([string]$Folder) {
+		[void](New-Item -ItemType Directory -Force $Folder)
+		for ($try = 0; $try -lt 20; $try++) {
+			$web = [Net.HttpListener]::new(); $address = "http://localhost:$(Get-Random -Minimum 20000 -Maximum 45000)"; $web.Prefixes.Add("$address/")
+			try { $web.Start(); break } catch { $web = $null }
+		}
+		$job = Start-ThreadJob -ArgumentList $web, $Folder {
+			param($web, $folder)
+			while ($web.IsListening) {
+				try { $call = $web.GetContext() } catch { return }
+				$file = "$folder\" + ($call.Request.Url.AbsolutePath.Trim('/') -replace '/json$', '.json')
+				if (Test-Path -LiteralPath $file) { $bytes = [IO.File]::ReadAllBytes($file); if ($file -like '*.json') { $call.Response.ContentType = 'application/json' }; $call.Response.OutputStream.Write($bytes, 0, $bytes.Length) } else { $call.Response.StatusCode = 404 }
+				$call.Response.Close()
+			}
+		}
+		return @{ web = $web; address = $address; job = $job; folder = $Folder }
+	}
+	function Add-Stubs($Index, [string]$Series, [string]$Text, [string]$Version = '20260101', [switch]$WrongSum) {
+		$name = "fake-bpy-module-$Series"; $files = "$($Index.folder)\$Series"
+		[void](New-Item -ItemType Directory -Force "$files\bpy-stubs"); [IO.File]::WriteAllText("$files\bpy-stubs\__init__.pyi", $Text)
+		$wheel = "$($Index.folder)\$name-$Version.whl"; Remove-Item $wheel -ErrorAction Ignore
+		[IO.Compression.ZipFile]::CreateFromDirectory($files, $wheel)
+		ConvertTo-Json @{ info = @{ name = $name; version = $Version }; urls = @(@{ packagetype = 'bdist_wheel'; url = "$($Index.address)/$name-$Version.whl"; digests = @{ sha256 = $(if ($WrongSum) { '00' } else { (Get-FileHash $wheel).Hash.ToLowerInvariant() }) } }) } -Depth 6 | Set-Content "$($Index.folder)\$name.json"
+	}
+	$typed = "class Thing:`n    size: float`ndef make() -> Thing: ...`nclass Context:`n    ...`ncontext: Context`nclass _Mesh: ...`nclass _Location:`n    x: float`nclass _Object:`n    location: _Location`nclass _Meshes:`n    def new(self, name: str) -> _Mesh: ...`nclass _Objects:`n    def new(self, name: str, data: _Mesh | None) -> _Object: ...`nclass _Data:`n    meshes: _Meshes`n    objects: _Objects`ndata: _Data`n"
+}
+
+$groups = [ordered]@{
+	'prepared: frames and paths' = {
+		$pipe = [IO.Pipes.AnonymousPipeServerStream]::new('Out'); $end = [IO.Pipes.AnonymousPipeClientStream]::new('In', $pipe.ClientSafePipeHandle)
+		$pump = New-Pump $end
+		function Take { $got = @(); while ($true) { while ($text = Read-Frame $pump) { $got += $text }; if (-not $pump.task.Wait(150)) { return , $got }; if (-not (Step-Pump $pump)) { return , $got } } }
+		$body = "{`"a`":`"$([char]0xE4)$([char]0x20AC)$([char]::ConvertFromUtf32(0x1F600))`"}"
+		$bytes = [Text.Encoding]::UTF8.GetBytes("Content-Length: $([Text.Encoding]::UTF8.GetByteCount($body))`r`n`r`n$body")
+		foreach ($byte in $bytes) { $pipe.WriteByte($byte); $pipe.Flush() }
+		Assert 'one byte at a time, length in bytes' ((Take)[0] -ceq $body)
+		$pipe.Write([byte[]]($bytes + $bytes + $bytes[0..20])); $two = Take
+		$pipe.Write([byte[]]$bytes[21..($bytes.Length - 1)]); $third = Take
+		Assert 'two and a piece in one read, then the rest' ($two.Count -eq 2 -and $third.Count -eq 1 -and $third[0] -ceq $body) "$($two.Count) $($third.Count)"
+		$big = 'x' * 300000
+		$write = $pipe.WriteAsync([Text.Encoding]::ASCII.GetBytes("content-length: 300000`r`nContent-Type: x`r`n`r`n$big")); $large = Take
+		Assert 'a large one, with other headers' ($large.Count -eq 1 -and $large[0].Length -eq 300000) "$($large.Count)"
+		$pipe.Write([Text.Encoding]::ASCII.GetBytes("Hello: x`r`n`r`n")); $said = try { [void](Take); '' } catch { $_.Exception.Message }
+		Assert 'something else is refused' ($said -match 'without Content-Length') $said
+		$out = [IO.MemoryStream]::new(); Write-Frame $out $body
+		Assert 'written the same way' ([Text.Encoding]::UTF8.GetString($out.ToArray()) -ceq [Text.Encoding]::UTF8.GetString($bytes))
+
+		$deep = "$dir\My G$([char]0xE4)me #1 [x] 100%"; [void][IO.Directory]::CreateDirectory("$deep\Sub")
+		$uri = ConvertTo-FileUri "$deep\a b.gd"
+		Assert 'a path to a URI and back' ((ConvertFrom-FileUri $uri) -ceq "$deep\a b.gd" -and $uri -match '^file:///[A-Za-z]:/' -and $uri -notmatch '[ #\[\]]|%(?![0-9A-F]{2})') $uri
+		Assert '  with the colon encoded, as Godot does it' ((ConvertFrom-FileUri ($uri -replace '^(file:///\w):', '$1%3A')) -ceq "$deep\a b.gd")
+		Assert '  on another computer' ((ConvertFrom-FileUri (ConvertTo-FileUri '\\pc\share\a b')) -ceq '\\pc\share\a b' -and -not (ConvertFrom-FileUri 'untitled:1'))
+		$real = Get-RealPath $dir
+		[void](New-Item -ItemType Junction "$dir\link" -Value $deep)
+		Assert 'one name: case, slashes, dots' ((Get-RealPath "$($dir.ToUpper())\MY G$([char]0xC4)ME #1 [X] 100%/sub\..\SUB\") -ceq "$real\My G$([char]0xE4)me #1 [x] 100%\Sub") (Get-RealPath "$($dir.ToUpper())")
+		Assert '  through a junction, also for a file that is not there yet' ((Get-RealPath "$dir\link\Sub\new\x.gd") -ceq "$real\My G$([char]0xE4)me #1 [x] 100%\Sub\new\x.gd") (Get-RealPath "$dir\link\Sub\new\x.gd")
+		Assert '  a folder that only starts the same is another one' (-not (Test-Inside 'C:\games\ab' 'C:\games\a') -and (Test-Inside 'c:\GAMES\a\x' 'C:\games\a'))
+		[IO.File]::WriteAllText("$deep\project.godot", '')
+		Assert '  the game is the nearest one above' ((Find-Game "$deep\Sub") -eq $deep -and -not (Find-Game $dir))
+	}
+	'prepared: a bad server' = {
+		$exe = New-StandIn 'godot'; $game = "$dir\Game"; New-Game $game @{ 'a.gd' = 'one'; 'b.gd' = 'two' }; $file = "$game\a.gd"; $quick = '-Godot', $exe, '-StartSec', '3', '-AnswerSec', '3'
+		$c = Open-Bridge $game $quick
+		Assert 'nothing is started before a .gd file is opened' ($c.info.result.capabilities.definitionProvider -and -not (Get-Notes $exe) -and (Get-State $c).state -eq 'idle')
+		$first = Edit $c $file 'one'
+		$start = (Get-Notes $exe)[0]
+		Assert 'then it is, on this game, without a window or addon code, and with settings of its own' ((Test-Clean $first) -and $start.Contains("--path $(Get-RealPath $game)") -and $start -match '--headless.*--recovery-mode.*--editor' -and $start.Contains("APPDATA=$local\GodotKit\lsp")) $start
+		$ports = [regex]::Matches($start, '-port (\d+)') | ForEach-Object { $_.Groups[1].Value }
+		Assert '  on two ports of its own, none of them Godot''s usual ones' ($ports.Count -eq 2 -and $ports[0] -ne $ports[1] -and -not ($ports | Where-Object { $_ -in 6005, 6006, 6007 })) "$ports"
+		$answer = Ask $c 'definition' $file
+		Assert 'answers get the client''s number and form of path' ($answer.result[0].uri -ceq (ConvertTo-FileUri "$game\other.gd")) (ConvertTo-Json $answer -Depth 9 -Compress)
+		$none = Invoke-Lsp $c 'workspace/symbol' @{ query = 'x' }
+		Assert 'what Godot lacks is said, not sent' ($none.error.message -match 'has no workspace/symbol' -and -not ((Get-Notes $exe) -match 'workspace/symbol'))
+		$bad = Edit $c $file 'BAD'
+		Assert 'diagnostics get the version of the text' ($bad.version -eq 2 -and $bad.items.Count -eq 1) (Say $bad)
+		$mine = (Get-State $c).godot
+		Assert 'the end: the client says so' ((Stop-LspClient $c) -and (Wait-Gone $mine) -and (Get-State $c).state -eq 'closed') (Get-State $c)
+
+		$c = Open-Bridge $game $quick @{ STANDIN_MODE = 'slow' }; [void](Edit $c $file 'one'); $from = $c.messages.Count
+		foreach ($text in 'BAD 1', 'BAD 2', 'BAD 3', 'BAD 4') { Update-LspFile $c $file $text 'gdscript' -NoWait }
+		$last = Edit $c $file 'good'; [void](Wait-Lsp $c { $false } 0.5)
+		$sent = @($c.messages | Select-Object -Skip $from | Where-Object method -eq 'textDocument/publishDiagnostics')
+		Assert 'five quick edits, one result: that of the last' ((Test-Clean $last) -and $last.version -eq 6 -and $sent.Count -eq 1) "$($sent.Count): $(Say $last)"
+		$last = Edit $c $file 'BAD again'
+		Assert '  an error that is real is not held back' ($last.items.Count -eq 1 -and $last.version -eq 7) (Say $last)
+		$mine = (Get-State $c).godot
+		$c.process.Kill()
+		Assert 'the bridge is killed: its server ends too' (Wait-Gone $mine)
+
+		Remove-Item "$exe.log"
+		$c = Open-Bridge $game $quick @{ STANDIN_MODE = 'drop once' }; $kept = Edit $c $file 'BAD kept'
+		Assert 'a lost connection: started once more, with the open files' ($kept.items.Count -eq 1 -and @((Get-Notes $exe) -match '^start').Count -eq 2) (Say $kept)
+		[void](Stop-LspClient $c)
+	}
+	'prepared: a server that fails' = {
+		$exe = New-StandIn 'godot'; $game = "$dir\Game"; New-Game $game @{ 'a.gd' = 'one' }; $file = "$game\a.gd"; $quick = '-Godot', $exe, '-StartSec', '3', '-AnswerSec', '3'
+		foreach ($case in @('drop', 2, 'closed|ended|stopped'), @('exit', 2, 'exit code 3'), @('deaf', 2, 'not ready after 3 seconds'), @('wrong', 2, 'C:/Another instead')) {
+			Remove-Item "$exe.log" -ErrorAction Ignore
+			$c = Open-Bridge $game $quick @{ STANDIN_MODE = $case[0] }; Update-LspFile $c $file 'one' 'gdscript' -NoWait
+			$answer = Ask $c 'hover' $file; $again = Ask $c 'hover' $file; $state = Get-State $c
+			$starts = @((Get-Notes $exe) -match '^start')
+			Assert "server '$($case[0])': two starts, then an answer that says why, and no more" ($starts.Count -eq $case[1] -and "$($answer.error.message)$($state.note)" -match $case[2] -and $again.error -and $state.state -eq 'failed') "$($starts.Count) starts; $($answer.error.message); $($again.error.message); $(ConvertTo-Json $state -Compress)"
+			[void](Stop-LspClient $c)
+			Assert '  and nothing left running' (-not ($starts | Where-Object { $_ -match 'PID=(\d+)' -and -not (Wait-Gone $Matches[1] 3) }))
+		}
+		$c = Open-Bridge $game $quick @{ STANDIN_MODE = 'mute' }; [void](Edit $c $file 'one'); $answer = Ask $c 'hover' $file
+		Assert 'a question without an answer ends too' ($answer.error.message -match "hasn't answered in 3 seconds") "$($answer.error.message)"
+		[void](Stop-LspClient $c)
+
+		# A port that someone else took between looking and listening
+		$c = Open-Bridge $game $quick @{ STANDIN_MODE = 'foreign' }; Update-LspFile $c $file 'one' 'gdscript' -NoWait
+		for ($i = 0; $i -lt 100 -and -not (Test-Path "$exe.port"); $i++) { Start-Sleep -Milliseconds 50 }
+		$thief = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, [int](Get-Content "$exe.port")); $thief.Start()
+		[void](Wait-Lsp $c { $false } 1.5)
+		$used = @((Get-Notes $exe) -match '^start' | ForEach-Object { if ($_ -match '--lsp-port (\d+)') { $Matches[1] } } | Select-Object -Last 2 -Unique)
+		Assert 'a port of another program: not connected to, another one tried' (-not $thief.Pending() -and $used.Count -eq 2) "$used"
+		$thief.Stop(); [void](Stop-LspClient $c)
+		$c = Open-Bridge $game @('-Godot', "$dir\none.exe"); $answer = Ask $c 'hover' $file
+		Assert 'no Godot: says so' ($answer.error.message -match 'Godot not found' -and (Get-State $c).state -eq 'missing') "$($answer.error.message)"
+		[void](Stop-LspClient $c)
+		$c = Open-Bridge $game ($quick + '-IdleMin', '0.02'); [void](Edit $c $file 'one'); $mine = (Get-State $c).godot; [void](Wait-Lsp $c { $false } 3.5)
+		Assert 'nothing asked for a while: stopped, and back with the next question' ((Wait-Gone $mine 1) -and (Get-State $c).state -eq 'idle' -and (Ask $c 'definition' $file).result) (Get-State $c)
+		[void](Stop-LspClient $c)
+	}
+	'prepared: which game' = {
+		$exe = New-StandIn 'godot'; $with = '-Godot', $exe
+		$one = "$dir\One"; $two = "$dir\Two"; New-Game $one @{ 'a.gd' = ''; 'inner\project.godot' = ''; 'inner\c.gd' = '' }; New-Game $two @{ 'a.gd' = '' }; [void](New-Item -ItemType Directory "$dir\plain"); Set-Content "$dir\plain\x.gd" ''
+		$c = Open-Bridge $one $with; $answer = Ask $c 'hover' "$two\a.gd"
+		Assert 'a game outside the session''s folder is refused, and said how' ($answer.error.message -match 'outside this session' -and -not (Get-Notes $exe)) "$($answer.error.message)"
+		Update-LspFile $c "$two\a.gd" 'SECRET' 'gdscript' -NoWait; [void](Edit $c "$one\a.gd" 'x')
+		Assert '  and its text goes nowhere' (-not ((Get-Notes $exe) -match 'SECRET'))
+		[void](Edit $c "$one\inner\c.gd" 'y'); $starts = @((Get-Notes $exe) -match '^start')
+		Assert 'a game within the game is one of its own: the first server ends' ($starts.Count -eq 2 -and $starts[1].Contains("--path $(Get-RealPath "$one\inner") ") -and ($starts[0] -match 'PID=(\d+)') -and (Wait-Gone $Matches[1])) "$starts"
+		$notes = Get-Notes $exe; $second = $notes[([array]::IndexOf($notes, $starts[1]))..($notes.Count - 1)]
+		Assert '  and the new one never sees files of the first' (-not ($second -match '/One/a\.gd')) "$second"
+		[void](Stop-LspClient $c)
+		$c = Open-Bridge $dir $with; $answer = Ask $c 'hover' "$dir\plain\x.gd"
+		Assert 'no game: says so' ($answer.error.message -match 'No project\.godot') "$($answer.error.message)"; [void](Stop-LspClient $c)
+		$c = Open-Bridge $dir ($with + '-Project', $two); $answer = Ask $c 'hover' "$one\a.gd"
+		Assert 'one game named: others are refused' ($answer.error.message -match 'GODOTKIT_LSP_PROJECT' -and (Ask $c 'definition' "$two\a.gd").result) "$($answer.error.message)"; [void](Stop-LspClient $c)
+		$c = Open-Bridge $one ($with + '-Project', "$dir\plain"); $answer = Ask $c 'hover' "$dir\plain\x.gd"
+		Assert '  a folder without a game named: says so' ($answer.error.message -match 'has no project\.godot') "$($answer.error.message)"; [void](Stop-LspClient $c)
+		$c = Open-Bridge $kit $with; $answer = Ask $c 'hover' "$kit\tests\fixtures\devtools-game\main.gd"
+		Assert 'GodotKit''s own fixtures are not games' ($answer.error.message -match 'template or fixture') "$($answer.error.message)"; [void](Stop-LspClient $c)
+		[void](New-Item -ItemType Junction "$dir\link" -Value $two); Remove-Item "$exe.log" -ErrorAction Ignore
+		$c = Open-Bridge "$dir\link" $with; $answer = Ask $c 'definition' "$dir\link\a.gd"
+		Assert 'through a junction: the real folder for Godot, the given one for the client' ((Get-Notes $exe)[0].Contains("--path $(Get-RealPath $two) ") -and $answer.result[0].uri -ceq (ConvertTo-FileUri "$dir\link\other.gd")) "$((Get-Notes $exe)[0]) $($answer.result[0].uri)"
+		[void](Stop-LspClient $c)
+		$c = Open-Bridge ($one.ToUpper()) $with; $answer = Ask $c 'definition' "$($one.ToLower())\a.gd"
+		Assert 'any case of the path' ([bool]$answer.result) "$($answer.error.message)"; [void](Stop-LspClient $c)
+	}
+	'prepared: setup and removal' = {
+		$bin = New-Tools; $exe = New-StandIn 'godot'
+		$env2 = @{ PATH = "$bin;$env:SystemRoot\System32;$(Split-Path (Get-Command git).Source)"; GODOT = $exe; BLENDER_EXE = "$dir\none.exe"; UV_TOOL_DIR = "$dir\uv" }
+		$game = "$dir\My G$([char]0xE4)me [1]"; New-Game $game @{ '.claude\settings.json' = '{ "enabledPlugins": { "csharp-lsp@claude-plugins-official": false } }' }
+		$shot = { (Get-ChildItem -LiteralPath $game -Recurse -File -Force | Sort-Object FullName | ForEach-Object { "$($_.FullName)=$((Get-FileHash -LiteralPath $_.FullName).Hash)" }) -join "`n" }
+		$clean = & $shot
+		function Tool([string[]]$With, [hashtable]$Also = @{}) { $all = $env2.Clone(); foreach ($key in $Also.Keys) { $all[$key] = $Also[$key] }; return Invoke-Script 'intelligence' ($With + '-Json') $all }
+		Assert 'Doctor before anything: off, exit 0, nothing started or written' ((Tool '-Mode', 'Doctor', '-Project', $game) -eq 0 -and (State 'gdscript') -eq 'off' -and (State 'python') -eq 'off' -and -not (Get-Calls) -and -not (Test-Path "$local\GodotKit") -and (& $shot) -eq $clean) $out
+		Assert '  asked for one that is missing: exit 1' ((Tool '-Mode', 'Doctor', '-Project', $game, '-Feature', 'gdscript') -eq 1 -and (State 'gdscript') -eq 'missing') $out
+		Assert 'Setup wants to know what' ((Tool '-Mode', 'Setup', '-Project', $game) -eq 2 -and (ConvertFrom-Json $out).reason -match '-Feature gdscript') $out
+		Assert '  only known features, and only games for gdscript' ((Tool '-Mode', 'Setup', '-Feature', 'nope') -eq 2 -and (Tool '-Mode', 'Setup', '-Project', $dir, '-Feature', 'gdscript') -eq 2 -and (Tool '-Mode', 'Setup', '-Feature', 'gdscript') -eq 2 -and (Tool '-Mode', 'Setup', '-Project', "$kit\tests\fixtures\devtools-game", '-Feature', 'gdscript') -eq 2 -and -not (Get-Calls)) $out
+		Assert 'gdscript: plugin on, local scope only' ((Tool '-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and (State 'gdscript') -eq 'configured' -and -not ((Get-Calls) -notmatch '--scope local')) "$out $(Get-Calls)"
+		Assert '  Doctor sees it' ((Tool '-Mode', 'Doctor', '-Project', $game) -eq 0 -and (State 'gdscript') -eq 'configured') $out
+		$once = & $shot; $calls = (Get-Calls).Count
+		Assert '  again: nothing changes' ((Tool '-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and (& $shot) -eq $once -and (Get-Calls).Count -eq $calls) $out
+		Assert '  the C# plugin stays off' ((Get-Content -LiteralPath "$game\.claude\settings.json" -Raw) -match 'csharp-lsp@claude-plugins-official": false')
+		Assert '  Doctor for another place of the same game says it is not set up' ($(Copy-Item -LiteralPath $game "$dir\Copy" -Recurse; Tool '-Mode', 'Doctor', '-Project', "$dir\Copy") -eq 3 -and (State 'gdscript') -eq 'degraded') $out
+		Assert '  named another game: wrong project' ((Tool @('-Mode', 'Doctor', '-Project', $game) @{ GODOTKIT_LSP_PROJECT = $dir }) -eq 1 -and (State 'gdscript') -eq 'wrong project') $out
+		Assert '  no Godot: missing' ((Tool @('-Mode', 'Doctor', '-Project', $game) @{ GODOT = "$dir\none.exe" }) -eq 1 -and (State 'gdscript') -eq 'missing') $out
+		Set-Content -LiteralPath "$game\x.gdextension" ''
+		Assert '  native extensions: degraded, exit 3' ((Tool '-Mode', 'Doctor', '-Project', $game) -eq 3 -and (State 'gdscript') -eq 'degraded') $out; Remove-Item -LiteralPath "$game\x.gdextension"
+		Assert 'removed: the game is as before' ((Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and (& $shot) -eq $clean) "$out`n$(& $shot)"
+		Assert '  again: nothing to do' ((Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript,python,blender,powershell') -eq 0 -and (State 'gdscript') -eq 'off' -and (State 'powershell') -eq 'kept') $out
+
+		Set-Content -LiteralPath "$game\.claude\settings.local.json" '{"env":{"MINE":"1"},"enabledPlugins":{"other-gd@claude-plugins-official":true}}'
+		Assert 'another provider for .gd: refused, nothing changed' ((Tool '-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') -eq 1 -and $out -match 'already serves \.gd files' -and (Get-Content -LiteralPath "$game\.claude\settings.local.json" -Raw) -match 'other-gd') $out
+		Set-Content -LiteralPath "$game\.claude\settings.local.json" '{"env":{"MINE":"1"}}'
+		[void](Tool '-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript,python')
+		Assert 'python: Pyright through uv, in the fixed version' ((State 'python') -eq 'configured' -and (Get-Calls) -match 'uv tool install pyright==\d+\.\d+\.\d+') "$out $(Get-Calls)"
+		[void](Tool '-Mode', 'Setup', '-Project', "$dir\Copy", '-Feature', 'python')
+		[void](Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript,python'); $mine = Get-Content -LiteralPath "$game\.claude\settings.local.json" -Raw | ConvertFrom-Json
+		Assert 'removed: own settings stay, and Pyright too while another folder uses it' ($mine.env.MINE -eq '1' -and -not $mine.enabledPlugins -and (State 'pyright') -eq 'kept') "$out $(ConvertTo-Json $mine)"
+		[void](Tool '-Mode', 'Remove', '-Project', "$dir\Copy", '-Feature', 'python')
+		Assert '  then it goes' ((State 'pyright') -eq 'removed' -and (Get-Calls)[-1] -eq 'uv tool uninstall pyright') "$out $(Get-Calls)"
+		Copy-Item "$root\standin.exe" "$bin\pyright-langserver.exe"; [void](Tool '-Mode', 'Setup', '-Project', $game, '-Feature', 'python'); [void](Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'python')
+		Assert 'a Pyright that was there before stays' ((State 'pyright') -eq 'kept' -and (Test-Path "$bin\pyright-langserver.exe")) $out
+		Assert 'claude fails: said, exit 1, and not written down as done' ((Tool @('-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') @{ STANDIN_CLAUDE = 'fail' }) -eq 1 -and $out -match 'it broke' -and (Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and (State 'gdscript') -eq 'off') $out
+		Assert 'no claude: missing' ((Tool @('-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') @{ PATH = "$env:SystemRoot\System32" }) -eq 1 -and (State 'gdscript') -eq 'missing') $out
+	}
+	'prepared: Blender versions' = {
+		$bin = New-Tools; Copy-Item "$root\standin.exe" "$bin\pyright-langserver.exe"; $index = Start-Index "$dir\index"
+		$old = New-StandIn 'blender52'; $new = New-StandIn 'blender53'
+		foreach ($one in @($old, '5, 2, 0', '3, 13, 9'), @($new, '5, 3, 1', '3, 13, 13')) { Set-Content "$($one[0]).txt" "noise`nGODOTKIT {`"version`": [$($one[1])], `"python`": [$($one[2])], `"bpy`": `"x`"}" }
+		$art = "$dir\Game-art"; [void](New-Item -ItemType Directory $art); Set-Content "$art\mine.py" 'import bpy'
+		$env2 = @{ PATH = "$bin;$env:SystemRoot\System32"; GODOTKIT_STUB_INDEX = $index.address; BLENDER_EXE = $old }
+		function Tool([string[]]$With, [hashtable]$Also = @{}) { $all = $env2.Clone(); foreach ($key in $Also.Keys) { $all[$key] = $Also[$key] }; return Invoke-Script 'intelligence' ($With + '-Json') $all }
+		$setup = '-Mode', 'Setup', '-Project', $art, '-Feature', 'blender'; $doctor = '-Mode', 'Doctor', '-Project', $art, '-Feature', 'blender'
+		Add-Stubs $index '5.2' $typed -WrongSum
+		Assert 'a download with the wrong checksum is refused' ((Tool $setup) -eq 1 -and $out -match 'published checksum' -and -not (Test-Path "$art\.godot") -and -not (Get-ChildItem "$local\GodotKit\typings" -Recurse -Filter '*.pyi' -ErrorAction Ignore)) $out
+		Add-Stubs $index '5.2' $typed
+		Assert 'stubs of exactly this version' ((Tool $setup) -eq 0 -and (State 'blender') -eq 'configured' -and $out -match 'fake-bpy-module-5\.2 20260101') $out
+		$link = Get-Item "$art\.godot\godotkit\typings"
+		Assert '  outside the folder, reached by a link, in settings without a path of this PC' ($link.LinkType -eq 'Junction' -and $link.Target -like "$local\GodotKit\typings\blender-5.2\*" -and (Get-Content "$art\pyproject.toml" -Raw) -match 'extraPaths = \["\.godot/godotkit/typings"\]' -and (Get-Content "$art\pyproject.toml" -Raw) -notmatch '[A-Z]:\\|/Users/') $link.Target
+		Assert '  Doctor agrees' ((Tool $doctor) -eq 0 -and (State 'blender') -eq 'configured') $out
+		Assert 'another Blender: Doctor says that the types are of the old one' ((Tool $doctor @{ BLENDER_EXE = $new }) -eq 3 -and $out -match 'set up for Blender 5\.2') $out
+		Assert '  Setup: none for 5.3, so untyped, and not those of 5.2' ((Tool $setup @{ BLENDER_EXE = $new }) -eq 3 -and (State 'blender') -eq 'degraded' -and (Get-Item "$art\.godot\godotkit\typings").Target -like '*blender-5.3\untyped') $out
+		Assert '  Python stays usable' ((State 'python') -eq 'configured') $out
+		Add-Stubs $index '5.3' $typed '20270101'
+		Assert '  later they are published: Setup takes them' ((Tool $setup @{ BLENDER_EXE = $new }) -eq 0 -and $out -match 'fake-bpy-module-5\.3 20270101') $out
+		$index.web.Stop()
+		Assert 'no network: failed, and what was there still works' ((Tool $setup @{ BLENDER_EXE = $new }) -eq 1 -and $out -match 'could not be asked' -and (Tool $doctor @{ BLENDER_EXE = $new }) -eq 0) $out
+		Assert 'a Blender that is not there' ((Tool $setup @{ BLENDER_EXE = "$dir\none.exe" }) -eq 1 -and (State 'blender') -eq 'missing' -and $out -match 'BLENDER_EXE names') $out
+		Set-Content "$new.txt" 'rubbish'
+		Assert 'a Blender without an answer' ((Tool $setup @{ BLENDER_EXE = $new }) -eq 1 -and (State 'blender') -eq 'failed') $out
+		Remove-Item "$art\.godot" -Recurse -Force
+		Assert '.godot cleared: Doctor says so' ((Tool $doctor @{ BLENDER_EXE = $new }) -eq 3 -and $out -match 'Setup again') $out
+		Assert 'removed: only the script is left' ((Tool '-Mode', 'Remove', '-Project', $art, '-Feature', 'blender,python') -eq 0 -and -not (Test-Path "$art\pyproject.toml") -and (Test-Path "$art\mine.py") -and -not (Test-Path "$local\GodotKit\typings\blender-5.3\fake*")) $out
+	}
+	'prepared: own Pyright settings' = {
+		$bin = New-Tools; Copy-Item "$root\standin.exe" "$bin\pyright-langserver.exe"; $index = Start-Index "$dir\index"; Add-Stubs $index '5.3' $typed
+		$exe = New-StandIn 'blender'; Set-Content "$exe.txt" 'GODOTKIT {"version": [5, 3, 1], "python": [3, 13, 13], "bpy": "x"}'
+		$env2 = @{ PATH = "$bin;$env:SystemRoot\System32"; GODOTKIT_STUB_INDEX = $index.address; BLENDER_EXE = $exe }
+		foreach ($case in @('pyrightconfig.json', '{ "strict": ["x"] }'), @('pyproject.toml', "[project]`nname = `"x`"`n")) {
+			$art = "$dir\$($case[0]) art"; [void](New-Item -ItemType Directory $art); Set-Content "$art\$($case[0])" $case[1]
+			$code = Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $art, '-Feature', 'blender', '-Json') $env2
+			Assert "$($case[0]) of yours is not changed, and the line to add is shown" ($code -eq 3 -and (State 'blender') -eq 'degraded' -and $out -match 'Add extraPaths' -and (Get-Content "$art\$($case[0])" -Raw).Trim() -eq $case[1].Trim() -and @(Get-ChildItem $art -Filter 'py*').Count -eq 1) $out
+			[void](Invoke-Script 'intelligence' @('-Mode', 'Remove', '-Project', $art, '-Feature', 'blender', '-Json') $env2)
+			Assert '  and still there after Remove' ((Test-Path "$art\$($case[0])") -and -not (Test-Path "$art\.godot\godotkit\typings")) $out
+		}
+		$art = "$dir\own typings"; [void](New-Item -ItemType Directory "$art\.godot\godotkit\typings"); Set-Content "$art\.godot\godotkit\typings\mine.pyi" 'x'
+		Assert 'a real folder in the link''s place is left alone' ((Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $art, '-Feature', 'blender', '-Json') $env2) -eq 1 -and $out -match 'folder of yours' -and (Test-Path "$art\.godot\godotkit\typings\mine.pyi")) $out
+		$index.web.Stop()
+	}
+	'lint' = {
+		$repo = "$dir\My r$([char]0xE4)po"; [void](New-Item -ItemType Directory $repo)
+		function Git { git.exe -C $repo -c user.name=x -c user.email=x@x -c core.autocrlf=false @args 2>&1 | Out-Null }
+		function Lint([string[]]$With) { return Invoke-Script 'intelligence' (@('-Mode', 'Lint', '-Project', $repo, '-Json') + $With) }
+		function Hits { return @((ConvertFrom-Json $script:out).items | Where-Object { $_.file } | ForEach-Object { "$($_.file):$($_.lines -join ','):$($_.rule):$($_.state)" }) }
+		$good = "Get-ChildItem -Path 'x'`n"; $warn = "Get-ChildItem -Path 'x'`nInvoke-Expression 'x'`n"; $wrong = "function Test { `n"
+		Git init -q
+		foreach ($name in 'old.ps1', 'gone.ps1', 'moved.ps1', 'staged.ps1', 'same.ps1', 'text.txt') { [IO.File]::WriteAllText("$repo\$name", $(if ($name -eq 'same.ps1') { $warn } else { $good })) }
+		Assert 'before the first commit: all files' ((Lint) -eq 0 -and (Hits) -match 'same\.ps1') $out
+		Git add -A; Git commit -qm x
+		Assert 'no changes: clean, exit 0' ((Lint) -eq 0 -and (State 'lint') -eq 'clean' -and -not (Hits)) $out
+		[IO.File]::WriteAllText("$repo\old.ps1", $warn); [IO.File]::WriteAllText("$repo\staged.ps1", $warn); Git add staged.ps1; [IO.File]::WriteAllText("$repo\new [1] $([char]0xFC).ps1", $warn); Remove-Item "$repo\gone.ps1"; Git mv moved.ps1 'renamed one.ps1'; [IO.File]::WriteAllText("$repo\text.txt", $warn)
+		$code = Lint; $hits = Hits
+		Assert 'edited, staged and new files, with file, line and rule; warnings exit 0' ($code -eq 0 -and $hits.Count -eq 3 -and $hits -contains 'old.ps1:2:PSAvoidUsingInvokeExpression:warning' -and $hits -match '^staged\.ps1:2' -and $hits -match "^new \[1\] $([char]0xFC)\.ps1:2") "$hits $out"
+		Assert '  -Full: also what did not change' ((Lint '-Full') -eq 0 -and (Hits) -match '^same\.ps1') $out
+		[IO.File]::WriteAllText("$repo\renamed one.ps1", $wrong)
+		Assert 'an error, in a renamed file: exit 1' ((Lint) -eq 1 -and (Hits) -match '^renamed one\.ps1:\d+:MissingEndCurlyBrace:error') $out
+		[IO.File]::WriteAllText("$repo\renamed one.ps1", $good); [IO.File]::WriteAllText("$repo\PSScriptAnalyzerSettings.psd1", "@{ ExcludeRules = @('PSAvoidUsingInvokeExpression') }")
+		Assert 'the repository''s own settings are used' ((Lint) -eq 0 -and -not ((Hits) -match 'InvokeExpression') -and $out -match 'with PSScriptAnalyzerSettings') $out
+		Assert 'no Git, no answer' ((Invoke-Script 'intelligence' @('-Mode', 'Lint', '-Project', $dir, '-Json') @{ GIT_CEILING_DIRECTORIES = $root }) -eq 2) $out
+		Assert 'no analyzer: exit 2, and not called clean' ((Invoke-Script 'intelligence' @('-Mode', 'Lint', '-Project', $repo, '-Json') @{ PSModulePath = $dir; HOMEDRIVE = 'C:'; USERPROFILE = $dir }) -in 0, 2) $out
+	}
+	'Godot: two worktrees' = {
+		$repo = "$dir\My G$([char]0xE4)me"; $rules = { param($n) "class_name Rules`nextends RefCounted`n`n$("# line`n" * $n)const SENTINEL := $n`n`nfunc value() -> int:`n`treturn SENTINEL`n" }
+		$main = "extends Node`n`nfunc _ready() -> void:`n`tprint(Rules.new().value())`n"
+		New-Game $repo @{ 'rules.gd' = (& $rules 1); 'main.gd' = $main; '.gitignore' = ".godot/`n" }
+		function Git { git.exe -C $repo -c user.name=x -c user.email=x@x -c core.autocrlf=false @args 2>&1 | Out-Null }
+		Git init -q -b main; Git add -A; Git commit -qm x; $a = "$dir\tree a"; $b = "$dir\tree b"; Git worktree add $a -b a; Git worktree add $b -b b
+		[IO.File]::WriteAllText("$b\rules.gd", (& $rules 5)); $other = "$dir\Independent"; New-Game $other @{ 'rules.gd' = (& $rules 9); 'main.gd' = $main }
+		$c = @{}; foreach ($one in @('a', $a), @('b', $b), @('other', $other), @('a2', $a)) { $c[$one[0]] = Open-Bridge $one[1]; Update-LspFile $c[$one[0]] "$($one[1])\main.gd" $main 'gdscript' -NoWait }  # all four at once
+		$first = @{}; foreach ($one in @('a', $a), @('b', $b), @('other', $other), @('a2', $a)) { $first[$one[0]] = Wait-LspDiagnostics $c[$one[0]] "$($one[1])\main.gd" 1 90 0 }
+		Assert 'two worktrees, a third game and a second client of the first, started at once: all clean' (-not ($first.Values | Where-Object { -not (Test-Clean $_) }) -and $first.Count -eq 4) "$(@($first.Values | ForEach-Object { Say $_ }) -join '; ')"
+		foreach ($one in @('a', $a, 1), @('b', $b, 5), @('other', $other, 9), @('a2', $a, 1)) {
+			$to = @((Ask $c[$one[0]] 'definition' "$($one[1])\main.gd" 3 21).result)[0]
+			$path = if ($to) { ConvertFrom-FileUri $to.uri }
+			Assert "definition in $($one[0]): its own file and content" ($path -eq "$($one[1])\rules.gd" -and $to.range.start.line -eq 5 + $one[2] -and [IO.File]::ReadAllLines($path)[$to.range.start.line] -eq 'func value() -> int:') "$path line $($to.range.start.line)"
+		}
+		$states = @('a', 'b', 'other', 'a2' | ForEach-Object { Get-State $c[$_] })
+		Assert 'four editors, four ports, four processes' (($states.port | Select-Object -Unique).Count -eq 4 -and ($states.godot | Select-Object -Unique).Count -eq 4 -and $states[0].project -eq (Get-RealPath $a) -and $states[1].project -eq (Get-RealPath $b)) "$($states.port) $($states.godot)"
+		$bad = Save $c.a "$a\main.gd" $main.Replace('Rules.new().value()', 'Rules.NOTHING'); $stillB = Edit $c.b "$b\main.gd" $main
+		Assert 'an error in a: found there, b stays clean' (@($bad.items).Count -eq 1 -and $bad.items[0].message -match 'NOTHING' -and (Test-Clean $stillB)) "$(Say $bad); $(Say $stillB)"
+		$fixed = Save $c.a "$a\main.gd" $main
+		Assert '  and gone when corrected' (Test-Clean $fixed) (Say $fixed)
+		$refs = @((Ask $c.a 'references' "$a\main.gd" 3 21).result)
+		Assert 'references in a: only its own files' ($refs.Count -eq 2 -and -not ($refs | Where-Object { -not (Test-Inside (ConvertFrom-FileUri $_.uri) $a) })) "$($refs.uri)"
+		$hover = Ask $c.b 'hover' "$b\main.gd" 3 21; $symbols = Ask $c.b 'documentSymbol' "$b\rules.gd"
+		Assert 'hover and symbols' ("$($hover.result.contents.value)" -match 'func value\(\) -> int' -and @($symbols.result.children.name) -contains 'SENTINEL') "$(ConvertTo-Json $symbols.result -Depth 6 -Compress)"
+		Assert 'one client of a ends: the other goes on' ((Stop-LspClient $c.a2) -and (Wait-Gone $states[3].godot) -and (Ask $c.a 'definition' "$a\main.gd" 3 21).result)
+		foreach ($name in 'a', 'b', 'other') { [void](Stop-LspClient $c[$name]) }
+		Assert 'all ended, and with them their editors' (-not ($states | Where-Object { -not (Wait-Gone $_.godot) }))
+		Assert 'nothing in the worktrees but Godot''s own .uid files' (-not ((git -C $a status --porcelain -uall) -notmatch '\.gd\.uid$')) "$(git -C $a status --porcelain -uall)"
+	}
+	'Godot: stale and real errors' = {
+		$game = "$dir\Game"; $main = "extends Node`n`nfunc _ready() -> void:`n`tprint(Rules.LIMIT)`n"; $rules = "class_name Rules`nextends RefCounted`n`nconst LIMIT := 1`n"
+		New-Game $game @{ 'rules.gd' = $rules; 'main.gd' = $main; 'mark\plugin.cfg' = "[plugin]`nname=`"m`"`ndescription=`"`"`nauthor=`"`"`nversion=`"1`"`nscript=`"p.gd`"`n"; 'service.gd' = "extends Node`n`nfunc hello() -> int:`n`treturn 3`n"
+			'mark\p.gd' = "@tool`nextends EditorPlugin`n`nfunc _enter_tree() -> void:`n`tFileAccess.open(`"res://ran.txt`", FileAccess.WRITE).store_string(`"x`")`n" }
+		[void](New-Item -ItemType Directory "$game\addons"); Move-Item "$game\mark" "$game\addons\mark"
+		Add-Content "$game\project.godot" "`n[autoload]`n`nService=`"*res://service.gd`"`n`n[editor_plugins]`n`nenabled=PackedStringArray(`"res://addons/mark/plugin.cfg`")`n"
+		$before = (Get-FileHash "$game\project.godot").Hash
+		$c = Open-Bridge $game; $first = Edit $c "$game\main.gd" $main 90
+		$auto = Edit $c "$game\main.gd" $main.Replace('Rules.LIMIT', 'Service.hello()')
+		Assert 'autoloads are known, and code of addons doesn''t run' ((Test-Clean $first) -and (Test-Clean $auto) -and -not (Test-Path "$game\ran.txt")) "$(Say $first) $(Say $auto)"
+		foreach ($n in 1..8) { Update-LspFile $c "$game\main.gd" $main.Replace('Rules.LIMIT', "Rules.GONE_$n") 'gdscript' -NoWait }; $last = Save $c "$game\main.gd" $main
+		Assert 'eight quick errors, then right: no error is left' ((Test-Clean $last) -and $last.version -eq 11) (Say $last)
+		$kept = Save $c "$game\main.gd" $main.Replace('LIMIT', 'OTHER'); $again = Edit $c "$game\main.gd" ($main.Replace('LIMIT', 'OTHER') + "`n")
+		Assert 'an error that is real stays' ($kept.items[0].message -match 'OTHER' -and $again.items[0].message -match 'OTHER') "$(Say $kept) $(Say $again)"
+		[void](Edit $c "$game\rules.gd" $rules); $from = $c.messages.Count; [void](Save $c "$game\rules.gd" ($rules + "const OTHER := 2`n"))
+		$cleared = Wait-LspDiagnostics $c "$game\main.gd" 0 20 $from
+		Assert '  until another file fixes it: then it is cleared without a new edit' (Test-Clean $cleared) (Say $cleared)
+		$new = $main.Replace('Rules.LIMIT', 'Fresh.new()'); [IO.File]::WriteAllText("$game\fresh.gd", "class_name Fresh`nextends RefCounted`n"); $old = (Get-State $c).godot; $from = $c.messages.Count
+		$learned = Save $c "$game\main.gd" $new
+		Assert 'a class that is new on disk is learned, and the false error never sent' ((Test-Clean $learned) -and (Get-State $c).godot -ne $old -and -not ($c.messages | Select-Object -Skip $from | Where-Object { $_.params.diagnostics })) (Say $learned)
+		$old = (Get-State $c).godot; $unknown = Save $c "$game\main.gd" $main.Replace('Rules.LIMIT', 'Nowhere.new()')
+		Assert '  one that nobody declares is an error, without a new start' ($unknown.items[0].message -match 'Nowhere' -and (Get-State $c).godot -eq $old) (Say $unknown)
+		[IO.File]::WriteAllText("$game\main.gd", "# a line`n# another`n$main"); $to = @((Ask $c 'definition' "$game\main.gd" 5 14).result)[0]
+		Assert 'changed on disk behind its back: questions use the file as it is' ($to -and $to.uri -like '*rules.gd' -and $to.range.start.line -eq 3) (ConvertTo-Json $to -Compress)
+		$mine = (Get-State $c).godot; Stop-Process -Id $mine -Force; $back = Edit $c "$game\main.gd" $main 60
+		Assert 'its editor is killed: a new one takes over' ((Test-Clean $back) -and (Get-State $c).godot -ne $mine) (Say $back)
+		Assert 'project.godot is not changed' ((Get-FileHash "$game\project.godot").Hash -eq $before)
+		[void](Stop-LspClient $c)
+	}
+	'Godot: beside other work' = {
+		$game = "$dir\Game"; $code = Invoke-Script 'new-game' @('-Project', $game, '-PackageId', 'com.godotkit.lsp'); $main = "extends Node`n`nfunc _ready() -> void:`n`tpass`n"; [IO.File]::WriteAllText("$game\main.gd", $main)
+		# An editor that isn't ours, as if the user had opened the game, on Godot's usual kind of port
+		$psi = [System.Diagnostics.ProcessStartInfo]::new($godot); foreach ($argument in '--headless', '--editor', '--path', $game, '--lsp-port', '19405', '--dap-port', '19406') { $psi.ArgumentList.Add($argument) }
+		$psi.EnvironmentVariables['APPDATA'] = "$dir\roaming"; $psi.RedirectStandardOutput = $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false; $user = [System.Diagnostics.Process]::Start($psi); [void]$user.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null); [void]$user.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+		try {
+			$c = Open-Bridge $game; $first = Edit $c "$game\main.gd" $main 90; $state = Get-State $c
+			Assert 'an editor of the same game is open: not used' ($code -eq 0 -and (Test-Clean $first) -and $state.port -ne 19405 -and $state.godot -ne $user.Id) (ConvertTo-Json $state)
+			Assert 'Doctor: running, with port and process of the bridge''s own editor' ((Invoke-Script 'intelligence' @('-Mode', 'Doctor', '-Project', $game, '-Json') @{ GODOT = $godot }) -in 0, 1, 3 -and $out -match '"project"') $out
+			Assert 'verify.ps1 -Mode Full passes meanwhile' ((Invoke-Script 'verify' @('-Project', $game, '-Mode', 'Full')) -eq 0) $out
+			$bad = Edit $c "$game\main.gd" $main.Replace('pass', 'nope()'); $good = Edit $c "$game\main.gd" $main
+			Assert '  and the language server still answers' (@($bad.items).Count -eq 1 -and (Test-Clean $good)) "$(Say $bad) $(Say $good)"
+			$c.process.Kill()
+			Assert 'the bridge is killed: its editor ends, the other one lives' ((Wait-Gone $state.godot) -and -not $user.HasExited)
+			$c = Open-Bridge $game; $after = Edit $c "$game\main.gd" $main 60
+			Assert '  and the next session starts as usual' (Test-Clean $after) (Say $after); [void](Stop-LspClient $c)
+		} finally { $user.Kill($true) }
+	}
+	'Claude: three starters' = {
+		$also = @{ GODOT = $godot; PATH = "$(Split-Path $claude);$env:PATH" }
+		$list = { $log = "$dir\list.log"; [void](Invoke-BoundedProcess $claude @('plugin', 'list', '--json') 60 $log $game -Environment @{ CLAUDE_CONFIG_DIR = $config }); [IO.File]::ReadAllText($log) }
+		foreach ($template in '2d-portrait', '2d-landscape', '3d-mobile') {
+			$game = "$dir\My $template g$([char]0xE4)me"
+			if ($template -eq '3d-mobile') {
+				Assert "$template without the switch: no plugin set up" ((Invoke-Script 'new-game' @('-Project', $game, '-PackageId', 'com.godotkit.lang', '-Template', $template) $also) -eq 0 -and -not (Test-Path "$game\.claude\settings.local.json")) $out
+				[void](Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') $also)
+			} else { Assert "$template with -Intelligence" ((Invoke-Script 'new-game' @('-Project', $game, '-PackageId', 'com.godotkit.lang', '-Template', $template, '-Intelligence') $also) -eq 0 -and $out -match 'Done: code intelligence') $out }
+			$settings = Get-Content "$game\.claude\settings.local.json" -Raw | ConvertFrom-Json
+			$listed = @(ConvertFrom-Json $(& $list) | Where-Object { $_.id -eq 'godotkit-gdscript@godotkit' -and $_.projectPath -eq $game })
+			Assert "  ${template}: on in Claude Code, local scope, read from this kit" ($settings.enabledPlugins.'godotkit-gdscript@godotkit' -and $listed.Count -eq 1 -and $listed.enabled -and $listed.scope -eq 'local' -and $listed.readFromFolder -eq "$kit\plugins\gdscript") (& $list)
+			Assert '  Doctor: configured' ((Invoke-Script 'intelligence' @('-Mode', 'Doctor', '-Project', $game, '-Feature', 'gdscript', '-Json') $also) -eq 0 -and (State 'gdscript') -eq 'configured') $out
+		}
+		Assert 'Smoke in one of them' ((Invoke-Script 'intelligence' @('-Mode', 'Smoke', '-Project', $game, '-Feature', 'gdscript', '-Json') $also) -eq 3 -and (State 'gdscript: an error is found') -eq 'pass' -and (State 'gdscript: end') -eq 'pass') $out
+		[void](Invoke-Script 'intelligence' @('-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript', '-Json') $also)
+		Assert 'removed again' ((State 'gdscript') -eq 'removed' -and -not (Test-Path "$game\.claude\settings.local.json")) $out
+	}
+	'Pyright and Blender' = {
+		$bin = New-Tools; $index = Start-Index "$dir\index"; $facts = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($blender).FileVersion -match '^(\d+\.\d+)'; Add-Stubs $index $Matches[1] $typed
+		$also = @{ PATH = "$bin;$(Split-Path $pyright);$env:PATH"; GODOTKIT_STUB_INDEX = $index.address; BLENDER_EXE = $blender }; $art = "$dir\My art"; [void](New-Item -ItemType Directory $art)
+		Assert 'the real Blender, small stubs for its version' ($facts -and (Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $art, '-Feature', 'blender', '-Json') $also) -eq 0) $out
+		[void](Invoke-Script 'intelligence' @('-Mode', 'Smoke', '-Project', $art, '-Feature', 'python,blender', '-Json') $also)
+		foreach ($step in 'python: an error is found', 'python: and gone when fixed', 'blender: right use of bpy', 'blender: a wrong attribute is found', 'blender: and gone when fixed', 'blender: still uses its own bpy') { Assert $step ((State $step) -eq 'pass') $out }
+		Assert 'nothing written into the folder' ((Get-ChildItem $art -Force -Name) -join ',' -eq '.claude,.godot,pyproject.toml') "$(Get-ChildItem $art -Force -Name)"
+		$index.web.Stop()
+	}
+}
+
+$bad = 0
+$prepare = "$common"
+$skip = [ordered]@{}
+if (-not $godot) { foreach ($name in 'Godot: two worktrees', 'Godot: stale and real errors', 'Godot: beside other work', 'Claude: three starters') { $skip[$name] = 'Godot not found' } }
+if (-not $claude) { $skip['Claude: three starters'] = 'claude is not on PATH' }
+if (-not $analyzer) { $skip['lint'] = 'PSScriptAnalyzer is not installed' }
+if (-not $pyright) { $skip['Pyright and Blender'] = 'Pyright is not installed' } elseif (-not $found.path) { $skip['Pyright and Blender'] = $found.problem }
+$results = $groups.Keys | Where-Object { $_ -match $Only -and $_ -notin $skip.Keys } | ForEach-Object { @{ name = $_; body = "$($groups[$_])" } } | ForEach-Object -ThrottleLimit $Parallel -Parallel {
+	$kit = $using:kit; $root = $using:root; $blender = $using:found.path; $godot = $using:godot; $pyright = $using:pyright; $claude = $using:claude
+	$dir = "$root\$($_.name -replace ':', '')"; [void](New-Item -ItemType Directory $dir)
+	. "$kit\scripts\bounded-process.ps1"
+	. "$kit\scripts\lsp-frames.ps1"
+	$script:name = $_.name
+	. ([scriptblock]::Create($using:prepare))
+	try { . ([scriptblock]::Create($_.body)) } catch { [pscustomobject]@{ group = $name; what = "stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"; ok = $false; shown = '' } }
+}
+foreach ($result in $results | Where-Object { $_.PSObject.Properties['ok'] }) {
+	Write-Output "$(if ($result.ok) { 'PASS' } else { 'FAIL' }) [$($result.group)] $($result.what)"
+	if (-not $result.ok) { $bad++; if ($result.shown) { $result.shown -split "`n" | Select-Object -First 14 | ForEach-Object { "    $_" } } }
+}
+foreach ($name in $skip.Keys | Where-Object { $_ -match $Only }) { Write-Output "SKIP [$name] $($skip[$name])" }
+$total = @($results | Where-Object { $_.PSObject.Properties['ok'] }).Count
+# Junctions first, so that nothing behind them is touched
+if (-not $Keep) { Get-ChildItem -LiteralPath $root -Recurse -Force -Attributes ReparsePoint -ErrorAction Ignore | ForEach-Object { $_.Delete() }; Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Ignore }
+Write-Output "$(if ($bad) { "$bad of $total checks FAILED" } else { "All $total checks passed" })$(if ($skip.Count) { ", $($skip.Count) group(s) skipped" }), $([math]::Round($clock.Elapsed.TotalSeconds))s$(if ($Keep) { ", files in $root" })"
+exit [int]($bad -gt 0 -or -not $total)

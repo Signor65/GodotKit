@@ -206,7 +206,8 @@ function Step-Editor {
 function Send-Godot([Collections.IDictionary]$Message) {
 	$json = ConvertTo-Message $Message
 	if ([Text.Encoding]::UTF8.GetByteCount($json) -ge 4MB) { throw 'larger than the 4 MB that Godot reads' }
-	Write-Frame $editor.socket.GetStream() $json
+	$stream = try { $editor.socket.GetStream() } catch { throw [IO.IOException]::new("Godot has closed the connection") }
+	Write-Frame $stream $json
 }
 
 # --- Documents ----------------------------------------------------------------------------------------------------------
