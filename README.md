@@ -169,6 +169,7 @@ Lets Claude ask a language server where something is defined and used, and see a
 $ci = "$HOME\.claude\plugins\marketplaces\godotkit\scripts\intelligence.ps1"
 pwsh -File $ci -Mode Setup -Project C:\Dev\MyGame -Feature gdscript        # an existing game. New games: new-game.ps1 -Intelligence
 pwsh -File $ci -Mode Setup -Project C:\Dev\MyGame-art -Feature blender     # generators next to a game: Pyright with this Blender's types
+pwsh -File $ci -Mode Setup -Project C:\Dev\MyGame-art -Feature blender -Stubs blender-python-stubs     # types from the other source, see below
 pwsh -File $ci -Mode Doctor -Project C:\Dev\MyGame                         # state of everything. Starts and changes nothing. -Json for scripts
 pwsh -File $ci -Mode Smoke -Project C:\Dev\MyGame -Feature gdscript        # really starts it: an error is found, and gone when fixed
 pwsh -File $ci -Mode Lint -Project C:\Dev\MyRepository                   # changed .ps1 files, -Full for all
@@ -182,7 +183,7 @@ Then start a new Claude Code session in the folder. One that is already open tur
 | :- | :- | :- | :- |
 | `gdscript` | Definitions, references, hover, symbols of a file and errors in `.gd` files | Your Godot, through the small plugin `godotkit-gdscript` and `scripts/gdscript-lsp.ps1` | No |
 | `python` | The same for `.py` | Pyright 1.1.414 through Claude's official plugin `pyright-lsp`; a Pyright that is there already is used | Yes, if Pyright or the plugin is missing. Needs `uv` |
-| `blender` | Pyright knows `bpy`, for exactly the series of your Blender, such as 5.3 | [fake-bpy-module](https://github.com/nutti/fake-bpy-module). If your version has none, `bpy` stays untyped, never typed by another version | Yes |
+| `blender` | Pyright knows `bpy`, for exactly the series of your Blender, such as 5.3 | [fake-bpy-module](https://github.com/nutti/fake-bpy-module), or, if you ask for it, [blender-python-stubs](https://pypi.org/project/blender-python-stubs/). If there are none for your version, `bpy` stays untyped, never typed by another version | Yes |
 | `powershell` | `-Mode Lint` | PSScriptAnalyzer 1.25.0, for your user | Yes, once |
 
 - **How GDScript works:** with the first `.gd` file of a session, a Godot editor of its own starts without a window, on a free port of this PC, with settings of its own. It never uses, changes or closes an editor that you opened, and doesn't touch
@@ -195,6 +196,9 @@ Then start a new Claude Code session in the folder. One that is already open tur
 - **An error that looks wrong or old:** old results are thrown away, but an error that Claude has already seen can't be taken back from it. `verify.ps1 -Mode Quick` decides, for Python the `pyright` command, for a Blender script `asset.ps1`. Never change right code because of an old message. If it stays wrong, start a new session.
   A new `class_name` is learned when a file that uses it is edited or saved; that takes a few seconds, because Godot has to start again. In a folder reached through a link, below a `.gdignore` or in a game within the game, it isn't: start a new session.
 - **What it doesn't know:** native extensions aren't loaded, so their classes look unknown. A misspelt method on one of your own typed objects isn't an error for Godot's language server. Searching symbols in the whole project, implementations and call lists aren't in Godot 4.8's server. Scenes, resources and shaders aren't covered.
+- **Blender types from the other source:** fake-bpy-module had nothing for Blender 5.3 in December 2026, blender-python-stubs has (MIT). `-Stubs blender-python-stubs` takes its newest version for your Blender and its Python; the folder keeps that choice until `-Stubs fake-bpy-module`, and `Doctor` shows the source, the version and what is untyped.
+  It isn't the default, because it calls more of what works in Blender an error: 36 times in 150 lines of ordinary code that Blender 5.3.1 runs, against 30 for fake-bpy-module 5.2. Examples: `ob.evaluated_get(deps).to_mesh()`, `collection.children_recursive`, `render.engine = "CYCLES"`. Both also don't know which kind of modifier, light or node `new` returns.
+  What it does find is a misspelt name or a wrong type. Its `bmesh` is so wrong that `Setup` puts untyped files beside it, and its own files stay as published. Don't change code that works for such an error: `asset.ps1` and `blender-api.ps1 -CheckScript` decide.
 - **Without it** everything else works as before: Claude searches files, `api.ps1` looks up the engine, `verify.ps1` checks. All modes but `Setup` work offline.
 - **Doctor's states:** `configured`, `running`, `idle` (a session is open, Godot isn't started), `off`, `missing`, `degraded` (works in part, and says what is missing), `wrong project`, `failed`. The log of a session is in `%LOCALAPPDATA%\GodotKit\lsp`.
 - **Exit codes:** 0 fine, `Lint` also with warnings. 1 something failed or is missing, or `Lint` found errors. 2 it could not run. 3 nothing failed, but something is degraded, or `Smoke` skipped a step.

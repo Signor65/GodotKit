@@ -301,7 +301,7 @@ class Scope:
                 self.disturb(state, [node])
                 if isinstance(node, ast.While):
                     self.visit(node.test, state)
-                blocks = [node.orelse, *(h.body for h in node.handlers), node.finalbody] if ends else [c.body for c in node.cases] if isinstance(node, ast.Match) else [node.body, node.orelse]
+                blocks = [node.orelse, *(h.body for h in node.handlers), node.finalbody] if isinstance(node, (ast.Try, ast.TryStar)) else [c.body for c in node.cases] if isinstance(node, ast.Match) else [node.body, node.orelse]
                 for one in blocks:
                     ends.append(self.copy(state))
                     self.walk(one, ends[-1])

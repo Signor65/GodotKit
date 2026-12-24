@@ -43,6 +43,25 @@
 
 - 2.7.1: hardening of the code intelligence after an outside review. One Setup or Remove at a time, a record of what Setup made and who may take it back, results that count only for their own text, a search for new classes that stays in the game, a Godot per game
   (`Setup -Godot`), `GODOTKIT_LSP_IDLE_MINUTES`, and one judgement of Pyright's settings for Setup and Doctor. `plugins/gdscript` didn't change, so it stays 1.0.1.
+- 2.8.0: a second source of Blender's types, `blender-python-stubs`, on request (`Setup -Stubs`), and the kit's own Python without errors in Pyright. `plugins/gdscript` didn't change.
+
+## Blender's types: what was looked at
+`blender-python-stubs` 5.3.0.3 (Autour de Minuit, MIT, generated, "coded with assistance of AI"), wheel SHA-256 `8709c9e0650d9ed7a6663cb3f8f4e8421b8686e1d6c19410fe7bc6b452b39160`, the same as published: 65 `.pyi` files, `py.typed` and metadata, no code. Needs Python 3.13 or newer. Errors of Pyright 1.1.414, all with `pythonVersion` 3.13:
+
+| | untyped | blender-python-stubs 5.3.0.3 | with GodotKit's files beside it | fake-bpy-module 5.2 |
+| :- | -: | -: | -: | -: |
+| The kit's three Blender scripts before | 32 | 179 | | 178 |
+| The same after correcting them | 0 | 31 | 23 | 36 |
+| 150 lines of ordinary Blender code that 5.3.1 runs without an error | 2 | 43 | 36 | 30 |
+
+- **Of the 179, one line made 114:** `export_scene.gltf(**options)` with a dictionary of text and numbers; every option was compared with both. A declared type (`dict[str, Any]`) ended that, and the same for `report` 17 of the 32 that had nothing to do with Blender. Two of the rest were places where a name could have been unset; nothing reached them.
+- **Wrong in the stubs, checked in Blender 5.3.1:** `bm.verts` and the like can't be looped over or indexed; all 87 `bmesh.ops` functions return `None` (they return a dict); `evaluated_get` returns `ID`; `collections.get` returns `bpy_struct`; `ob["x"]` is `None`; `children_recursive` is missing; `bl_rna` doesn't exist on a class;
+  `view_transform` may only be `"NONE"` and `engine` only EEVEE; a colour takes no tuple; `Vector` takes no generator; `addon_utils` is missing.
+- **Not wrong, but in the way,** and the same with fake-bpy-module: `modifiers.new`, `lights.new`, `nodes.new`, `inputs[...]` and `ob.data` have the type of the base class, and `scene.camera`, `node_tree`, `active_object` may be `None`.
+- **What they find:** of 15 typical mistakes put into that sample one at a time (misspelt attributes, methods, operators and options, a missing or wrong argument, a wrong enum value), blender-python-stubs found 12, fake-bpy-module 5.2 13, `blender-api.ps1 -CheckScript` 5 without one false alarm, untyped `bpy` none. The stubs and `-CheckScript` together found 14.
+  Not done: stubs of our own from the data that `extract_api.py` reads. They could fit the installed Blender exactly and leave open what is uncertain, but would be a generator to maintain.
+- **Decision:** only on request. `bmesh` is a module of its own, so untyped files beside it (`bmesh-stubs`, which Pyright takes first) correct it without touching the package, and only while the package says `__iter__` returns `None`. The errors in `bpy` are all in one file of 1.9 MB: they could only be corrected in a changed copy of it.
+  Look again when a new version comes out, or `fake-bpy-module-5.3` does.
 
 ## GDScript bridge: what was looked at
 Claude Code 2.1.357 starts every language server over stdio, also one whose entry says `transport: socket`, and Godot's server only listens on a port, so something has to sit between.
@@ -118,6 +137,8 @@ Updating: it uses the installed Godot. After a new Godot, or a new Claude Code t
 | A live Claude Code session (2.7.1, `claude -p`, 2.1.358, a throwaway game) | The plugin from this folder; `GODOT` named a file that doesn't exist, the game had a Godot of its own; idle time 10 minutes; a definition, a wrong type, the correction | Definition right, the two errors came with the edit, none after the correction, 10 minutes in the bridge's state. Before the five fixes from the code review. The user's settings, plugin lists and record were the same as before |
 | Search for new classes (2.7.1) | 1,000 folders with 20,000 files; Sandemonium | 0.27 s; 0.06 s. It stops after 3 s |
 | The other suites (2.6.0) | `tests/verify.ps1` 55 runs, without the real frameworks (nothing they use changed); `tests/api.ps1` 217 checks, `tests/asset.ps1` 141, `tests/devtools.ps1`, `tests/new-game.ps1` | Pass. Two checks of `tests/asset.ps1` failed first, because `intelligence.ps1` mentions Blender; it is now the one named exception |
+| `tests/intelligence.ps1` (2.8.0) | 316 checks in 21 groups. New: both sources of types from a local package index; which version fits which Blender and Python, withdrawn, early and source-only ones; a wrong or missing checksum, an answer without versions, a file that isn't a package, half a package, the wrong folders, another version inside; switching to and fro, two folders with the same types, a file held open, removal without a network; the files beside `bmesh` with the real Pyright and Blender | Pass, also `tests/api.ps1` 217, `tests/asset.ps1` 141 |
+| `blender-python-stubs` 5.3.0.3 from PyPI (2.8.0) | Setup, Doctor, Smoke, switching both ways and Remove in a throwaway folder, with the real Blender 5.3.1 and Pyright 1.1.414 | Pass. The sample of ordinary code ran in Blender: objects, meshes, BMesh, collections, materials, modifiers, a picture, a GLB |
 
 ## Findings
 - Claude Code 2.1.357 hands on the diagnostics of a language server only if the session has a shell tool. Without one it receives them and never looks at them, without a message. `--debug-file` shows it: "getLSPDiagnosticAttachments called" is missing.
@@ -178,6 +199,7 @@ Updating: it uses the installed Godot. After a new Godot, or a new Claude Code t
 - Packed arrays inside a dictionary or array are shared with its `duplicate()`, so a frozen copy went on growing. `JSON.to_native()` turns what it can't read into null and only prints an error.
 - On Windows `OS.kill()` of the own process ends it with exit code 0, and `DirAccess.get_files_at()` leaves out hidden files.
 - A shell without `ConvertFrom-Json -DateKind` throws a binding error, and a catch for everything reported it as a damaged file. Damaged JSON is an `ArgumentException`.
+- Pyright asks the `python` on `PATH` for its folders. If that is the one of Windows' install manager and `LOCALAPPDATA` is empty, as in a test, it first installs a whole Python (164 MB), and Pyright's first answer takes up to a minute. The test keeps it out of `PATH`.
 
 ## Remaining
 - JDK 17, only when a Play Store bundle (AAB) is needed. Debug APK export works with this machine's own settings.
@@ -186,7 +208,7 @@ Updating: it uses the installed Godot. After a new Godot, or a new Claude Code t
 
 ## Not verified
 - Code intelligence in an interactive session over a longer time; the live sessions below were short and without a window.
-- Code intelligence with C# or native extensions, with another Godot than 4.8, in a big game (time and memory), and Blender types with published stubs for 5.3.
+- Code intelligence with C# or native extensions, with another Godot than 4.8, in a big game (time and memory); Blender types in a live Claude Code session.
 - The in-game tools on a physical phone: touch feel, frame cost, a real keyboard app. On iOS, on the web and in C# games.
 - The tools' operations through a live godot-ai session. Its own wrapper for `game_eval` was used to call them in a running game, without the server.
 - Replays of games with rigid bodies: only the tolerance and the wording were tested, with prepared data. Within a tolerance a replay never says `FIXED`.

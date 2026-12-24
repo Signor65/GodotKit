@@ -194,6 +194,23 @@ Store $settings $s
 		[IO.Compression.ZipFile]::CreateFromDirectory($files, $wheel)
 		ConvertTo-Json @{ info = @{ name = $name; version = $Version }; urls = @(@{ packagetype = 'bdist_wheel'; url = "$($Index.address)/$name-$Version.whl"; digests = @{ sha256 = $(if ($WrongSum) { '00' } else { (Get-FileHash $wheel).Hash.ToLowerInvariant() }) } }) } -Depth 6 | Set-Content "$($Index.folder)\$name.json"
 	}
+	# One more release of blender-python-stubs: its modules are plain folders, and all versions are in one answer. $Fault: what is wrong with the package
+	function Add-Release($Index, [string]$Version, [string]$Needs = '>=3.13', [string]$Fault = '', [string]$Bmesh = $loose, [switch]$Yanked) {
+		$name = 'blender-python-stubs'; $file = "blender_python_stubs-$Version-py3-none-any.whl"; $files = "$($Index.folder)\$name $Version"; $list = "$($Index.folder)\$name.json"
+		foreach ($part in 'bpy', 'bmesh\types', "blender_python_stubs-$Version.dist-info") { [void](New-Item -ItemType Directory -Force "$files\$part") }
+		[IO.File]::WriteAllText("$files\bpy\__init__.pyi", $typed); [IO.File]::WriteAllText("$files\bpy\py.typed", '')
+		[IO.File]::WriteAllText("$files\bmesh\__init__.pyi", "from . import types as types`ndef new() -> types.BMesh: ...`n"); [IO.File]::WriteAllText("$files\bmesh\types\__init__.pyi", $Bmesh)
+		[IO.File]::WriteAllText("$files\blender_python_stubs-$Version.dist-info\METADATA", "Metadata-Version: 2.5`nName: $name`nVersion: $(if ($Fault -eq 'other version') { '5.3.0.99' } else { $Version })`n")
+		if ($Fault -eq 'layout') { Rename-Item "$files\bpy" 'bpy-stubs' }
+		if ($Fault -eq 'no metadata') { Remove-Item "$files\blender_python_stubs-$Version.dist-info" -Recurse }
+		if ($Fault -eq 'not a zip') { [IO.File]::WriteAllText("$($Index.folder)\$file", 'not a zip') } else { [IO.Compression.ZipFile]::CreateFromDirectory($files, "$($Index.folder)\$file") }
+		if ($Fault -eq 'cut off') { $bytes = [IO.File]::ReadAllBytes("$($Index.folder)\$file"); [IO.File]::WriteAllBytes("$($Index.folder)\$file", $bytes[0..([int]($bytes.Length / 2))]) }
+		$sum = switch ($Fault) { 'checksum' { '00' * 32 } 'no checksum' { $null } default { (Get-FileHash "$($Index.folder)\$file").Hash.ToLowerInvariant() } }
+		$all = if (Test-Path $list) { Get-Content $list -Raw | ConvertFrom-Json -AsHashtable } else { @{ info = @{ name = $name; version = $Version }; releases = @{} } }
+		$all.releases[$Version] = @(@{ packagetype = 'sdist'; url = 'x'; digests = @{ sha256 = '0' }; requires_python = $Needs; yanked = $false }) + @(if ($Fault -ne 'only source') { @{ packagetype = 'bdist_wheel'; url = "$($Index.address)/$file"; digests = @{ sha256 = $sum }; requires_python = $Needs; yanked = [bool]$Yanked } })
+		ConvertTo-Json $all -Depth 8 | Set-Content $list
+	}
+	$loose = "class BMVert: ...`nclass BMVertSeq:`n    def __iter__(self) -> None: ...`nclass BMesh:`n    verts: BMVertSeq`n"  # as in 5.3.0.3: can't be looped over
 	$typed = "class Thing:`n    size: float`ndef make() -> Thing: ...`nclass Context:`n    ...`ncontext: Context`nclass _Mesh: ...`nclass _Location:`n    x: float`nclass _Object:`n    location: _Location`nclass _Meshes:`n    def new(self, name: str) -> _Mesh: ...`nclass _Objects:`n    def new(self, name: str, data: _Mesh | None) -> _Object: ...`nclass _Data:`n    meshes: _Meshes`n    objects: _Objects`ndata: _Data`n"
 }
 
@@ -614,6 +631,92 @@ $groups = [ordered]@{
 		Assert '.godot cleared: Doctor says so' ((Tool $doctor @{ BLENDER_EXE = $new }) -eq 3 -and $out -match 'Setup again') $out
 		Assert 'removed: only the script is left' ((Tool '-Mode', 'Remove', '-Project', $art, '-Feature', 'blender,python') -eq 0 -and -not (Test-Path "$art\pyproject.toml") -and (Test-Path "$art\mine.py") -and -not (Test-Path "$local\GodotKit\typings\blender-5.3\fake*")) $out
 	}
+	'prepared: who the types come from' = {
+		$bin = New-Tools; Copy-Item "$root\standin.exe" "$bin\pyright-langserver.exe"; $index = Start-Index "$dir\index"
+		$exe = New-StandIn 'blender'; $newer = New-StandIn 'blender54'; $says = 'GODOTKIT {{"version": [{0}], "python": [3, 13, 13], "bpy": "x"}}'; Set-Content "$exe.txt" ($says -f '5, 3, 1'); Set-Content "$newer.txt" ($says -f '5, 4, 0')
+		$record = "$local\GodotKit\intelligence.json"; $types = "$local\GodotKit\typings\blender-5.3"
+		function Run([string]$Do, [string]$In, [string]$From = '', [string]$Blender = $exe) { return Invoke-Script 'intelligence' (@('-Mode', $Do, '-Project', $In, '-Feature', 'blender', '-Json') + @(if ($From) { '-Stubs'; $From })) @{ PATH = "$bin;$env:SystemRoot\System32"; GODOTKIT_STUB_INDEX = $index.address; BLENDER_EXE = $Blender } }
+		function New-Art([string]$Name) { [void](New-Item -ItemType Directory "$dir\$Name"); return "$dir\$Name" }
+		function Facts { return (ConvertFrom-Json $script:out).items | Where-Object name -eq 'blender' | Select-Object -Last 1 }
+		function Behind([string]$Of) { return Split-Path "$((Get-Item "$Of\.godot\godotkit\typings" -ErrorAction Ignore).Target)" -Leaf }
+		$other = 'blender-python-stubs'; $usual = 'fake-bpy-module'; $art = New-Art 'art'
+
+		# Read out of the script, which would start with its parameters otherwise
+		$tree = [Management.Automation.Language.Parser]::ParseFile("$kit\scripts\intelligence.ps1", [ref]$null, [ref]$null)
+		. ([scriptblock]::Create($tree.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-PythonFits' }, $true).Extent.Text))
+		foreach ($case in @('', 1), @('>=3.13', 1), @('>=3.14', 0), @('>=3.11,<4', 1), @('>=3.11, <3.13', 0), @('==3.13.*', 1), @('==3.1.*', 0), @('!=3.13.*', 0), @('~=3.11', 1), @('~=3.13.1', 1), @('~=3.12.1', 0), @('>3.13.13', 0), @('<=3.13.13', 1), @('==3.13.13', 1), @('>=3.13; x', 0)) {
+			Assert "Python 3.13.13 and '$($case[0])': $(if ($case[1]) { 'fits' } else { 'doesn''t' })" ((Test-PythonFits $case[0] @(3, 13, 13)) -eq [bool]$case[1])
+		}
+
+		Assert '-Stubs without Setup for blender' ((Invoke-Script 'intelligence' @('-Mode', 'Doctor', '-Project', $art, '-Stubs', $other, '-Json') @{}) -eq 2 -and (Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $art, '-Feature', 'python', '-Stubs', $other, '-Json') @{}) -eq 2 -and $out -match 'only for') $out
+		Assert 'asked for, but the index has no such package: untyped' ((Run 'Setup' $art $other) -eq 3 -and (Behind $art) -eq 'untyped' -and (Facts).provider -eq $other -and (Facts).typing -eq 'untyped') $out
+		foreach ($one in '5.2.1.9', '5.3.0.2', '5.3.0.10', '5.30.0.1', '5.3.1.0rc1') { Add-Release $index $one }
+		Add-Release $index '5.3.0.11' '>=3.14'; Add-Release $index '5.3.0.12' -Yanked; Add-Release $index '5.3.0.13' -Fault 'only source'
+		$second = New-Art 'second'
+		Assert 'not asked for: not taken, but mentioned' ((Run 'Setup' $second) -eq 3 -and (Behind $second) -eq 'untyped' -and (Facts).provider -eq $usual -and (Facts).detail -match "-Stubs $other") $out
+		$code = Run 'Setup' $art; $facts = Facts
+		Assert 'the choice stays. The newest for this Blender and Python, no withdrawn or early one, none without a wheel' ($code -eq 0 -and $facts.stubs -eq "$other 5.3.0.10" -and $facts.made_for -eq '5.3.0' -and $facts.provider -eq $other) $out
+		$in = "$types\$other-5.3.0.10"
+		Assert '  its files as published, what is wrong or missing covered by files beside them' ($facts.typing -eq 'partial' -and "$($facts.untyped)" -eq 'addon_utils bmesh' -and [IO.File]::ReadAllText("$in\bmesh\types\__init__.pyi") -eq $loose -and [IO.File]::ReadAllText("$in\bpy\__init__.pyi") -eq $typed -and
+			(Get-ChildItem "$in\bmesh-stubs" -Name | Sort-Object) -join ',' -eq '__init__.pyi,geometry.pyi,ops.pyi,types.pyi,utils.pyi' -and (Test-Path "$in\addon_utils-stubs\__init__.pyi")) "$out $(Get-ChildItem $in -Recurse -Name)"
+		Assert '  untyped ones stay for the other folder' ((Test-Path "$types\untyped") -and (Run 'Doctor' $second) -eq 3 -and (Facts).detail -match 'has no stubs') $out
+		function Get-Record { return ([IO.File]::ReadAllLines($record) | ForEach-Object { $_.Trim(' ', ',') } | Sort-Object) -join "`n" }
+		$once = Get-Record; $code = Run 'Setup' $art
+		Assert '  again: nothing changes' ($code -eq 0 -and (Get-Record) -eq $once) "$once`n$(Get-Record)"
+		$third = New-Art 'third'; Assert 'two folders share them' ((Run 'Setup' $third $other) -eq 0 -and (Behind $third) -eq "$other-5.3.0.10") $out
+
+		Add-Stubs $index '5.3' $typed '20270101'
+		Assert 'the usual ones are published: only who didn''t choose gets them' ((Run 'Setup' $second) -eq 0 -and (Facts).stubs -eq "$usual-5.3 20270101" -and (Facts).typing -eq 'typed' -and (Run 'Setup' $third) -eq 0 -and (Facts).provider -eq $other) $out
+		Assert '  untyped ones go with their last user' (-not (Test-Path "$types\untyped")) "$(Get-ChildItem $types -Name)"
+		Assert 'back to the usual ones: the others stay while a folder uses them' ((Run 'Setup' $art $usual) -eq 0 -and (Behind $art) -eq "$usual-5.3-20270101" -and (Test-Path "$in\bpy\__init__.pyi") -and (Run 'Doctor' $third) -eq 0) $out
+		Assert '  and go with the last one' ((Run 'Setup' $third $usual) -eq 0 -and -not (Test-Path $in) -and (Get-ChildItem $types -Name) -join ',' -eq "$usual-5.3-20270101") "$(Get-ChildItem $types -Name)"
+
+		Add-Release $index '5.3.0.14' -Bmesh "class BMVert: ...`nclass BMesh: ...`n"
+		Assert 'a release with a good bmesh keeps it' ((Run 'Setup' $art $other) -eq 0 -and "$((Facts).untyped)" -eq 'addon_utils' -and -not (Test-Path "$types\$other-5.3.0.14\bmesh-stubs")) $out
+		$good = "$types\$other-5.3.0.14"; $before = (Get-ChildItem $good -Recurse -Name) -join ','; $held = [IO.File]::Open("$good\bpy\__init__.pyi", 'Open', 'Read', 'Read')
+		try { $code = Run 'Setup' $art $usual } finally { $held.Dispose() }
+		Assert 'a switch while a program has one of the old files open: all of them stay, and it is said' ($code -eq 0 -and (State 'old types') -eq 'kept' -and (Get-ChildItem $good -Recurse -Name) -join ',' -eq $before) "$out $(Get-ChildItem $good -Recurse -Name)"
+		Assert '  back again: whole' ((Run 'Setup' $art $other) -eq 0 -and "$((Facts).untyped)" -eq 'addon_utils') $out
+		$held = [IO.File]::Open("$good\bpy\__init__.pyi", 'Open', 'Read', 'Read'); try { $code = Run 'Remove' $art } finally { $held.Dispose() }
+		Assert '  the same with Remove' ($code -eq 0 -and (State 'types') -eq 'kept' -and (Get-ChildItem $good -Recurse -Name) -join ',' -eq $before -and (Run 'Setup' $art $other) -eq 0) "$out $(Get-ChildItem $good -Recurse -Name)"
+		[IO.File]::WriteAllText("$types\$other-5.3.0.14\mine.pyi", '')
+		Assert 'types with a file of yours stay after a switch, and it is said' ((Run 'Setup' $art $usual) -eq 0 -and (State 'old types') -eq 'kept' -and (Test-Path "$types\$other-5.3.0.14\mine.pyi")) $out
+		Assert 'none for a newer Blender: untyped, not those of 5.3' ((Run 'Setup' $third $other $newer) -eq 3 -and (Behind $third) -eq 'untyped' -and (Facts).detail -match 'no stubs for Blender 5\.4') $out
+
+		# As 2.7.1 wrote it
+		$old = Get-Content $record -Raw | ConvertFrom-Json -AsHashtable; foreach ($key in 'provider', 'made') { $old.projects[$art.ToLowerInvariant()].blender.Remove($key) }; ConvertTo-Json $old -Depth 8 | Set-Content $record
+		Assert 'a record of 2.7.1: Doctor knows the provider' ((Run 'Doctor' $art) -eq 0 -and (Facts).provider -eq $usual -and (Facts).made_for -eq '5.3') $out
+		$index.web.Stop()
+		Assert 'no network: Doctor and Remove work' ((Run 'Doctor' $art) -eq 0 -and (Run 'Remove' $art) -eq 0 -and (Run 'Remove' $second) -eq 0 -and (Run 'Remove' $third) -eq 0 -and (Get-ChildItem "$local\GodotKit\typings" -Recurse -Name -File) -join ',' -like '*mine.pyi*' -and -not (Test-Path "$types\$usual*") -and -not (Get-ChildItem $art, $second, $third -Recurse -File -Filter '*.toml')) "$out $(Get-ChildItem "$local\GodotKit\typings" -Recurse -Name)"
+	}
+	'prepared: packages of types that are not right' = {
+		$bin = New-Tools; Copy-Item "$root\standin.exe" "$bin\pyright-langserver.exe"; $index = Start-Index "$dir\index"; $art = "$dir\art"; [void](New-Item -ItemType Directory $art)
+		$exe = New-StandIn 'blender'; Set-Content "$exe.txt" 'GODOTKIT {"version": [5, 3, 1], "python": [3, 13, 13], "bpy": "x"}'
+		$record = "$local\GodotKit\intelligence.json"; $typings = "$local\GodotKit\typings"; $list = "$($index.folder)\blender-python-stubs.json"
+		function Run([string]$Do, [string]$From = '') { return Invoke-Script 'intelligence' (@('-Mode', $Do, '-Project', $art, '-Feature', 'blender', '-Json') + @(if ($From) { '-Stubs'; $From })) @{ PATH = "$bin;$env:SystemRoot\System32"; GODOTKIT_STUB_INDEX = $index.address; BLENDER_EXE = $exe } }
+		function Look { return "$(([IO.File]::ReadAllLines($record) | ForEach-Object { $_.Trim(' ', ',') } | Sort-Object) -join "`n") $((Get-Item "$art\.godot\godotkit\typings").Target) $((Get-ChildItem $typings -Recurse -Name | Sort-Object) -join ',')" }
+		Add-Stubs $index '5.3' $typed; $code = Run 'Setup'; $was = Look
+		Assert 'at first the usual types' ($code -eq 0) $out
+		foreach ($case in @('checksum', 'published checksum'), @('no checksum', 'published checksum'), @('not a zip', 'can''t be unpacked'), @('cut off', 'can''t be unpacked'), @('layout', 'has no bpy'), @('no metadata', 'doesn''t say that it is'), @('other version', 'doesn''t say that it is')) {
+			Remove-Item $list -ErrorAction Ignore; Add-Release $index "5.3.0.$([array]::IndexOf(@('checksum', 'no checksum', 'not a zip', 'cut off', 'layout', 'no metadata', 'other version'), $case[0]))" -Fault $case[0]
+			$code = Run 'Setup' 'blender-python-stubs'; $said = $out
+			Assert "$($case[0]): refused, and types, link and record stay as they were" ($code -eq 1 -and (State 'blender') -eq 'failed' -and $said -match $case[1] -and (Look) -eq $was -and (Run 'Doctor') -eq 0) "$said`n$was`n$(Look)"
+		}
+		ConvertTo-Json @{ info = @{ name = 'something-else' }; releases = @{} } | Set-Content $list
+		Assert 'an answer about another package' ((Run 'Setup' 'blender-python-stubs') -eq 1 -and $out -match 'answered with something-else' -and (Look) -eq $was) $out
+		Remove-Item $list; Add-Release $index '5.3.0.9'
+		Assert 'a good one: the switch works' ((Run 'Setup' 'blender-python-stubs') -eq 0 -and $out -match '5\.3\.0\.9') $out
+		$was = Look; ConvertTo-Json @{ info = @{ name = 'blender-python-stubs' } } | Set-Content $list
+		Assert 'an answer without a list of versions: not taken for "there are none"' ((Run 'Setup') -eq 1 -and $out -match 'did not say which versions' -and (Look) -eq $was) $out
+		Remove-Item $list; Add-Release $index '5.3.0.10' -Bmesh "class BMVert: ...`n"; [void](New-Item -ItemType Directory "$($index.folder)\blender-python-stubs 5.3.0.11\bmesh\ops"); [IO.File]::WriteAllText("$($index.folder)\blender-python-stubs 5.3.0.11\bmesh\ops\__init__.pyi", "def create_cube(*args: object, **kwargs: object) -> None: ...`n"); Add-Release $index '5.3.0.11' -Bmesh "class BMVert: ...`n"
+		Assert 'only bmesh.ops is wrong: covered too' ((Run 'Setup') -eq 0 -and $out -match '5\.3\.0\.11' -and $out -match '"bmesh"') $out
+		$was = Look; Remove-Item $list
+		Assert 'withdrawn since: what works stays' ((Run 'Setup') -eq 0 -and (State 'types') -eq 'kept' -and (State 'blender') -eq 'configured' -and (Look) -eq $was) "$out`n$was`n$(Look)"
+		Add-Release $index '5.3.0.12'
+		Assert 'the name in other capitals is the same provider' ((Run 'Setup' 'Blender-Python-STUBS') -eq 0 -and [IO.File]::ReadAllText($record) -cnotmatch 'STUBS' -and (Run 'Setup' 'blender-python-stubs') -eq 0) $out
+		Assert 'removed: nothing left' ((Run 'Remove') -eq 0 -and -not (Get-ChildItem $typings -Recurse -File) -and -not (Test-Path "$art\pyproject.toml")) "$out $(Get-ChildItem $typings -Recurse -Name)"
+		$index.web.Stop()
+	}
 	'prepared: links that are not ours' = {
 		$bin = New-Tools; Copy-Item "$root\standin.exe" "$bin\pyright-langserver.exe"; $index = Start-Index "$dir\index"; Add-Stubs $index '5.2' $typed; Add-Stubs $index '5.3' $typed
 		$old = New-StandIn 'blender52'; $new = New-StandIn 'blender53'; $record = "$local\GodotKit\intelligence.json"
@@ -828,7 +931,9 @@ $groups = [ordered]@{
 	}
 	'Pyright and Blender' = {
 		$bin = New-Tools; $index = Start-Index "$dir\index"; $facts = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($blender).FileVersion -match '^(\d+\.\d+)'; Add-Stubs $index $Matches[1] $typed
-		$also = @{ PATH = "$bin;$(Split-Path $pyright);$env:PATH"; GODOTKIT_STUB_INDEX = $index.address; BLENDER_EXE = $blender }; $art = "$dir\My art"; [void](New-Item -ItemType Directory $art)
+		# Without the python of Windows' install manager: Pyright asks it for its folders, and in this empty LOCALAPPDATA it first installs a whole Python, up to a minute
+		$path = ($env:PATH.Split(';') | Where-Object { $_ -notlike '*\Microsoft\WindowsApps*' }) -join ';'
+		$also = @{ PATH = "$bin;$(Split-Path $pyright);$path"; GODOTKIT_STUB_INDEX = $index.address; BLENDER_EXE = $blender }; $art = "$dir\My art"; [void](New-Item -ItemType Directory $art)
 		Assert 'the real Blender, small stubs for its version' ($facts -and (Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $art, '-Feature', 'blender', '-Json') $also) -eq 0) $out
 		[void](Invoke-Script 'intelligence' @('-Mode', 'Smoke', '-Project', $art, '-Feature', 'python,blender', '-Json') $also)
 		foreach ($step in 'python: an error is found', 'python: and gone when fixed', 'blender: right use of bpy', 'blender: a wrong attribute is found', 'blender: and gone when fixed', 'blender: still uses its own bpy') { Assert $step ((State $step) -eq 'pass') $out }
@@ -840,7 +945,12 @@ $groups = [ordered]@{
 			[void](Invoke-Script 'intelligence' @('-Mode', 'Doctor', '-Project', $art, '-Feature', 'blender', '-Json') $also)
 			Assert "  Pyright $(if ($seen) { 'sees' } else { 'doesn''t see' }) the types, and Doctor says so: $($case[0].Replace("`n", ' | ')) $($case[1])" (((State 'blender') -eq 'configured') -eq $seen) "$out $([IO.File]::ReadAllText($log))"
 		}
-		Remove-Item "$art\x.py", "$art\pyrightconfig.json"; [IO.File]::WriteAllText("$art\pyproject.toml", $own)
+		# The other provider, whose bmesh is as wrong as the real one's: the files beside it must win with the real Pyright
+		Add-Release $index "$([regex]::Match([System.Diagnostics.FileVersionInfo]::GetVersionInfo($blender).FileVersion, '^\d+\.\d+').Value).0.3" "==$python.*"; Remove-Item "$art\x.py", "$art\pyrightconfig.json"; [IO.File]::WriteAllText("$art\pyproject.toml", $own)
+		Assert 'blender-python-stubs for the real Blender' ((Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $art, '-Feature', 'blender', '-Stubs', 'blender-python-stubs', '-Json') $also) -eq 0) $out
+		[void](Invoke-Script 'intelligence' @('-Mode', 'Smoke', '-Project', $art, '-Feature', 'blender', '-Json') $also)
+		foreach ($step in 'blender: right use of bpy', 'blender: right use of bmesh', 'blender: a wrong attribute is found', 'blender: and gone when fixed') { Assert "  $step" ((State $step) -eq 'pass') $out }
+		[IO.File]::WriteAllText("$art\pyproject.toml", $own)
 		Assert 'nothing written into the folder' ((Get-ChildItem $art -Force -Name) -join ',' -eq '.claude,.godot,pyproject.toml') "$(Get-ChildItem $art -Force -Name)"
 		$index.web.Stop()
 	}

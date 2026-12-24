@@ -16,10 +16,11 @@ import re
 import struct
 import sys
 import zlib
+from typing import Any
 
 import bmesh
 import bpy
-import numpy as np
+import numpy as np  # pyright: ignore[reportMissingImports]  # comes with Blender
 from mathutils import Vector
 
 sys.dont_write_bytecode = True  # no __pycache__ next to the user's generator
@@ -34,7 +35,7 @@ CHANNELS = {"Base Color": True, "Emission Color": True, "Metallic": False, "Roug
 HINT = re.compile(r"[-_$](noimp|col|convcol|colonly|convcolonly|rigid|navmesh|occ|occonly|vehicle|wheel)(?=[_\d]*$)", re.IGNORECASE)
 VIEW = {"pitch": 35.0, "yaw": 30.0, "fov": 40.0, "pixels": 160}
 
-report = {"problems": [], "warnings": [], "notes": []}
+report: dict[str, Any] = {"problems": [], "warnings": [], "notes": []}
 
 
 def problem(text): report["problems"].append(text)
@@ -69,6 +70,8 @@ def load_generator(job):
         bpy.data.objects.remove(ob)
     sys.path.insert(0, os.path.dirname(job["source"]))
     spec = importlib.util.spec_from_file_location("asset_source", job["source"])
+    if not spec or not spec.loader:
+        raise SystemExit("ASSET ERROR: Python can't load this file as a generator")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     if not callable(getattr(module, "build", None)):
@@ -340,7 +343,7 @@ def export_glb(objects, path):
     if shaped and any(m.type != "ARMATURE" for ob in meshes for m in ob.modifiers):
         warn(f"modifiers are not applied, because applying them would drop the shape keys of {', '.join(shaped)}")
     animated = any(x and x.animation_data for ob in objects for x in (ob, getattr(ob.data, "shape_keys", None) if ob.data else None))
-    options = dict(
+    options: dict[str, Any] = dict(
         export_format="GLB", check_existing=False, use_selection=True, export_apply=not shaped, export_yup=True,
         export_cameras=False, export_lights=False, export_extras=False, export_animations=animated, export_materials="EXPORT",
         export_tangents=False,  # Godot makes them, in the same way, when it imports
@@ -716,7 +719,7 @@ def main(job):
         check_material(material)
     points = np.vstack([p.pop("points") for p in parts])
     for part in parts:
-        part.pop("low"), part.pop("high")
+        del part["low"], part["high"]
     middle = (low + high) / 2
     report.update(
         parts=parts, triangles=sum(p["triangles"] for p in parts), tiny=sum(p["tiny"] for p in parts), materials=sorted(used),
@@ -734,7 +737,8 @@ def main(job):
         report["refusals"] = compare_target(job["previous"], marker, None)
         return
     if kind == ".glb":
-        report["glb"] = measure_glb(job["source"], job["run"])
+        path = job["source"]
+        report["glb"] = measure_glb(path, job["run"])
     else:
         path = os.path.join(job["run"], "model.glb")
         export_glb(objects, path)

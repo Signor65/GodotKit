@@ -15,6 +15,8 @@
                  powershell   PSScriptAnalyzer, for -Mode Lint. For this user, not for one folder
   -Godot         with Setup for gdscript: this game always uses this Godot, on this PC, whatever GODOT says. "default" takes that back, and so does Remove.
                  With Smoke, only for this try
+  -Stubs         with Setup for blender: where the types come from. fake-bpy-module is the usual one. blender-python-stubs is there for more versions of
+                 Blender, but calls more of what works in Blender an error, so it is only used where you ask for it. The folder keeps the choice
   -WaitSec       how long Setup and Remove wait while another one is at work, which could need or remove the same tools
   -Project       the game, or for the others any folder. Default: this kit for python, blender, powershell and Lint. In a worktree, run Setup there too.
   Exit codes: 0 fine. 1 something failed, is missing, or Lint found errors. 2 could not run. 3 nothing failed, but something is degraded (Doctor,
@@ -24,6 +26,7 @@
   pwsh -File intelligence.ps1 -Mode Setup -Project C:\Dev\MyGame -Feature gdscript -Godot "D:\Other Godot\Godot_console.exe"
   pwsh -File intelligence.ps1 -Mode Doctor -Project C:\Dev\MyGame -Json
   pwsh -File intelligence.ps1 -Mode Smoke -Project C:\Dev\MyGame -Feature gdscript
+  pwsh -File intelligence.ps1 -Mode Setup -Project C:\Dev\MyGame-art -Feature blender -Stubs blender-python-stubs
   pwsh -File intelligence.ps1 -Mode Lint
 #>
 #Requires -Version 7.5
@@ -33,6 +36,7 @@ param(
 	[string[]]$Feature = @(),
 	[string]$Godot = '',
 	[string]$Blender = '',
+	[ValidateSet('', 'fake-bpy-module', 'blender-python-stubs')][string]$Stubs = '',
 	[int]$WaitSec = 120,
 	[switch]$Full,
 	[switch]$Json
@@ -247,20 +251,62 @@ function Get-BlenderFacts([string]$Exe) {
 	} finally { Remove-Item -LiteralPath $temp -Recurse -Force }
 }
 
-# The published stubs for exactly this Blender, or nothing if there are none. Throws if that can't be found out.
-function Get-StubRelease([string]$Series) {
-	$name = "fake-bpy-module-$Series"
-	try { $data = Invoke-RestMethod "$stubIndex/$name/json" -TimeoutSec 30 } catch {
+# Where types can come from, and the file that proves that a package has them. The first one is used unless -Stubs names another.
+$typeSources = [ordered]@{ 'fake-bpy-module' = 'bpy-stubs\__init__.pyi'; 'blender-python-stubs' = 'bpy\__init__.pyi' }
+
+function Get-IndexEntry([string]$Name) {
+	try { $data = Invoke-RestMethod "$stubIndex/$Name/json" -TimeoutSec 30 } catch {
 		if ($_.Exception.Response.StatusCode.value__ -eq 404) { return }
-		throw "$stubIndex could not be asked for ${name}: $($_.Exception.Message)"
+		throw "$stubIndex could not be asked for ${Name}: $($_.Exception.Message)"
 	}
-	$wheel = @($data.urls | Where-Object packagetype -eq 'bdist_wheel')[0]
-	if (($data.info.name -replace '[_.]', '-') -ne ($name -replace '[_.]', '-') -or -not $wheel) { throw "$stubIndex answered with $($data.info.name), not with a wheel of $name" }
-	return [pscustomobject]@{ name = $name; version = "$($data.info.version)"; url = $wheel.url; sha256 = $wheel.digests.sha256 }
+	if (($data.info.name -replace '[_.]', '-') -ne ($Name -replace '[_.]', '-')) { throw "$stubIndex answered with $($data.info.name), not with $Name" }
+	return $data
+}
+
+# Whether a package's "requires_python", such as ">=3.11,<4", takes this Python. Not if it says something that this can't read.
+function Test-PythonFits([string]$Needs, [int[]]$Python) {
+	$have = [version]($Python[0..2] -join '.')
+	foreach ($part in $Needs.Split(',').Trim() | Where-Object { $_ }) {
+		if ($part -notmatch '^(>=|<=|==|!=|~=|>|<)\s*(\d+(?:\.\d+){0,2})(\.\*)?$') { return $false }
+		$sign, $text, $any = $Matches[1], $Matches[2], $Matches[3]
+		$numbers = $text.Split('.')
+		$than = [version]((@($numbers) + '0', '0')[0..2] -join '.')
+		$within = { param([int]$Count) ($Python[0..($Count - 1)] -join '.') -eq (($numbers | Select-Object -First $Count) -join '.') }
+		$same = if ($any) { & $within $numbers.Count } else { $have -eq $than }
+		$ok = switch ($sign) { '>=' { $have -ge $than } '<=' { $have -le $than } '>' { $have -gt $than } '<' { $have -lt $than } '==' { $same } '!=' { -not $same } '~=' { $numbers.Count -gt 1 -and $have -ge $than -and (& $within ($numbers.Count - 1)) } }
+		if (-not $ok) { return $false }
+	}
+	return $true
+}
+
+# The provider's stubs for exactly this Blender, or nothing if there are none. Throws if that can't be found out.
+function Get-StubRelease([string]$Provider, [string]$Series, [int[]]$Python) {
+	if ($Provider -eq 'fake-bpy-module') {  # a package for each Blender, with a date as its version
+		$name = "$Provider-$Series"; $made = $Series
+		$data = Get-IndexEntry $name
+		if (-not $data) { return }
+		$version = "$($data.info.version)"
+		$wheel = @($data.urls | Where-Object packagetype -eq 'bdist_wheel')[0]
+		if (-not $wheel) { throw "$stubIndex has no wheel of $name" }
+	} else {  # one package: 5.3.0.3 is its fourth for Blender 5.3.0
+		$name = $Provider
+		$data = Get-IndexEntry $name
+		if (-not $data) { return }
+		if (-not $data.releases) { throw "$stubIndex did not say which versions of $name there are" }  # not the same as none
+		$fits = @($data.releases.PSObject.Properties | Where-Object { $_.Name -match "^$([regex]::Escape($Series))\.\d+\.\d+$" } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object {
+				$file = @($_.Value | Where-Object { $_.packagetype -eq 'bdist_wheel' -and -not $_.yanked -and (Test-PythonFits $_.requires_python $Python) })[0]
+				if ($file) { [pscustomobject]@{ version = $_.Name; wheel = $file } }
+			})
+		if (-not $fits) { return }
+		$version, $wheel = $fits[0].version, $fits[0].wheel
+		$made = $version -replace '\.\d+$', ''
+	}
+	return [pscustomobject]@{ provider = $Provider; name = $name; version = $version; made = $made; url = $wheel.url; sha256 = "$($wheel.digests.sha256)" }
 }
 
 function Save-Stubs($Release, [string]$To) {
-	if ([IO.File]::Exists("$To\bpy-stubs\__init__.pyi")) { return }
+	$proof = $typeSources[$Release.provider]
+	if ([IO.File]::Exists("$To\$proof")) { return }
 	if ([IO.Directory]::Exists($To) -and (Get-ChildItem -LiteralPath $To -Force | Select-Object -First 1)) { throw "$To has files, but not the types that belong there. Look at it, move it away and run Setup again" }
 	$temp = "$To.new-$([IO.Path]::GetRandomFileName())"
 	[void][IO.Directory]::CreateDirectory($temp)
@@ -268,22 +314,40 @@ function Save-Stubs($Release, [string]$To) {
 		$ProgressPreference = 'SilentlyContinue'
 		Invoke-WebRequest $Release.url -OutFile "$temp\stubs.zip" -TimeoutSec 120
 		if ((Get-FileHash -LiteralPath "$temp\stubs.zip").Hash -ne $Release.sha256) { throw 'the download does not match its published checksum' }
-		[IO.Compression.ZipFile]::ExtractToDirectory("$temp\stubs.zip", "$temp\files")
-		if (-not [IO.File]::Exists("$temp\files\bpy-stubs\__init__.pyi")) { throw 'the package has no bpy-stubs' }
+		try { [IO.Compression.ZipFile]::ExtractToDirectory("$temp\stubs.zip", "$temp\files") } catch { throw "the package $($Release.name) $($Release.version) can't be unpacked: $($_.Exception.GetBaseException().Message)" }
+		if (-not [IO.File]::Exists("$temp\files\$proof")) { throw "the package has no $($proof.Split('\')[0])" }
+		if ($Release.provider -eq 'blender-python-stubs') {
+			$about = "$temp\files\blender_python_stubs-$($Release.version).dist-info\METADATA"
+			if (-not [IO.File]::Exists($about) -or [IO.File]::ReadAllText($about) -notmatch "(?m)^Version: $([regex]::Escape($Release.version))\r?$") { throw "the package doesn't say that it is blender-python-stubs $($Release.version)" }
+			Add-Overlay "$temp\files"
+		}
 		if ([IO.Directory]::Exists($To)) { [IO.Directory]::Delete($To) }
 		[IO.Directory]::Move("$temp\files", $To)
 	} finally { Remove-Item -LiteralPath $temp -Recurse -Force }
 }
 
-# Without stubs, every "import bpy" would be an error. These say only that the modules exist: everything in them may be anything.
-function Save-Placeholders([string]$To) {
-	foreach ($module in 'bpy', 'bmesh', 'mathutils', 'bpy_extras', 'gpu', 'gpu_extras', 'blf', 'imbuf', 'aud', 'idprop', 'addon_utils') {
-		$file = "$To\$module-stubs\__init__.pyi"
+# A module of which nothing is checked: everything in it may be anything. Pyright takes <module>-stubs before <module>, and then nothing of the latter.
+function Save-Placeholder([string]$To, [string]$Module, [string]$Why, [string[]]$Parts = @()) {
+	foreach ($part in @('__init__') + $Parts) {
+		$file = "$To\$Module-stubs\$part.pyi"
 		if ([IO.File]::Exists($file)) { continue }
-		[void][IO.Directory]::CreateDirectory("$To\$module-stubs")
-		[IO.File]::WriteAllText($file, "# Written by GodotKit: there are no stubs for this Blender version, so nothing here is checked.`nfrom typing import Any`n`ndef __getattr__(name: str) -> Any: ...`n")
+		[void][IO.Directory]::CreateDirectory("$To\$Module-stubs")
+		[IO.File]::WriteAllText($file, "# Written by GodotKit: $Why, so nothing here is checked.`nfrom typing import Any`n`ndef __getattr__(name: str) -> Any: ...`n")
 	}
 }
+# Without stubs, every "import bpy" would be an error.
+function Save-Placeholders([string]$To) {
+	foreach ($module in 'bpy', 'bmesh', 'mathutils', 'bpy_extras', 'gpu', 'gpu_extras', 'blf', 'imbuf', 'aud', 'idprop', 'addon_utils') { Save-Placeholder $To $module 'there are no stubs for this Blender version' }
+}
+# What blender-python-stubs 5.3.0.3 lacks or gets wrong in a whole module, beside its files, which stay as they are. Its bmesh says that bm.verts can't
+# be looped over and that every bmesh.ops function returns None. A later version with neither needs no overlay, and gets none.
+function Add-Overlay([string]$To) {
+	if (-not [IO.Directory]::Exists("$To\addon_utils")) { Save-Placeholder $To 'addon_utils' 'the package has no stubs for this module' }
+	$wrong = @{ types = 'def __iter__\(self\) -> None'; ops = '(?s)def create_cube\([^)]*\) -> None' }
+	if ($wrong.Keys | Where-Object { [IO.File]::Exists("$To\bmesh\$_\__init__.pyi") -and [IO.File]::ReadAllText("$To\bmesh\$_\__init__.pyi") -match $wrong[$_] }) { Save-Placeholder $To 'bmesh' 'the stubs of the package contradict Blender' @('ops', 'types', 'utils', 'geometry') }
+}
+function Test-Types([string]$Folder) { return [bool]($typeSources.Values | Where-Object { [IO.File]::Exists("$Folder\$_") }) }
+function Get-Untyped([string]$Folder) { return @(foreach ($module in 'addon_utils', 'bmesh') { $file = "$Folder\$module-stubs\__init__.pyi"; if ([IO.File]::Exists($file) -and [IO.File]::ReadAllText($file).StartsWith('# Written by GodotKit')) { $module } }) }
 
 # Stands for what is in a folder of types: names, sizes and times. The record has the one from when Setup made it.
 function Get-Print([string]$Folder) {
@@ -300,8 +364,11 @@ function Remove-Stubs([string]$Folder) {
 	$real = Get-RealPath $Folder
 	if ($real -eq $top -or -not (Test-Inside $real $top)) { return 'it is not in the folder that Setup uses' }
 	if ($ledger.typings[$Folder] -ne (Get-Print $Folder)) { return "it isn't as Setup made it, or Setup made it before it wrote that down" }
-	Remove-Item -LiteralPath $Folder -Recurse -Force
+	# Under another name first. Windows refuses that while a file in it is open, so it goes as a whole or not at all: half of it could pass for all of it later
+	$gone = "$Folder.old-$([IO.Path]::GetRandomFileName())"
+	try { [IO.Directory]::Move($Folder, $gone) } catch { return "it can't be moved away now ($($_.Exception.GetBaseException().Message))" }
 	$ledger.typings.Remove($Folder)
+	try { Remove-Item -LiteralPath $gone -Recurse -Force } catch { return "it is now $gone, and not all of it could be deleted ($($_.Exception.Message))" }
 }
 
 $stubLink = '.godot/godotkit/typings'  # relative, so that the setting in pyproject.toml fits every machine
@@ -405,7 +472,17 @@ function Add-BlenderTypes {
 	$series = "$($facts.version[0]).$($facts.version[1])"
 	$python = "$($facts.python[0]).$($facts.python[1])"
 	try {
-		$release = Get-StubRelease $series
+		$old = $ledger.projects[$Project.ToLowerInvariant()].blender
+		# As written above, not as typed: it becomes part of a path, which the record finds only in the same spelling
+		$provider = if ($Stubs) { @($typeSources.Keys | Where-Object { $_ -eq $Stubs })[0] } elseif ($old.provider) { $old.provider } else { @($typeSources.Keys)[0] }
+		$release = Get-StubRelease $provider $series $facts.python
+		# Withdrawn since: what is here fits as well as before, and couldn't be downloaded again
+		$from = if ($old.provider) { $old.provider } else { 'fake-bpy-module' }
+		if (-not $release -and $old.stubs -and $from -eq $provider -and $old.series -eq $series -and $old.python -eq $python -and (Test-Types $old.folder)) {
+			$name, $version = $old.stubs.Split(' ')
+			$release = [pscustomobject]@{ provider = $provider; name = $name; version = $version; made = "$(if ($old.made) { $old.made } else { $series })"; url = ''; sha256 = $old.sha256 }
+			Add-Item 'types' 'kept' "$provider no longer offers any for Blender $series with this Python, so $($old.stubs) stays"
+		}
 		$folder = "$store\typings\blender-$series\$(if ($release) { "$($release.name)-$($release.version)" } else { 'untyped' })"
 		$link = Get-Link
 		if ($link -and -not $link.ours -and $link.target -ne $folder) { Add-Item 'blender' 'failed' "$($link.path) is $($link.kind), and nothing shows that Setup made it, so nothing was changed. $($link.fix), then run Setup again."; return }
@@ -430,9 +507,15 @@ function Add-BlenderTypes {
 		[IO.File]::WriteAllText("$Project\pyproject.toml", $wrote)
 		if ($Project -ne $kit) { $entry.settingsHash = (Get-FileHash -LiteralPath "$Project\pyproject.toml").Hash }  # the kit's is in Git
 	}
-	$entry.blender = @{ exe = $found.path; id = (Get-EngineId @($found.path)).id; version = $facts.version -join '.'; series = $series; python = $python; folder = $folder
+	$entry.blender = @{ provider = $provider; made = "$($release.made)"; exe = $found.path; id = (Get-EngineId @($found.path)).id; version = $facts.version -join '.'; series = $series; python = $python; folder = $folder
 		stubs = $(if ($release) { "$($release.name) $($release.version)" } else { '' }); sha256 = "$($release.sha256)" }
 	Save-Ledger
+	# After another provider, version or Blender, unless another folder still uses the old ones
+	if ($old.folder -and $old.folder -ne $folder) {
+		$why = Remove-Stubs $old.folder
+		Save-Ledger
+		if ($why) { Add-Item 'old types' 'kept' "$($old.folder) stays: $why. Delete it yourself if you don't need it" }
+	}
 	Show-Blender  # the same judgement as Doctor's
 }
 
@@ -498,17 +581,20 @@ function Show-Python {
 function Show-Blender {
 	$was = $ledger.projects[$Project.ToLowerInvariant()].blender
 	if (-not $was) { Add-Item 'blender' $(if ($chosen -contains 'blender') { 'missing' } else { 'off' }) 'types not set up for this folder: -Mode Setup -Feature blender'; return }
-	$about = [ordered]@{ blender = $was.version; python = $was.python; stubs = $was.stubs; folder = $was.folder }
+	$from = if ($was.provider) { $was.provider } else { 'fake-bpy-module' }  # 2.7.1 and older knew no other
+	$untyped = @(if ($was.stubs) { Get-Untyped $was.folder })
+	$about = [ordered]@{ blender = $was.version; python = $was.python; provider = $from; stubs = $was.stubs; made_for = "$(if ($was.made) { $was.made } elseif ($was.stubs) { $was.series })"
+		typing = $(if (-not $was.stubs) { 'untyped' } elseif ($untyped) { 'partial' } else { 'typed' }); untyped = $untyped; folder = $was.folder }
 	$found = Find-Blender $Blender
 	$link = Get-Link
 	$problem = Get-TypingProblem $was
 	if (-not $found.path) { Add-Item 'blender' 'missing' $found.problem $about }
 	elseif ((Get-EngineId @($found.path)).id -ne $was.id) { Add-Item 'blender' 'degraded' "set up for Blender $($was.version), but now it is $($found.path) ($(Get-BlenderSeries $found.path)). The types may not fit: run Setup again" $about }
 	elseif ($link -and $link.target -ne $was.folder) { Add-Item 'blender' 'degraded' "$($link.path) is $($link.kind), not the link to Blender's types. $(if (-not $link.ours) { "$($link.fix), then run" } else { 'Run' }) Setup again" $about }
-	elseif (-not $link -or -not [IO.File]::Exists("$($was.folder)\bpy-stubs\__init__.pyi")) { Add-Item 'blender' 'degraded' "the stubs are gone (.godot was cleared?): run Setup again" $about }
+	elseif (-not $link -or -not (Test-Types $was.folder)) { Add-Item 'blender' 'degraded' "the stubs are gone (.godot was cleared?): run Setup again" $about }
 	elseif ($problem) { Add-Item 'blender' 'degraded' $problem $about }
-	elseif (-not $was.stubs) { Add-Item 'blender' 'degraded' "Blender $($was.version) with Python $($was.python). No stubs are published for Blender $($was.series), and those of other versions aren't used instead, so bpy is untyped. blender-api.ps1 has its real API. Run Setup again later" $about }
-	else { Add-Item 'blender' 'configured' "Blender $($was.version) with Python $($was.python): $($was.stubs)" $about }
+	elseif (-not $was.stubs) { Add-Item 'blender' 'degraded' "Blender $($was.version) with Python $($was.python). $from has no stubs for Blender $($was.series) with this Python, and those of other versions aren't used instead, so bpy is untyped. blender-api.ps1 has its real API. Run Setup again later$(if ($from -eq 'fake-bpy-module') { ", or try -Stubs blender-python-stubs: it is there for more versions, but calls more of what works in Blender an error" } else { ', or with -Stubs fake-bpy-module' })" $about }
+	else { Add-Item 'blender' 'configured' "Blender $($was.version) with Python $($was.python): $($was.stubs), made for Blender $($about.made_for)$(if ($untyped) { ". Untyped: $($untyped -join ', ')" })$(if ($from -eq 'blender-python-stubs') { '. It calls some things an error that work in Blender: asset.ps1 and blender-api.ps1 decide' })" $about }
 }
 
 function Show-Powershell {
@@ -587,13 +673,18 @@ function Test-Blender([string]$Temp) {
 	if (-not $was -or -not $found) { Add-Item 'blender' 'skipped' "types are not set up for $Project"; return }
 	$now = Find-Blender $Blender
 	if (-not $now.path -or (Get-EngineId @($now.path)).id -ne $was.id) { Add-Item 'blender' 'failed' 'the installed Blender is not the one that Setup saw. Run Setup again'; return }
+	$from = if ($was.provider) { $was.provider } else { 'fake-bpy-module' }
 	# With the project's own settings and link, but the text only in memory
 	$client = Start-LspClient $found.path @('--stdio') $Project
 	try {
 		$file = "$Project\godotkit_smoke.py"
 		$good = "import bpy`n`nmesh = bpy.data.meshes.new(`"x`")`nthing = bpy.data.objects.new(`"x`", mesh)`nthing.location.x = 1.0`n"
 		$fine = Update-LspFile $client $file $good 'python' 60
-		Test-Step 'blender: right use of bpy' ($fine -and -not $fine.items) (Show-Problems $fine)
+		Test-Step 'blender: right use of bpy' ($fine -and -not $fine.items) "$(Show-Problems $fine), with $(if ($was.stubs) { $was.stubs } else { "no stubs from $from" })"
+		if ($was.stubs -and $from -eq 'blender-python-stubs') {
+			$mesh = Update-LspFile $client $file "import addon_utils`nimport bmesh`nfrom bmesh.types import BMVert`n${good}bm = bmesh.new()`nbm.from_mesh(mesh)`nfor v in bm.verts:`n    v.co.x += 1.0`nmade = bmesh.ops.create_cube(bm, size=1.0)[`"verts`"]`nprint(addon_utils, BMVert, made)`n" 'python' 20
+			Test-Step 'blender: right use of bmesh' ($mesh -and -not $mesh.items) (Show-Problems $mesh)
+		}
 		if ($was.stubs) {
 			$broken = Update-LspFile $client $file "${good}thing.locationn = 1.0`n" 'python' 20
 			Test-Step 'blender: a wrong attribute is found' ((Get-ErrorCount $broken) -eq 1) (Show-Problems $broken)
@@ -745,6 +836,8 @@ if ($Mode -in 'Setup', 'Remove' -and 'gdscript' -in $chosen) {
 	if (-not [IO.File]::Exists("$Project\project.godot")) { Stop-Setup "no project.godot in $Project" }
 	if ($Mode -eq 'Setup' -and (Test-Inside $Project $kit)) { Stop-Setup "$Project is part of GodotKit, not a game." }
 }
+
+if ($Stubs -and ($Mode -ne 'Setup' -or 'blender' -notin $chosen)) { Stop-Setup '-Stubs is only for -Mode Setup -Feature blender.' }
 
 $all = -not $chosen
 try {

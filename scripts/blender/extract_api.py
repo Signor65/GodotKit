@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import warnings
+from types import GetSetDescriptorType
 
 import addon_utils
 import bmesh
@@ -173,7 +174,7 @@ def own(rna, group):
 
 def python_member(name, value, origin):
     """A method or property that Blender adds to a type in Python or C, such as Mesh.from_pydata."""
-    is_property = isinstance(value, property) or inspect.isgetsetdescriptor(value)
+    is_property = isinstance(value, (property, GetSetDescriptorType))
     found = docstring(getattr(value, "__doc__", ""))
     out = {"kind": "swizzle" if re.fullmatch("[wxyz]{2,4}", name) else "property" if is_property else "function", "name": name, "defined_in": origin, "description": found["text"]}
     if is_property:
@@ -388,15 +389,16 @@ def nodes(by_name):
 
 def capabilities():
     on = {m.__name__: ".".join(str(v) for v in m.bl_info.get("version", ())) for m in addon_utils.modules() if addon_utils.check(m.__name__)[1]}
+    engines = []
     try:
-        bpy.context.scene.render.engine = "?"
+        setattr(bpy.context.scene.render, "engine", "?")  # wrong on purpose: the error lists the right ones
     except TypeError as error:
         engines = choices(error)
     files = {side: sorted(f"{m}.{o}" for m in dir(bpy.ops) for o in dir(getattr(bpy.ops, m)) if (m == f"{side}_scene" or m == f"{side}_mesh" or re.fullmatch(rf"\w+_{side}", o) and m == "wm")) for side in ("import", "export")}
     out = {"blender": bpy.app.version_string, "build": bpy.app.build_hash.decode(), "python": sys.version.split()[0], "cycle": bpy.app.version_cycle, "addons": on, "engines": engines,
            "import": files["import"], "export": files["export"], "build_options": sorted(k for k in dir(bpy.app.build_options) if not k.startswith("_") and getattr(bpy.app.build_options, k) is True)}
     try:
-        import _cycles
+        import _cycles  # pyright: ignore[reportMissingImports]  # only inside Blender
         made = {name: known for name, known in zip(("CUDA", "OPTIX", "HIP", "METAL", "ONEAPI", "HIPRT"), _cycles.get_device_types())}
         chosen = bpy.context.preferences.addons["cycles"].preferences.compute_device_type
         out["cycles"] = {"compiled": [n for n, known in made.items() if known], "chosen": chosen,
