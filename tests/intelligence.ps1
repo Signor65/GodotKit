@@ -286,7 +286,7 @@ $groups = [ordered]@{
 		Assert 'a port of another program: not connected to, another one tried' (-not $thief.Pending() -and $used.Count -eq 2) "$used"
 		$thief.Stop(); [void](Stop-LspClient $c)
 		$c = Open-Bridge $game @('-Godot', "$dir\none.exe"); $answer = Ask $c 'hover' $file
-		Assert 'no Godot: says so' ($answer.error.message -match 'Godot not found' -and (Get-State $c).state -eq 'missing') "$($answer.error.message)"
+		Assert 'no Godot: says so' ($answer.error.message -match "none\.exe, which isn't there" -and (Get-State $c).state -eq 'missing') "$($answer.error.message)"
 		[void](Stop-LspClient $c)
 		$c = Open-Bridge $game ($quick + '-IdleMin', '0.02'); [void](Edit $c $file 'one'); $mine = (Get-State $c).godot; [void](Wait-Lsp $c { $false } 3.5)
 		Assert 'nothing asked for a while: stopped, and back with the next question' ((Wait-Gone $mine 1) -and (Get-State $c).state -eq 'idle' -and (Ask $c 'definition' $file).result) (Get-State $c)
@@ -354,7 +354,7 @@ $groups = [ordered]@{
 		# The function alone, with no time left
 		$code = [Management.Automation.Language.Parser]::ParseFile("$kit\scripts\gdscript-lsp.ps1", [ref]$null, [ref]$null).Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-NewClasses' }, $true).Extent.Text
 		$notes = [Collections.Generic.List[string]]::new(); function Add-Log([string]$Text) { $notes.Add($Text) }; . ([scriptblock]::Create($code))
-		$editor = @{ game = Get-RealPath $game; from = [datetime]::UtcNow.AddHours(-1); classes = @() }
+		$editor = @{ game = Get-RealPath $game; scanned = [datetime]::UtcNow.AddHours(-1); classes = @() }
 		$all = @(Get-NewClasses); $notes.Clear(); $none = @(Get-NewClasses 0)
 		Assert 'the search has a time limit, and says when it reached it' ($all -contains 'Fresh' -and -not ($all | Where-Object { $_ -in $names }) -and -not $none -and "$notes" -match 'stopped') "$all / $none / $notes"
 
@@ -444,6 +444,50 @@ $groups = [ordered]@{
 		Assert 'claude fails: said, exit 1, and not written down as done' ((Tool @('-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') @{ STANDIN_CLAUDE = 'fail' }) -eq 1 -and $out -match 'it broke' -and (Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and (State 'gdscript') -eq 'off') $out
 		Assert 'none of this started Blender or Godot' (-not (Get-Notes $modeller) -and -not (Get-Notes $exe))
 		Assert 'no claude: missing' ((Tool @('-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') @{ PATH = "$env:SystemRoot\System32" }) -eq 1 -and (State 'gdscript') -eq 'missing') $out
+	}
+	'prepared: which Godot' = {
+		$bin = New-Tools; $usual = New-StandIn 'usual'; $picked = New-StandIn 'picked'; $console = $picked.Replace('.exe', '_console.exe'); Copy-Item $picked $console; $third = New-StandIn 'third'
+		$env2 = @{ PATH = "$bin;$env:SystemRoot\System32"; GODOT = $usual }; $a = "$dir\Game A"; $b = "$dir\Game B"; New-Game $a @{ 'a.gd' = 'one' }; New-Game $b @{ 'a.gd' = 'one' }
+		function Run([string]$Do, [string]$In, [string[]]$With = @()) { return Invoke-Script 'intelligence' (@('-Mode', $Do, '-Project', $In, '-Feature', 'gdscript', '-Json') + $With) $env2 }
+		function Item([string]$Of) { return @((ConvertFrom-Json $script:out).items | Where-Object name -eq $Of)[-1] }
+		# As Claude Code does it: through the plugin's own start, without any argument. Returns the program that runs, and what the bridge says about it.
+		function Start-Session([string]$In) {
+			$c = Start-LspClient $shell @('-NoProfile', '-NonInteractive', '-File', "$kit\plugins\gdscript\start.ps1") $In @{ LOCALAPPDATA = $local; CLAUDE_CONFIG_DIR = $config; GODOTKIT_LSP_PROJECT = ''; GODOT = $usual }
+			$answer = Ask $c 'definition' "$In\a.gd"; $state = Get-State $c; $runs = if ($state.godot) { (Get-Process -Id $state.godot).Path }
+			[void](Stop-LspClient $c); return [pscustomobject]@{ runs = $runs; state = $state; error = "$($answer.error.message)" }
+		}
+		[void](Run 'Setup' $b)
+		Assert 'one chosen for a game, the console build in a folder with a space' ((Run 'Setup' $a @('-Godot', $console)) -eq 0 -and (State 'godot') -eq 'configured') $out
+		$session = Start-Session $a; [void](Run 'Doctor' $a); $doctor = Item 'gdscript'; [void](Run 'Smoke' $a); $smoke = Item 'gdscript: start'
+		Assert '  a session runs it, not the one in GODOT: the real program that belongs to it' ($session.runs -eq $picked -and $session.state.engine -eq $picked -and $session.state.selected -eq $console) "$($session.runs) $(ConvertTo-Json $session.state)"
+		Assert '  Doctor names the same one, and why' ($doctor.engine -eq $console -and $doctor.engine_runs -eq $picked -and $doctor.engine_from -match 'chosen') (ConvertTo-Json $doctor)
+		Assert '  and so does Smoke' ($smoke.detail -match [regex]::Escape($picked)) $out
+		$session = Start-Session $b; [void](Run 'Doctor' $b)
+		Assert 'another game keeps the usual one' ($session.runs -eq $usual -and (Item 'gdscript').engine -eq $usual -and (Item 'gdscript').engine_from -eq 'GODOT') "$($session.runs) $out"
+		Assert 'only on this PC: nothing in the game names a program' (-not (Get-ChildItem $a -Recurse -File -Force | Where-Object { [IO.File]::ReadAllText($_.FullName) -match 'picked' }))
+		Assert 'Setup again without -Godot keeps the choice' ((Run 'Setup' $a) -eq 0 -and (Run 'Doctor' $a) -eq 0 -and (Item 'gdscript').engine -eq $console) $out
+
+		# One session above both games, and a choice that changes while it runs
+		$c = Open-Bridge $dir @() @{ GODOT = $usual; CLAUDE_CONFIG_DIR = $config }; $ran = foreach ($in in $a, $b, $a) { [void](Ask $c 'definition' "$in\a.gd"); (Get-State $c).engine }
+		Assert 'one session, two games: each its own' ("$ran" -eq "$picked $usual $picked") "$ran"
+		[void](Run 'Setup' $a @('-Godot', $third)); [void](Run 'Doctor' $a)
+		Assert 'another one chosen: Doctor says that this session still runs the old one' ((Item 'gdscript').engine -eq $third -and (Item 'gdscript').detail -match "still.*$([regex]::Escape($picked))") $out
+		[void](Stop-LspClient $c); $session = Start-Session $a
+		Assert '  a new session runs the new one' ($session.runs -eq $third) $session.runs
+		$c = Open-Bridge $a @('-Godot', $picked) @{ GODOT = $usual }; [void](Ask $c 'definition' "$a\a.gd")
+		Assert 'an argument of the call comes before all of them' ((Get-State $c).engine -eq $picked) (Get-State $c); [void](Stop-LspClient $c)
+		[void](Run 'Smoke' $a @('-Godot', $picked))
+		Assert '  Smoke with one says that sessions use another' ((Item 'gdscript: start').detail -match "$([regex]::Escape($picked)).*$([regex]::Escape($third))") $out
+
+		Rename-Item $third 'gone.exe'; $session = Start-Session $a
+		Assert 'the chosen one is gone: no other is taken in its place' (-not $session.runs -and $session.state.state -eq 'missing' -and $session.error -match [regex]::Escape($third) -and $session.error -match '-Godot default') "$($session.runs) $($session.error)"
+		Assert '  Doctor, Smoke and Setup say so, and what to do' (-not ('Doctor', 'Smoke', 'Setup' | Where-Object { (Run $_ $a) -ne 1 -or (State 'gdscript') -ne 'missing' -or (Item 'gdscript').detail -notmatch '-Godot default' })) $out
+		Assert '  a wrong one is not stored' ((Run 'Setup' $a @('-Godot', "$dir\none.exe")) -eq 1 -and (Run 'Doctor' $a) -eq 1 -and (Item 'gdscript').detail -match [regex]::Escape($third)) $out
+		Assert 'the choice taken back: the usual one again' ((Run 'Setup' $a @('-Godot', 'default')) -eq 0 -and (Start-Session $a).runs -eq $usual -and (Run 'Doctor' $a) -eq 0 -and (Item 'gdscript').engine_from -eq 'GODOT') $out
+		[void](Run 'Setup' $a @('-Godot', $picked)); [void](Run 'Remove' $a); [void](Run 'Setup' $a)
+		Assert 'Remove takes it back too' ((Run 'Doctor' $a) -eq 0 -and (Item 'gdscript').engine -eq $usual) $out
+		[void](Run 'Setup' $a @('-Godot', $picked)); [IO.File]::WriteAllText("$local\GodotKit\intelligence.json", '{ "half'); $session = Start-Session $a
+		Assert 'a record that can''t be read: no guess' (-not $session.runs -and $session.error -match 'intelligence\.json') "$($session.runs) $($session.error)"
 	}
 	'prepared: two setups at once' = {
 		$bin = New-Tools; $exe = New-StandIn 'godot'; $modeller = New-StandIn 'blender'; $index = Start-Index "$dir\index"; Add-Stubs $index '5.3' $typed

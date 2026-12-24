@@ -18,7 +18,7 @@
 #Requires -Version 7.5
 param(
 	[string]$Project = $env:GODOTKIT_LSP_PROJECT,  # only this game, wherever the session is
-	[string]$Godot = '',
+	[string]$Godot = '',     # for every game; without it, the one chosen for the game or the usual one (Resolve-Godot)
 	[int]$StartSec = 180,    # for the first import of a large game
 	[int]$AnswerSec = 50,    # Claude Code gives up after 60
 	[double]$IdleMin = 30    # without any message; the next one starts Godot again
@@ -71,7 +71,8 @@ function Add-Log([string]$Text) {
 function Write-State([string]$State, [string]$Note = '') {
 	Add-Log "$State $Note"
 	$facts = [ordered]@{ schema = 1; state = $State; note = $Note; project = "$(if ($editor) { $editor.game } else { $failed.game })"; bridge = $PID
-		godot = $(if ($editor -and $editor.owner) { $editor.owner.Id }); port = $(if ($editor) { $editor.port }); engine = "$(if ($editor) { $editor.exe })"; changed = [datetime]::Now.ToString('s') }
+		godot = $(if ($editor -and $editor.owner) { $editor.owner.Id }); port = $(if ($editor) { $editor.port }); engine = "$(if ($editor) { $editor.exe })"
+		selected = "$(if ($editor) { $editor.selected })"; engine_from = "$(if ($editor) { $editor.from })"; changed = [datetime]::Now.ToString('s') }
 	[IO.File]::WriteAllText("$run\state.new", (ConvertTo-Json $facts))
 	[IO.File]::Move("$run\state.new", "$run\state.json", $true)
 }
@@ -114,11 +115,9 @@ function Get-FreePort {
 function Start-Editor([string]$Game, [int]$Attempt = 1) {
 	if ($failed.game -eq $Game -and [datetime]::Now -lt $failed.until) { Stop-Waiting $failed.why; return }
 	$failed.game = $Game
-	$exe = Find-Godot $Godot
-	if (-not $exe) { $failed.why = 'Godot not found. Set the GODOT environment variable to the console build.'; Write-State 'missing' $failed.why; Stop-Waiting $failed.why; return }
-	# The console build only starts the real one beside it. Started directly, there is one process, in the job before it can start another.
-	$direct = $exe -replace '_console(?=\.exe$)', ''
-	if ([IO.File]::Exists($direct)) { $exe = $direct }
+	$found = Resolve-Godot $Godot $Game
+	if (-not $found.path) { $failed.why = "$($found.problem)."; Write-State 'missing' $failed.why; Stop-Waiting $failed.why; return }
+	$exe = Get-DirectGodot $found.path  # one process, in the job before it can start another
 	$port = Get-FreePort
 	do { $debugPort = Get-FreePort } while ($debugPort -eq $port)
 	$psi = [System.Diagnostics.ProcessStartInfo]::new($exe)
@@ -132,7 +131,7 @@ function Start-Editor([string]$Game, [int]$Attempt = 1) {
 	$process = [System.Diagnostics.Process]::Start($psi)
 	if (-not [GodotKit.OwnJob]::Take($process.Handle)) { $process.Kill($true); $failed.why = 'Windows refused a job for Godot, so it could outlive this session. Not started.'; Write-State 'failed' $failed.why; Stop-Waiting $failed.why; return }
 	$process.StandardInput.Close()
-	$script:editor = @{ game = $Game; exe = $exe; port = $port; process = $process; owner = $null; state = 'starting'; attempt = $Attempt; since = [datetime]::Now; from = [datetime]::UtcNow.AddSeconds(-2)
+	$script:editor = @{ game = $Game; exe = $exe; selected = $found.path; from = $found.from; port = $port; process = $process; owner = $null; state = 'starting'; attempt = $Attempt; since = [datetime]::Now; scanned = [datetime]::UtcNow.AddSeconds(-2)
 		socket = $null; pump = $null; noise = @((New-Pump $process.StandardOutput.BaseStream), (New-Pump $process.StandardError.BaseStream)); logged = 0; classes = @() }
 	Write-State 'starting' "port $port"
 }
@@ -300,7 +299,7 @@ function Get-NewClasses([double]$MaxSec = 3) {
 			foreach ($item in [IO.DirectoryInfo]::new($path).EnumerateFileSystemInfos()) {
 				if ($clock.Elapsed.TotalSeconds -ge $MaxSec) { Add-Log "looking for new classes: stopped after $MaxSec seconds and $($seen.Count) folders"; break search }
 				if ($item -is [IO.DirectoryInfo]) { if ($item.Name[0] -ne '.' -and (& $belongs $item)) { $pending.Push($item.FullName) }; continue }
-				if ($item.Extension -ne '.gd' -or ($item.LastWriteTimeUtc -lt $editor.from -and $item.CreationTimeUtc -lt $editor.from) -or -not (& $belongs $item)) { continue }
+				if ($item.Extension -ne '.gd' -or ($item.LastWriteTimeUtc -lt $editor.scanned -and $item.CreationTimeUtc -lt $editor.scanned) -or -not (& $belongs $item)) { continue }
 				try { $text = [IO.File]::ReadAllText($item.FullName) } catch { $unread++; continue }  # gone again, or in use
 				if ($text -match '(?m)^(?:@.*\s)?class_name\s+(\w+)' -and $Matches[1] -notin $editor.classes) { $Matches[1] }
 			}

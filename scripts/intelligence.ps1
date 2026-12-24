@@ -13,12 +13,15 @@
                  python       Pyright, through the official plugin pyright-lsp. Needs uv if Pyright isn't there yet
                  blender      types of the installed Blender's bpy for Pyright, if there are any for exactly its version. Includes python
                  powershell   PSScriptAnalyzer, for -Mode Lint. For this user, not for one folder
+  -Godot         with Setup for gdscript: this game always uses this Godot, on this PC, whatever GODOT says. "default" takes that back, and so does Remove.
+                 With Smoke, only for this try
   -WaitSec       how long Setup and Remove wait while another one is at work, which could need or remove the same tools
   -Project       the game, or for the others any folder. Default: this kit for python, blender, powershell and Lint. In a worktree, run Setup there too.
   Exit codes: 0 fine. 1 something failed, is missing, or Lint found errors. 2 could not run. 3 nothing failed, but something is degraded (Doctor,
   Setup) or was skipped (Smoke).
 .EXAMPLE
   pwsh -File intelligence.ps1 -Mode Setup -Project C:\Dev\MyGame -Feature gdscript
+  pwsh -File intelligence.ps1 -Mode Setup -Project C:\Dev\MyGame -Feature gdscript -Godot "D:\Other Godot\Godot_console.exe"
   pwsh -File intelligence.ps1 -Mode Doctor -Project C:\Dev\MyGame -Json
   pwsh -File intelligence.ps1 -Mode Smoke -Project C:\Dev\MyGame -Feature gdscript
   pwsh -File intelligence.ps1 -Mode Lint
@@ -386,17 +389,19 @@ function Get-Bridges {
 function Show-Gdscript {
 	if (-not [IO.File]::Exists("$Project\project.godot")) { Add-Item 'gdscript' $(if ($chosen -contains 'gdscript') { 'wrong project' } else { 'off' }) "no project.godot in $Project"; return }
 	$providers = @(Get-Providers $Project | Where-Object { '.gd' -in $_.extensions })
-	$exe = Find-Godot $Godot
+	$found = Resolve-Godot $Godot $Project
+	$exe = $found.path
+	$runs = Get-DirectGodot $exe
 	$bridges = @(Get-Bridges)
 	$mine = @($bridges | Where-Object { $_.project -and $_.project -eq $Project })
-	$about = [ordered]@{ provider = "$($providers.id -join ', ')"; scope = "$($providers.scope -join ', ')"; transport = 'stdio to a loopback port of its own editor'; engine = "$exe"
-		engine_version = $(if ($exe) { [System.Diagnostics.FileVersionInfo]::GetVersionInfo(($exe -replace '_console(?=\.exe$)', '')).ProductVersion })
-		worktree = [IO.File]::Exists("$Project\.git"); running = @($mine | Where-Object live | Select-Object state, port, godot, bridge) }
-	$what = "$($about.provider) ($($about.scope) scope), Godot $($about.engine_version)"
+	$about = [ordered]@{ provider = "$($providers.id -join ', ')"; scope = "$($providers.scope -join ', ')"; transport = 'stdio to a loopback port of its own editor'; engine = "$exe"; engine_from = $found.from; engine_runs = "$runs"
+		engine_version = $(if ($exe) { [System.Diagnostics.FileVersionInfo]::GetVersionInfo($runs).ProductVersion })
+		worktree = [IO.File]::Exists("$Project\.git"); running = @($mine | Where-Object live | Select-Object state, port, godot, bridge, engine) }
+	$what = "$($about.provider) ($($about.scope) scope), Godot $($about.engine_version)$(if ($found.from -notin 'GODOT', 'found') { " ($($found.from): $exe)" })"
 	if (-not $providers) { Add-Item 'gdscript' $(if ($chosen -contains 'gdscript') { 'missing' } else { 'off' }) 'not set up for this folder: -Mode Setup -Feature gdscript' $about; return }
 	if ($providers.Count -gt 1) { Add-Item 'gdscript' 'failed' "$($about.provider) all serve .gd files; keep one" $about; return }
 	if ($providers[0].id -ne $plugins.gdscript) { Add-Item 'gdscript' 'configured' "$what. Not GodotKit's, so nothing else is known about it" $about; return }
-	if (-not $exe) { Add-Item 'gdscript' 'missing' 'Godot not found. Pass -Godot or set the GODOT environment variable' $about; return }
+	if (-not $exe) { Add-Item 'gdscript' 'missing' $found.problem $about; return }
 	if (-not $providers[0].installed) { Add-Item 'gdscript' 'degraded' "$($plugins.gdscript) is turned on, but not installed for this folder. Run Setup here" $about; return }
 	$only = $env:GODOTKIT_LSP_PROJECT
 	if ($only -and (Get-RealPath $only) -ne $Project) { Add-Item 'gdscript' 'wrong project' "GODOTKIT_LSP_PROJECT names $only, so files of $Project aren't served" $about; return }
@@ -406,8 +411,9 @@ function Show-Gdscript {
 	$live = @($mine | Where-Object live)
 	if ($live) {
 		$first = $live[0]
+		$other = @($live | Where-Object { $_.engine -and $_.engine -ne $runs } | Select-Object -First 1)
 		$state = if ($first.state -in 'running', 'idle', 'failed', 'missing') { $first.state } else { 'idle' }
-		Add-Item 'gdscript' $state "$what; $($live.Count) session(s), $(if ($first.port) { "own editor PID $($first.godot) on 127.0.0.1:$($first.port)" } else { $first.note })" $about
+		Add-Item 'gdscript' $state "$what; $($live.Count) session(s), $(if ($first.port) { "own editor PID $($first.godot) on 127.0.0.1:$($first.port)" } else { $first.note })$(if ($other) { ". One still runs $($other.engine): start a new session there" })" $about
 	} elseif ($last.state -eq 'failed') { Add-Item 'gdscript' 'failed' "$what. The last session ended with: $($last.note). Log: $($last.folder)\bridge.log. -Mode Smoke tries it again" $about }
 	else { Add-Item 'gdscript' 'configured' "$what; starts with the first .gd file of a session" $about }
 }
@@ -454,7 +460,6 @@ function Show-Problems($Result) { if (-not $Result) { return 'no answer' }; $tex
 function Get-ErrorCount($Result) { return @($Result.items | Where-Object { $_.severity -eq 1 }).Count }
 
 function Test-Gdscript([string]$Temp) {
-	if (-not (Find-Godot $Godot)) { Add-Item 'gdscript' 'skipped' 'Godot not found'; return }
 	$game = $Project
 	if (-not $given) {
 		$game = "$Temp\Smoke G$([char]0xE4)me"  # paths with spaces and more than ASCII are common
@@ -464,6 +469,8 @@ function Test-Gdscript([string]$Temp) {
 		[IO.File]::WriteAllText("$game\main.gd", "extends Node`n`nfunc _ready() -> void:`n`tprint(SmokeRules.new().double_it(4))`n")
 	}
 	if (-not [IO.File]::Exists("$game\project.godot")) { Add-Item 'gdscript' 'wrong project' "no project.godot in $game"; return }
+	$engine = Resolve-Godot $Godot (Get-RealPath $game)
+	if (-not $engine.path) { Add-Item 'gdscript' $(if ($engine.from -eq 'found') { 'skipped' } else { 'missing' }) $engine.problem; return }
 	$file = if (-not $given) { "$game\main.gd" } else {
 		Get-ChildItem -LiteralPath $game -Recurse -Filter '*.gd' | Where-Object { $_.FullName.Substring($game.Length) -notmatch '\\(\.[^\\]+|addons|android)\\' -and $_.Length -lt 200KB } | Sort-Object Length -Descending | Select-Object -First 1 -ExpandProperty FullName
 	}
@@ -475,7 +482,9 @@ function Test-Gdscript([string]$Temp) {
 	try {
 		$clock = [System.Diagnostics.Stopwatch]::StartNew()
 		$before = Update-LspFile $client $file $text 'gdscript' 180
-		Test-Step 'gdscript: start' ([bool]$before) "$short checked after $([math]::Round($clock.Elapsed.TotalSeconds, 1))s: $(Show-Problems $before)"
+		$ran = "$((Get-Bridges | Where-Object bridge -eq $client.process.Id | Select-Object -First 1).engine)"
+		$usual = if ($Godot -and $given) { Get-DirectGodot (Resolve-Godot '' $Project).path }
+		Test-Step 'gdscript: start' ([bool]$before) "$short checked after $([math]::Round($clock.Elapsed.TotalSeconds, 1))s by $(if ($ran) { $ran } else { 'no Godot' })$(if ($usual -and $usual -ne $ran) { ", but sessions in this game use $usual (Setup with -Godot changes that)" }): $(Show-Problems $before)"
 		if (-not $before) { return }
 		$broken = Update-LspFile $client $file "$text`nvar godotkit_smoke: int = `"text`"`n" 'gdscript' 20
 		Test-Step 'gdscript: an error is found' ((Get-ErrorCount $broken) -gt (Get-ErrorCount $before)) (Show-Problems $broken)
@@ -613,7 +622,10 @@ function Remove-Plugin([string]$Name) {
 function Remove-Feature([string]$Name) {
 	$entry = $ledger.projects[$Project.ToLowerInvariant()]
 	switch ($Name) {
-		'gdscript' { Remove-Plugin 'gdscript' }
+		'gdscript' {
+			if ($entry.godot) { $entry.Remove('godot'); Save-Ledger; Add-Item 'godot' 'removed' 'this game uses the usual one again' }
+			Remove-Plugin 'gdscript'
+		}
 		'python' {
 			Remove-Plugin 'python'
 			if ($entry) { $entry.Remove('pyright') }
@@ -676,7 +688,17 @@ try {
 	switch ($Mode) {
 		'Setup' {
 			if ('gdscript' -in $chosen) {
-				if (Find-Godot $Godot) { Add-Plugin 'gdscript' '.gd' } else { Add-Item 'gdscript' 'missing' 'Godot not found. Pass -Godot or set the GODOT environment variable' }
+				if ($Godot -eq 'default') {
+					$Godot = ''
+					if ((Get-Entry $Project).godot) { (Get-Entry $Project).Remove('godot'); Save-Ledger; Add-Item 'godot' 'configured' 'this game uses the usual one again, from the next session on' }
+				}
+				$engine = Resolve-Godot $Godot $Project
+				if ($engine.path) { Add-Plugin 'gdscript' '.gd' } else { Add-Item 'gdscript' 'missing' $engine.problem }
+				if ($Godot -and $engine.path -and $items[-1].state -eq 'configured') {
+					(Get-Entry $Project).godot = $engine.path
+					Save-Ledger
+					Add-Item 'godot' 'configured' "this game uses $($engine.path) for code intelligence on this PC, from the next session on. -Godot default takes that back"
+				}
 			}
 			if ('python' -in $chosen -or 'blender' -in $chosen) {
 				$ready = $false
