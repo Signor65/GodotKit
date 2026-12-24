@@ -292,6 +292,36 @@ $groups = [ordered]@{
 		Assert 'nothing asked for a while: stopped, and back with the next question' ((Wait-Gone $mine 1) -and (Get-State $c).state -eq 'idle' -and (Ask $c 'definition' $file).result) (Get-State $c)
 		[void](Stop-LspClient $c)
 	}
+	'prepared: stopping when idle' = {
+		$exe = New-StandIn 'godot'; $game = "$dir\Game"; New-Game $game @{ 'a.gd' = 'one' }; $file = "$game\a.gd"
+		foreach ($case in @('', 30, ''), @('10', 10, ''), @('0.5', 0.5, ''), @('0', 30, 'not a positive number'), @('-3', 30, 'not a positive number'), @('soon', 30, 'not a positive number'), @('1,5', 30, 'not a positive number'), @('1e999', 30, 'not a positive number'), @('NaN', 30, 'not a positive number')) {
+			$c = Open-Bridge $game @('-Godot', $exe) @{ GODOTKIT_LSP_IDLE_MINUTES = $case[0] }; $state = Get-State $c; [void](Stop-LspClient $c)
+			$log = [IO.File]::ReadAllText((Get-ChildItem "$local\GodotKit\lsp\*-$($state.bridge)\bridge.log" | Select-Object -First 1))
+			Assert "GODOTKIT_LSP_IDLE_MINUTES '$($case[0])': $($case[1]) minutes$(if ($case[2]) { ', and the log says why' })" ($state.idle_minutes -eq $case[1] -and ($log -match 'not a positive number') -eq [bool]$case[2]) "$($state.idle_minutes) $log"
+		}
+		$c = Open-Bridge $game @('-Godot', $exe, '-IdleMin', '7') @{ GODOTKIT_LSP_IDLE_MINUTES = '10' }
+		Assert '  an argument of the call comes first' ((Get-State $c).idle_minutes -eq 7) (Get-State $c); [void](Stop-LspClient $c)
+		$bin = New-Tools; $with = @{ GODOT = $exe; PATH = "$bin;$env:SystemRoot\System32" }; [void](Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') $with)
+		foreach ($case in @('10', 'after 10 min'), @('soon', "'soon', which is not a positive number")) {
+			[void](Invoke-Script 'intelligence' @('-Mode', 'Doctor', '-Project', $game, '-Json') ($with + @{ GODOTKIT_LSP_IDLE_MINUTES = $case[0] }))
+			$item = (ConvertFrom-Json $out).items | Where-Object name -eq 'gdscript'
+			Assert "  Doctor with '$($case[0])'" ($item.detail.Contains($case[1]) -and $item.idle_minutes -eq $(if ($case[0] -eq '10') { 10 } else { 30 })) $out
+		}
+
+		# Through the plugin's own start, the way Claude Code runs it. The other server stands for an editor of the user.
+		$user = Start-Process $exe @('--lsp-port', '19407', '--path', $game) -PassThru -WindowStyle Hidden; Remove-Item "$exe.log" -ErrorAction Ignore
+		$c = Start-LspClient $shell @('-NoProfile', '-NonInteractive', '-File', "$kit\plugins\gdscript\start.ps1") $game @{ LOCALAPPDATA = $local; CLAUDE_CONFIG_DIR = $config; GODOTKIT_LSP_PROJECT = ''; GODOT = $exe; GODOTKIT_LSP_IDLE_MINUTES = '0.03' }
+		[void](Edit $c $file 'one'); $mine = (Get-State $c).godot; [void](Wait-Lsp $c { $false } 4)
+		Assert 'through the plugin: Godot stops, an editor of the user doesn''t' ((Wait-Gone $mine 1) -and (Get-State $c).state -eq 'idle' -and -not $user.HasExited) (Get-State $c)
+		Assert '  and is back with the next question' ((Ask $c 'definition' $file).result -and (Get-State $c).godot -ne $mine)
+		[void](Stop-LspClient $c); $user.Kill()
+
+		$c = Open-Bridge $game @('-Godot', $exe, '-IdleMin', '0.02', '-AnswerSec', '4') @{ STANDIN_MODE = 'mute' }; Remove-Item "$exe.log"; [void](Edit $c $file 'one')
+		$answer = Ask $c 'hover' $file; $starts = @((Get-Notes $exe) -match '^start').Count
+		Assert 'not while a question is open' ($answer.error.message -match "hasn't answered in 4 seconds\.$" -and $starts -eq 1) "$($answer.error.message) $starts"
+		[void](Wait-Lsp $c { $false } 3); Assert '  but after it' ((Get-State $c).state -eq 'idle') (Get-State $c)
+		[void](Stop-LspClient $c)
+	}
 	'prepared: which text a result is about' = {
 		$exe = New-StandIn 'godot'; $game = "$dir\Game"; New-Game $game @{ 'a.gd' = 'one'; 'b.gd' = 'two' }; $file = "$game\a.gd"; $other = "$game\b.gd"
 		function Open([string]$Path, [int]$Version, [string]$Text) { Send-Lsp $c 'textDocument/didOpen' @{ textDocument = @{ uri = ConvertTo-FileUri $Path; languageId = 'gdscript'; version = $Version; text = $Text } } }

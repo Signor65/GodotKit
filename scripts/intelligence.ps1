@@ -392,12 +392,13 @@ function Show-Gdscript {
 	$found = Resolve-Godot $Godot $Project
 	$exe = $found.path
 	$runs = Get-DirectGodot $exe
+	$idle = Get-IdleMinutes
 	$bridges = @(Get-Bridges)
 	$mine = @($bridges | Where-Object { $_.project -and $_.project -eq $Project })
 	$about = [ordered]@{ provider = "$($providers.id -join ', ')"; scope = "$($providers.scope -join ', ')"; transport = 'stdio to a loopback port of its own editor'; engine = "$exe"; engine_from = $found.from; engine_runs = "$runs"
 		engine_version = $(if ($exe) { [System.Diagnostics.FileVersionInfo]::GetVersionInfo($runs).ProductVersion })
-		worktree = [IO.File]::Exists("$Project\.git"); running = @($mine | Where-Object live | Select-Object state, port, godot, bridge, engine) }
-	$what = "$($about.provider) ($($about.scope) scope), Godot $($about.engine_version)$(if ($found.from -notin 'GODOT', 'found') { " ($($found.from): $exe)" })"
+		worktree = [IO.File]::Exists("$Project\.git"); idle_minutes = $idle.minutes; running = @($mine | Where-Object live | Select-Object state, port, godot, bridge, engine, idle_minutes) }
+	$what = "$($about.provider) ($($about.scope) scope), Godot $($about.engine_version)$(if ($found.from -notin 'GODOT', 'found') { " ($($found.from): $exe)" })$(if ($idle.problem) { ". $($idle.problem)" } elseif ($idle.minutes -ne 30) { ", stops after $($idle.minutes) min without a question" })"
 	if (-not $providers) { Add-Item 'gdscript' $(if ($chosen -contains 'gdscript') { 'missing' } else { 'off' }) 'not set up for this folder: -Mode Setup -Feature gdscript' $about; return }
 	if ($providers.Count -gt 1) { Add-Item 'gdscript' 'failed' "$($about.provider) all serve .gd files; keep one" $about; return }
 	if ($providers[0].id -ne $plugins.gdscript) { Add-Item 'gdscript' 'configured' "$what. Not GodotKit's, so nothing else is known about it" $about; return }

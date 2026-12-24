@@ -21,7 +21,7 @@ param(
 	[string]$Godot = '',     # for every game; without it, the one chosen for the game or the usual one (Resolve-Godot)
 	[int]$StartSec = 180,    # for the first import of a large game
 	[int]$AnswerSec = 50,    # Claude Code gives up after 60
-	[double]$IdleMin = 30    # without any message; the next one starts Godot again
+	[ValidateScript({ [double]::IsFinite($_) -and $_ -gt 0 })][double]$IdleMin  # without any message; the next one starts Godot again. Without it, GODOTKIT_LSP_IDLE_MINUTES or 30
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +49,8 @@ public static bool Has(IntPtr process) { bool inside; return IsProcessInJob(proc
 '@
 }
 
+$idle = Get-IdleMinutes
+if ($PSBoundParameters.ContainsKey('IdleMin')) { $idle = [pscustomobject]@{ minutes = $IdleMin; problem = '' } }
 $kit = Get-RealPath "$PSScriptRoot\.."
 $run = New-RunFolder (Join-Path $env:LOCALAPPDATA 'GodotKit\lsp') 8
 $onlyGame = ''
@@ -72,7 +74,8 @@ function Write-State([string]$State, [string]$Note = '') {
 	Add-Log "$State $Note"
 	$facts = [ordered]@{ schema = 1; state = $State; note = $Note; project = "$(if ($editor) { $editor.game } else { $failed.game })"; bridge = $PID
 		godot = $(if ($editor -and $editor.owner) { $editor.owner.Id }); port = $(if ($editor) { $editor.port }); engine = "$(if ($editor) { $editor.exe })"
-		selected = "$(if ($editor) { $editor.selected })"; engine_from = "$(if ($editor) { $editor.from })"; changed = [datetime]::Now.ToString('s') }
+		selected = "$(if ($editor) { $editor.selected })"; engine_from = "$(if ($editor) { $editor.from })"
+		idle_minutes = $idle.minutes; changed = [datetime]::Now.ToString('s') }
 	[IO.File]::WriteAllText("$run\state.new", (ConvertTo-Json $facts))
 	[IO.File]::Move("$run\state.new", "$run\state.json", $true)
 }
@@ -459,6 +462,7 @@ function Receive-Godot([string]$Json) {
 if ($Project) { $onlyGame = Get-RealPath $Project }
 $client = New-Pump ([Console]::OpenStandardInput())
 $heard = [datetime]::Now
+if ($idle.problem) { Add-Log $idle.problem }
 Write-State 'idle'
 try {
 	while (-not $leave) {
@@ -497,7 +501,7 @@ try {
 			[void]$waiting.Remove($request)
 			foreach ($key in @($asked.Keys)) { if ($asked[$key] -eq $request) { $asked.Remove($key) } }
 		}
-		if ($slow -and $now -gt $heard.AddMinutes($IdleMin)) { Stop-Editor 'idle' "nothing asked for $IdleMin minutes" }
+		if ($slow -and ($now - $heard).TotalMinutes -gt $idle.minutes -and -not $waiting.Count -and -not ($asked.Values | Where-Object { -not $_.check })) { Stop-Editor 'idle' "nothing asked for $($idle.minutes) minutes" }
 	}
 } catch {
 	Add-Log "ENDED BY AN ERROR: $($_.Exception.Message) $($_.ScriptStackTrace)"

@@ -39,6 +39,16 @@ function Find-Game([string]$Path) {
 	for ($up = $Path; $up; $up = [IO.Path]::GetDirectoryName($up)) { if ([IO.File]::Exists([IO.Path]::Combine($up, 'project.godot'))) { return $up.TrimEnd('\') } }
 }
 
+# After how many minutes without a question the bridge stops its Godot: GODOTKIT_LSP_IDLE_MINUTES, or 30. Returns minutes and, if what is set is no
+# such number, problem. The bridge and Doctor both ask here.
+function Get-IdleMinutes {
+	$set = $env:GODOTKIT_LSP_IDLE_MINUTES
+	$minutes = 0.0
+	if (-not $set) { return [pscustomobject]@{ minutes = 30.0; problem = '' } }
+	if ([double]::TryParse($set, [Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$minutes) -and [double]::IsFinite($minutes) -and $minutes -gt 0) { return [pscustomobject]@{ minutes = $minutes; problem = '' } }
+	return [pscustomobject]@{ minutes = 30.0; problem = "GODOTKIT_LSP_IDLE_MINUTES is '$set', which is not a positive number, so it is 30 minutes" }
+}
+
 function ConvertFrom-FileUri([string]$Uri) {
 	if ($Uri -notmatch '^file://([^/]*)/(.*)$') { return }
 	$server, $path = $Matches[1], [Uri]::UnescapeDataString($Matches[2]).Replace('/', '\')
