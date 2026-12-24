@@ -48,6 +48,7 @@ class StandIn {
         if (mode == "exit") return 3;
         if (mode == "deaf") { Thread.Sleep(600000); return 0; }
         if (mode == "foreign") { File.WriteAllText(self + ".port", port.ToString()); Thread.Sleep(600000); return 0; }
+        if (mode == "late") Thread.Sleep(2500);
         var listener = new TcpListener(IPAddress.Loopback, port); listener.Start(); net = listener.AcceptTcpClient().GetStream();
         while (true) {
             var head = new StringBuilder();
@@ -65,6 +66,7 @@ class StandIn {
             } else if (text != null) {
                 if (mode == "drop" || mode == "drop once" && !File.Exists(self + ".dropped")) { File.WriteAllText(self + ".dropped", ""); return 1; }
                 if (mode == "slow") Thread.Sleep(200);
+                if (mode == "late") { Send(Map("method", "gdscript/capabilities", "params", Map())); Thread.Sleep(1800); }
                 // "SEND:-1:OLD SEND:+0:clear" in the text: these answers in place of the usual one, with a version relative to the one it got, or "none"
                 var asked = Regex.Matches(text, @"SEND:(none|[+-]\d+):(\w+)");
                 foreach (Match one in asked) {
@@ -316,6 +318,9 @@ $groups = [ordered]@{
 		Assert '  and is back with the next question' ((Ask $c 'definition' $file).result -and (Get-State $c).godot -ne $mine)
 		[void](Stop-LspClient $c); $user.Kill()
 
+		Remove-Item "$exe.log"; $c = Open-Bridge $game @('-Godot', $exe, '-IdleMin', '0.02') @{ STANDIN_MODE = 'late' }; $told = Edit $c $file 'BAD' 8; $starts = @((Get-Notes $exe) -match '^start').Count
+		Assert 'a Godot that takes longer to start than the idle time: not stopped before its first result' ($told.items.Count -eq 1 -and $starts -eq 1) "$(Say $told) $starts"
+		[void](Wait-Lsp $c { $false } 3); Assert '  but some time after it' ((Get-State $c).state -eq 'idle') (Get-State $c); [void](Stop-LspClient $c)
 		$c = Open-Bridge $game @('-Godot', $exe, '-IdleMin', '0.02', '-AnswerSec', '4') @{ STANDIN_MODE = 'mute' }; Remove-Item "$exe.log"; [void](Edit $c $file 'one')
 		$answer = Ask $c 'hover' $file; $starts = @((Get-Notes $exe) -match '^start').Count
 		Assert 'not while a question is open' ($answer.error.message -match "hasn't answered in 4 seconds\.$" -and $starts -eq 1) "$($answer.error.message) $starts"
@@ -514,7 +519,9 @@ $groups = [ordered]@{
 		Assert '  Doctor, Smoke and Setup say so, and what to do' (-not ('Doctor', 'Smoke', 'Setup' | Where-Object { (Run $_ $a) -ne 1 -or (State 'gdscript') -ne 'missing' -or (Item 'gdscript').detail -notmatch '-Godot default' })) $out
 		Assert '  a wrong one is not stored' ((Run 'Setup' $a @('-Godot', "$dir\none.exe")) -eq 1 -and (Run 'Doctor' $a) -eq 1 -and (Item 'gdscript').detail -match [regex]::Escape($third)) $out
 		Assert 'the choice taken back: the usual one again' ((Run 'Setup' $a @('-Godot', 'default')) -eq 0 -and (Start-Session $a).runs -eq $usual -and (Run 'Doctor' $a) -eq 0 -and (Item 'gdscript').engine_from -eq 'GODOT') $out
-		[void](Run 'Setup' $a @('-Godot', $picked)); [void](Run 'Remove' $a); [void](Run 'Setup' $a)
+		[void](Run 'Setup' $a @('-Godot', $picked)); $env2.STANDIN_CLAUDE = 'fail'; $code = Run 'Remove' $a; $env2.Remove('STANDIN_CLAUDE')
+		Assert 'a Remove that fails leaves the choice, because the plugin is still on' ($code -eq 1 -and (Run 'Doctor' $a) -eq 0 -and (Item 'gdscript').engine -eq $picked) "$code $out"
+		[void](Run 'Remove' $a); [void](Run 'Setup' $a)
 		Assert 'Remove takes it back too' ((Run 'Doctor' $a) -eq 0 -and (Item 'gdscript').engine -eq $usual) $out
 		[void](Run 'Setup' $a @('-Godot', $picked)); [IO.File]::WriteAllText("$local\GodotKit\intelligence.json", '{ "half'); $session = Start-Session $a
 		Assert 'a record that can''t be read: no guess' (-not $session.runs -and $session.error -match 'intelligence\.json') "$($session.runs) $($session.error)"
@@ -559,6 +566,8 @@ $groups = [ordered]@{
 		[void](Run 'Setup' $b 'python'); [void](Run 'Remove' $a 'python')
 		Assert 'a folder whose plugin was on already counts as a user of Pyright' ((State 'pyright') -eq 'kept' -and (Test-Path "$bin\pyright-langserver.exe")) $out
 		Assert '  until it is removed too' ((Run 'Remove' $b 'python') -eq 0 -and (State 'pyright') -eq 'removed') $out
+		[void](Run 'Setup' $a 'gdscript,python'); [void](Run 'Setup' $c 'python'); [void](Run 'Remove' $a 'python')
+		Assert '  also if the folder has other things from Setup' ((Recorded $a).gdscript -and -not (Recorded $a).pyright -and (Run 'Remove' $c 'python') -eq 0 -and (State 'pyright') -eq 'removed') "$out $([IO.File]::ReadAllText($record))"
 		Remove-Item $mine; Set-Content $list $was
 
 		# Killed in the middle, which also leaves a half written file
@@ -615,6 +624,8 @@ $groups = [ordered]@{
 		function Link([string]$In, [string]$To, [string]$Kind = 'Junction') { [void](New-Item -ItemType $Kind -Path "$In\.godot\godotkit\typings" -Value $To -ErrorAction Stop) }
 		$mine = "$dir\my own types"; [void](New-Item -ItemType Directory $mine); Set-Content "$mine\sentinel.pyi" 'mine'
 
+		$art = "$dir\no link"; [void](New-Item -ItemType Directory $art); Set-Content "$art\.godot" 'in the way'; $code = Run 'Setup' $art; Remove-Item "$art\.godot"; $again = Run 'Setup' $art; $types = (Get-Item "$art\.godot\godotkit\typings").Target
+		Assert 'the link could not be made at first: the types still count as Setup''s, and go with their last user' ($code -eq 1 -and $again -eq 0 -and (Run 'Remove' $art) -eq 0 -and -not (Test-Path $types)) "$code $again $types $out"
 		$first = New-Art 'first'; Assert 'a link that Setup made' ((Run 'Setup' $first) -eq 0 -and (Look $first) -like 'Junction *blender-5.2*') "$out $(Look $first)"
 		$types = (Get-Item "$first\.godot\godotkit\typings").Target
 
@@ -670,11 +681,14 @@ $groups = [ordered]@{
 		$good = "extraPaths = [`".godot/godotkit/typings`"]`npythonVersion = `"3.13`"`n"; $goodJson = '{ /* mine */ "extraPaths": ["src", "./.godot/godotkit/typings/"], "pythonVersion": "3.13", }'
 		$art = "$dir\cases art"; [void](New-Item -ItemType Directory $art); $setup = @('-Mode', 'Setup', '-Project', $art, '-Feature', 'blender', '-Json'); $doctor = @('-Mode', 'Doctor', '-Project', $art, '-Feature', 'blender', '-Json')
 		foreach ($case in @(
-				@('right, in another way of writing it', "[tool.pyright]`r`nextraPaths = [`r`n  'src',  # ] mine`r`n  `".godot/godotkit/typings`",`r`n]`r`npythonVersion = '3.13'`r`n", $null, 'configured', ''),
+				@('right, in another way of writing it', "[tool.pyright]`r`nextraPaths = [`r`n  'src',  # ] mine`r`n  `".godot/godotkit/typings`",`r`n]`r`npythonVersion = '3.13'`r`nreportMissingImports = false`r`nstrict = []`r`n", $null, 'configured', ''),
 				@('dotted keys', "[tool]`npyright.extraPaths = [`".godot/godotkit/typings`"]`n`"pyright`".pythonVersion = `"3.13`"`n", $null, 'configured', ''),
 				@('another Python', "[tool.pyright]`n$($good.Replace('3.13', '3.11'))", $null, 'degraded', 'change pythonVersion from \\"3\.11\\" to \\"3\.13\\"'),
 				@('no Python', "[tool.pyright]`n$($good.Split("`n")[0])`n", $null, 'degraded', 'add pythonVersion = \\"3\.13\\"'),
 				@('other paths only', "[tool.pyright]`nextraPaths = [`"src`"]`npythonVersion = `"3.13`"`n", $null, 'degraded', 'add \\"\.godot/godotkit/typings\\" to extraPaths'),
+				@('a number for Python', "[tool.pyright]`n$($good.Replace('"3.13"', '3.13'))", $null, 'degraded', 'pythonVersion = \\"3\.13\\"'),
+				@('a text in place of a list', "[tool.pyright]`n$($good -replace '[\[\]]')", $null, 'degraded', 'extraPaths = \['),
+				@('the same in JSON', '', ($goodJson -replace '\["src", (.+?)\]', '$1'), 'degraded', '\\"extraPaths\\": \['),
 				@('the path only in a comment', "[tool.pyright]`n# $good", $null, 'degraded', 'add extraPaths = '),
 				@('in the section of another tool', "[tool.pyright]`n[tool.other]`n$good", $null, 'degraded', 'add extraPaths = '),
 				@('another tool with another Python', "[tool.other]`npythonVersion = `"3.9`"`n[tool.pyright]`n$good", $null, 'configured', ''),
@@ -820,7 +834,7 @@ $groups = [ordered]@{
 		foreach ($step in 'python: an error is found', 'python: and gone when fixed', 'blender: right use of bpy', 'blender: a wrong attribute is found', 'blender: and gone when fixed', 'blender: still uses its own bpy') { Assert $step ((State $step) -eq 'pass') $out }
 		# Whether Doctor reads the settings as Pyright does
 		$line = "extraPaths = [`".godot/godotkit/typings`"]`n"; $cli = $pyright -replace 'pyright-langserver', 'pyright'; $own = [IO.File]::ReadAllText("$art\pyproject.toml"); $python = [regex]::Match($own, 'pythonVersion = "([\d.]+)"').Groups[1].Value; $rest = "pythonVersion = `"$python`"`n"
-		foreach ($case in @(@("[tool]`npyright.$($line)pyright.$rest", ''), @("[tool.pyright]`n# $line$rest", ''), @("[tool.other]`n$line[tool.pyright]`n$rest", ''), @("[tool.pyright]`n$line$rest", '{ "pythonVersion": "3.13" }'), @('', "{ `"extraPaths`": [`".godot/godotkit/typings`"], `"pythonVersion`": `"$python`" }"))) {
+		foreach ($case in @(@("[tool]`npyright.$($line)pyright.$rest", ''), @("[tool.pyright]`n# $line$rest", ''), @("[tool.other]`n$line[tool.pyright]`n$rest", ''), @("[tool.pyright]`n$($line -replace '[\[\]]')$rest", ''), @("[tool.pyright]`n$line$rest", '{ "pythonVersion": "3.13" }'), @('', "{ `"extraPaths`": [`".godot/godotkit/typings`"], `"pythonVersion`": `"$python`" }"))) {
 			[IO.File]::WriteAllText("$art\pyproject.toml", $case[0]); if ($case[1]) { [IO.File]::WriteAllText("$art\pyrightconfig.json", $case[1]) }; [IO.File]::WriteAllText("$art\x.py", "import bpy`nbpy.data.nothing`n")
 			$log = "$dir\pyright.log"; [void](Invoke-BoundedProcess $cli @('--outputjson', '-p', $art) 60 $log $art); $seen = [IO.File]::ReadAllText($log) -match 'nothing\\?"'
 			[void](Invoke-Script 'intelligence' @('-Mode', 'Doctor', '-Project', $art, '-Feature', 'blender', '-Json') $also)

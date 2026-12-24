@@ -488,7 +488,7 @@ try {
 			if ($pump -and $pump.task.IsCompleted) {
 				try {
 					if (-not (Step-Pump $pump)) { Resume-Editor 'Godot closed the connection' }
-					else { while ($editor -and $editor.pump -eq $pump -and ($text = Read-Frame $pump)) { Receive-Godot $text } }
+					else { while ($editor -and $editor.pump -eq $pump -and ($text = Read-Frame $pump)) { $heard = [datetime]::Now; Receive-Godot $text } }
 				} catch [IO.IOException] { if (-not $editor) { throw }; Resume-Editor "connection lost: $($_.Exception.Message)" }
 			}
 			if ($editor) { Step-Editor }
@@ -501,7 +501,9 @@ try {
 			[void]$waiting.Remove($request)
 			foreach ($key in @($asked.Keys)) { if ($asked[$key] -eq $request) { $asked.Remove($key) } }
 		}
-		if ($slow -and ($now - $heard).TotalMinutes -gt $idle.minutes -and -not $waiting.Count -and -not ($asked.Values | Where-Object { -not $_.check })) { Stop-Editor 'idle' "nothing asked for $($idle.minutes) minutes" }
+		# Counted from the last message of either side. Not while something is still to come; after a minute a result isn't expected any more.
+		if ($slow -and ($now - $heard).TotalMinutes -gt $idle.minutes -and -not $waiting.Count -and -not ($asked.Values | Where-Object { -not $_.check }) -and
+			-not ($docs.Values | Where-Object { $_.known -and $_.owed -and $now -lt $_.sentOn.AddMinutes(1) })) { Stop-Editor 'idle' "nothing asked for $($idle.minutes) minutes" }
 	}
 } catch {
 	Add-Log "ENDED BY AN ERROR: $($_.Exception.Message) $($_.ScriptStackTrace)"

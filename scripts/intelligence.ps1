@@ -342,7 +342,7 @@ function Get-PyrightSettings {
 	return $set
 }
 
-# The keys of [tool.pyright], as far as they are texts, lists of texts, or anything else on one line, which is returned as it is written. Reads just enough
+# The keys of [tool.pyright], as texts and lists of texts; anything else is an object with raw, as it is written. Reads just enough
 # TOML to know what is a comment, a text, a section and the end of a value. Throws at what it doesn't understand.
 function Read-PyrightToml([string]$Text) {
 	$string = '"""(?:\\.|[^\\])*?"""|''''''.*?''''''|"(?:\\.|[^"\\\n])*"|''[^''\n]*'''
@@ -372,8 +372,8 @@ function Read-PyrightToml([string]$Text) {
 		if (-not $key.StartsWith('tool.pyright.')) { continue }
 		$key = $key.Substring('tool.pyright.'.Length)
 		if ($values.ContainsKey($key)) { throw "it is not valid TOML: $key is there twice" }
-		$texts = @([regex]::Matches($raw, $string, 'Singleline').Value | ForEach-Object { if ($_[0] -eq "'") { $_.Trim("'") } else { try { ConvertFrom-Json $_ } catch { throw "$key has a text that can't be read: $_" } } })
-		$values[$key] = if ($raw -match "(?s)^\[\s*(?:(?:$string)\s*(?:,\s*(?:$string)\s*)*,?\s*)?\]$") { , $texts } elseif ($raw -match "(?s)^(?:$string)$") { $texts[0] } else { $raw }
+		$texts = @([regex]::Matches($raw, $string, 'Singleline').Value | Where-Object { $_ } | ForEach-Object { if ($_[0] -eq "'") { $_.Trim("'") } else { try { ConvertFrom-Json $_ } catch { throw "$key has a text that can't be read: $_" } } })
+		$values[$key] = if ($raw -match "(?s)^\[\s*(?:(?:$string)\s*(?:,\s*(?:$string)\s*)*,?\s*)?\]$") { , $texts } elseif ($raw -match "(?s)^(?:$string)$") { $texts[0] } else { [pscustomobject]@{ raw = $raw } }  # a number, for example, which Pyright doesn't take for a text
 	}
 	return $values
 }
@@ -386,10 +386,14 @@ function Get-TypingProblem($Was) {
 	$json = $set.file -like '*.json'
 	$paths = @($set.extraPaths | Where-Object { $_ -is [string] } | ForEach-Object { try { [IO.Path]::GetFullPath($_, $Project).TrimEnd('\') } catch { } })
 	$wrong = @(
-		if ($null -eq $set.extraPaths) { if ($json) { "add `"extraPaths`": [`"$stubLink`"]" } else { "add extraPaths = [`"$stubLink`"]" } }
+		$list = if ($json) { "`"extraPaths`": [`"$stubLink`"]" } else { "extraPaths = [`"$stubLink`"]" }
+		$version = if ($json) { "`"pythonVersion`": `"$($Was.python)`"" } else { "pythonVersion = `"$($Was.python)`"" }
+		if ($null -eq $set.extraPaths) { "add $list" }
+		elseif ($set.extraPaths -isnot [array]) { "make extraPaths a list: $list" }
 		elseif ("$Project\$($stubLink.Replace('/', '\'))" -notin $paths) { "add `"$stubLink`" to extraPaths" }
-		if ($null -eq $set.pythonVersion) { if ($json) { "add `"pythonVersion`": `"$($Was.python)`"" } else { "add pythonVersion = `"$($Was.python)`"" } }
-		elseif ($set.pythonVersion -isnot [string] -or $set.pythonVersion -notmatch "^$([regex]::Escape($Was.python))(\.|$)") { "change pythonVersion from `"$($set.pythonVersion)`" to `"$($Was.python)`"" }
+		if ($null -eq $set.pythonVersion) { "add $version" }
+		elseif ($set.pythonVersion -isnot [string]) { "make pythonVersion a text in quotes: $version" }
+		elseif ($set.pythonVersion -notmatch "^$([regex]::Escape($Was.python))(\.|$)") { "change pythonVersion from `"$($set.pythonVersion)`" to `"$($Was.python)`"" }
 	)
 	if ($wrong) { return "Pyright doesn't fit Blender $($Was.version) with Python $($Was.python) by your $($set.file), which is not changed. In it$(if (-not $json) { ', under [tool.pyright]' }): $($wrong -join ', and ')" }
 }
@@ -407,7 +411,7 @@ function Add-BlenderTypes {
 		if ($link -and -not $link.ours -and $link.target -ne $folder) { Add-Item 'blender' 'failed' "$($link.path) is $($link.kind), and nothing shows that Setup made it, so nothing was changed. $($link.fix), then run Setup again."; return }
 		$asMade = -not [IO.Directory]::Exists($folder) -or ($ledger.typings[$folder] -and $ledger.typings[$folder] -eq (Get-Print $folder))
 		if ($release) { Save-Stubs $release $folder } else { Save-Placeholders $folder }
-		if ($asMade) { $ledger.typings[$folder] = Get-Print $folder }
+		if ($asMade) { $ledger.typings[$folder] = Get-Print $folder; Save-Ledger }
 		$entry = Get-Entry $Project
 		if (-not $link -or $link.target -ne $folder) {
 			if ($link) { Remove-Link }
@@ -683,12 +687,13 @@ function Remove-Feature([string]$Name) {
 	$entry = $ledger.projects[$Project.ToLowerInvariant()]
 	switch ($Name) {
 		'gdscript' {
-			if ($entry.godot) { $entry.Remove('godot'); Save-Ledger; Add-Item 'godot' 'removed' 'this game uses the usual one again' }
 			Remove-Plugin 'gdscript'
+			# Not if that failed: a plugin that is still on would go on with another Godot
+			if ($entry.godot -and $items[-1].state -ne 'failed') { $entry.Remove('godot'); Save-Ledger; Add-Item 'godot' 'removed' 'this game uses the usual one again' }
 		}
 		'python' {
 			Remove-Plugin 'python'
-			if ($entry) { $entry.Remove('pyright') }
+			if ($entry.pyright) { $entry.Remove('pyright'); Save-Ledger }
 			$users = @($ledger.projects.Values | Where-Object { $_.python -or $_.pyright -or $_.blender }).Count
 			if ($ledger.tools.pyright -and -not $users) {
 				$said = @(& uv tool uninstall pyright 2>&1 | ForEach-Object { "$_" }) -join ' '
