@@ -173,6 +173,7 @@ pwsh -File $ci -Mode Doctor -Project C:\Dev\MyGame                         # sta
 pwsh -File $ci -Mode Smoke -Project C:\Dev\MyGame -Feature gdscript        # really starts it: an error is found, and gone when fixed
 pwsh -File $ci -Mode Lint -Project C:\Dev\MyRepository                   # changed .ps1 files, -Full for all
 pwsh -File $ci -Mode Remove -Project C:\Dev\MyGame -Feature gdscript       # takes back what Setup did
+pwsh -File $ci -Mode Setup -Project C:\Dev\MyGame -Feature gdscript -Godot "D:\Other Godot\Godot_console.exe"     # this game uses another Godot
 ```
 
 Then start a new Claude Code session in the folder. One that is already open turned the plugin on by itself at the end of its turn (Claude Code 2.1.357); if it doesn't, type `/reload-plugins`.
@@ -185,17 +186,22 @@ Then start a new Claude Code session in the folder. One that is already open tur
 | `powershell` | `-Mode Lint` | PSScriptAnalyzer 1.25.0, for your user | Yes, once |
 
 - **How GDScript works:** with the first `.gd` file of a session, a Godot editor of its own starts without a window, on a free port of this PC, with settings of its own. It never uses, changes or closes an editor that you opened, and doesn't touch
-  the editor connection above. It stops with the session, or after 30 minutes without a question. It took 685 MB of memory in a tiny game, plus about 210 MB for the bridge, for each session.
+  the editor connection above. It stops with the session, or after 30 minutes without a question, and the next question starts it again. It took 685 MB of memory in a tiny game, plus about 210 MB for the bridge, for each session.
+- **To get that memory back sooner**, set `GODOTKIT_LSP_IDLE_MINUTES`, here to 10 minutes for the sessions started from this terminal: `$env:GODOTKIT_LSP_IDLE_MINUTES = '10'; claude`. Anything but a positive number counts as 30. `Doctor` shows the value that a session uses.
+- **Which Godot:** the one chosen for the game with `Setup -Godot`, or else `GODOT`, the newest in `C:\DevTools\Godot`, or `godot` on `PATH`. Sessions, `Doctor` and `Smoke` all go by that. The choice is only for code intelligence, on this PC, and isn't written into the game. `Setup -Godot default` or `Remove` takes it back.
+  If the chosen one is gone, no other is taken in its place: `Doctor` and Claude say so. A new choice counts from the next session on.
 - **When errors arrive:** with the edit that causes them, or with the next step. The first edit of a session comes before Godot is ready, so its errors come a few seconds later. Claude Code passes them on only where Claude has a shell tool, so a session or agent limited to reading and editing gets lookups, but no errors.
 - **Two sessions or worktrees** each get their own, so they can't mix up files. The setup is per folder and isn't in Git: run `Setup` in each new worktree. In a session above several games, the game of the file counts; `GODOTKIT_LSP_PROJECT` names one if you want only that.
 - **An error that looks wrong or old:** old results are thrown away, but an error that Claude has already seen can't be taken back from it. `verify.ps1 -Mode Quick` decides, for Python the `pyright` command, for a Blender script `asset.ps1`. Never change right code because of an old message. If it stays wrong, start a new session.
-  A new `class_name` is learned when a file that uses it is edited or saved; that takes a few seconds, because Godot has to start again.
+  A new `class_name` is learned when a file that uses it is edited or saved; that takes a few seconds, because Godot has to start again. In a folder reached through a link, below a `.gdignore` or in a game within the game, it isn't: start a new session.
 - **What it doesn't know:** native extensions aren't loaded, so their classes look unknown. A misspelt method on one of your own typed objects isn't an error for Godot's language server. Searching symbols in the whole project, implementations and call lists aren't in Godot 4.8's server. Scenes, resources and shaders aren't covered.
 - **Without it** everything else works as before: Claude searches files, `api.ps1` looks up the engine, `verify.ps1` checks. All modes but `Setup` work offline.
 - **Doctor's states:** `configured`, `running`, `idle` (a session is open, Godot isn't started), `off`, `missing`, `degraded` (works in part, and says what is missing), `wrong project`, `failed`. The log of a session is in `%LOCALAPPDATA%\GodotKit\lsp`.
 - **Exit codes:** 0 fine, `Lint` also with warnings. 1 something failed or is missing, or `Lint` found errors. 2 it could not run. 3 nothing failed, but something is degraded, or `Smoke` skipped a step.
-- **Where it writes:** `.claude/settings.local.json` of the folder, which Git ignores, Claude's plugin list, and `%LOCALAPPDATA%\GodotKit`. For `blender` also a link in `.godot/godotkit`, and a `pyproject.toml` if the folder has no Pyright settings; if it has, it shows you the line to add. Godot makes missing `.uid` and `.import` files, as always.
+- **Where it writes:** `.claude/settings.local.json` of the folder, which Git ignores, Claude's plugin list, and `%LOCALAPPDATA%\GodotKit`. For `blender` also a link in `.godot/godotkit`, and a `pyproject.toml` if the folder has no Pyright settings; if it has, it shows you what to change in them. Godot makes missing `.uid` and `.import` files, as always.
   Nothing of it gets into an export. `Remove` leaves whatever was there before, or is still used by another folder; PSScriptAnalyzer and Pyright of your own always stay.
+- **What it didn't make, it doesn't change.** `%LOCALAPPDATA%\GodotKit\intelligence.json` records what `Setup` made. A folder or link of yours in the place of `.godot/godotkit/typings` stays, and so does one that 2.7.0 or older made, because they didn't record that. If one is in the way, `Setup` shows the command that removes only the link; then run `Setup` again.
+- **Two at once:** a second `Setup` or `Remove` waits for the first, two minutes at most (`-WaitSec`), and then says which one is at work. If the record is damaged, `Setup`, `Remove` and `Doctor` stop with exit code 2 and leave it as it is: repair it, or move it away and run `Setup` again in each folder.
 
 ## API lookups
 

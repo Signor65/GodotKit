@@ -662,10 +662,35 @@ $groups = [ordered]@{
 		foreach ($case in @('pyrightconfig.json', '{ "strict": ["x"] }'), @('pyproject.toml', "[project]`nname = `"x`"`n")) {
 			$art = "$dir\$($case[0]) art"; [void](New-Item -ItemType Directory $art); Set-Content "$art\$($case[0])" $case[1]
 			$code = Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $art, '-Feature', 'blender', '-Json') $env2
-			Assert "$($case[0]) of yours is not changed, and the line to add is shown" ($code -eq 3 -and (State 'blender') -eq 'degraded' -and $out -match 'Add extraPaths' -and (Get-Content "$art\$($case[0])" -Raw).Trim() -eq $case[1].Trim() -and @(Get-ChildItem $art -Filter 'py*').Count -eq 1) $out
+			Assert "$($case[0]) of yours is not changed, and the line to add is shown" ($code -eq 3 -and (State 'blender') -eq 'degraded' -and $out -match 'add (\\")?extraPaths' -and (Get-Content "$art\$($case[0])" -Raw).Trim() -eq $case[1].Trim() -and @(Get-ChildItem $art -Filter 'py*').Count -eq 1) $out
 			[void](Invoke-Script 'intelligence' @('-Mode', 'Remove', '-Project', $art, '-Feature', 'blender', '-Json') $env2)
 			Assert '  and still there after Remove' ((Test-Path "$art\$($case[0])") -and -not (Test-Path "$art\.godot\godotkit\typings")) $out
 		}
+		# What Pyright makes of the settings decides, not whether the right words are in the file. Setup and Doctor have to say the same.
+		$good = "extraPaths = [`".godot/godotkit/typings`"]`npythonVersion = `"3.13`"`n"; $goodJson = '{ /* mine */ "extraPaths": ["src", "./.godot/godotkit/typings/"], "pythonVersion": "3.13", }'
+		$art = "$dir\cases art"; [void](New-Item -ItemType Directory $art); $setup = @('-Mode', 'Setup', '-Project', $art, '-Feature', 'blender', '-Json'); $doctor = @('-Mode', 'Doctor', '-Project', $art, '-Feature', 'blender', '-Json')
+		foreach ($case in @(
+				@('right, in another way of writing it', "[tool.pyright]`r`nextraPaths = [`r`n  'src',  # ] mine`r`n  `".godot/godotkit/typings`",`r`n]`r`npythonVersion = '3.13'`r`n", $null, 'configured', ''),
+				@('dotted keys', "[tool]`npyright.extraPaths = [`".godot/godotkit/typings`"]`n`"pyright`".pythonVersion = `"3.13`"`n", $null, 'configured', ''),
+				@('another Python', "[tool.pyright]`n$($good.Replace('3.13', '3.11'))", $null, 'degraded', 'change pythonVersion from \\"3\.11\\" to \\"3\.13\\"'),
+				@('no Python', "[tool.pyright]`n$($good.Split("`n")[0])`n", $null, 'degraded', 'add pythonVersion = \\"3\.13\\"'),
+				@('other paths only', "[tool.pyright]`nextraPaths = [`"src`"]`npythonVersion = `"3.13`"`n", $null, 'degraded', 'add \\"\.godot/godotkit/typings\\" to extraPaths'),
+				@('the path only in a comment', "[tool.pyright]`n# $good", $null, 'degraded', 'add extraPaths = '),
+				@('in the section of another tool', "[tool.pyright]`n[tool.other]`n$good", $null, 'degraded', 'add extraPaths = '),
+				@('another tool with another Python', "[tool.other]`npythonVersion = `"3.9`"`n[tool.pyright]`n$good", $null, 'configured', ''),
+				@('only inside a text', "[project]`ndescription = `"`"`"`n[tool.pyright]`n$good`"`"`"`n", $null, 'degraded', 'add extraPaths = '),
+				@('settings for single folders', "[tool.pyright]`n$good`n[[tool.pyright.executionEnvironments]]`nroot = `"src`"`n", $null, 'degraded', '-Mode Smoke'),
+				@('not valid TOML', "[tool.pyright]`nextraPaths = [`".godot/godotkit/typings`"`npythonVersion = `"3.13`"`n", $null, 'degraded', '-Mode Smoke'),
+				@('an empty file', '', $null, 'degraded', 'add extraPaths = '),
+				@('both files: pyrightconfig.json counts, and is right', "[tool.pyright]`npythonVersion = `"3.9`"`n", $goodJson, 'configured', ''),
+				@('both files: pyrightconfig.json counts, and is wrong', "[tool.pyright]`n$good", '{ "pythonVersion": "3.13" }', 'degraded', 'pyrightconfig\.json.*add \\"extraPaths\\": '))) {
+			[IO.File]::WriteAllText("$art\pyproject.toml", $case[1]); Remove-Item "$art\pyrightconfig.json" -ErrorAction Ignore; if ($case[2]) { [IO.File]::WriteAllText("$art\pyrightconfig.json", $case[2]) }
+			$codes = @(Invoke-Script 'intelligence' $setup $env2); $first = (ConvertFrom-Json $out).items | Where-Object name -eq 'blender'; $said = $out; $codes += Invoke-Script 'intelligence' $doctor $env2; $second = (ConvertFrom-Json $out).items | Where-Object name -eq 'blender'
+			$expected = if ($case[3] -eq 'configured') { '0 0' } else { '3 3' }
+			Assert "settings, $($case[0]): $($case[3]) for Setup and Doctor, and not changed" ("$codes" -eq $expected -and $first.state -eq $case[3] -and $second.state -eq $case[3] -and $first.detail -eq $second.detail -and $said -match $case[4] -and [IO.File]::ReadAllText("$art\pyproject.toml") -ceq $case[1]) "$codes`n$said`n$out"
+		}
+		Remove-Item "$art\py*"; [void](Invoke-Script 'intelligence' $setup $env2); $wrote = [IO.File]::ReadAllText("$art\pyproject.toml"); $mine = $wrote.Replace('3.13', '3.12'); [IO.File]::WriteAllText("$art\pyproject.toml", $mine)
+		Assert 'settings that Setup wrote and the user changed are the user''s' ((Invoke-Script 'intelligence' $setup $env2) -eq 3 -and $out -match '3\.12' -and [IO.File]::ReadAllText("$art\pyproject.toml") -ceq $mine) $out
 		$art = "$dir\own typings"; [void](New-Item -ItemType Directory "$art\.godot\godotkit\typings"); Set-Content "$art\.godot\godotkit\typings\mine.pyi" 'x'
 		Assert 'a real folder in the link''s place is left alone' ((Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $art, '-Feature', 'blender', '-Json') $env2) -eq 1 -and $out -match 'folder of yours' -and (Test-Path "$art\.godot\godotkit\typings\mine.pyi")) $out
 		$index.web.Stop()
@@ -793,6 +818,15 @@ $groups = [ordered]@{
 		Assert 'the real Blender, small stubs for its version' ($facts -and (Invoke-Script 'intelligence' @('-Mode', 'Setup', '-Project', $art, '-Feature', 'blender', '-Json') $also) -eq 0) $out
 		[void](Invoke-Script 'intelligence' @('-Mode', 'Smoke', '-Project', $art, '-Feature', 'python,blender', '-Json') $also)
 		foreach ($step in 'python: an error is found', 'python: and gone when fixed', 'blender: right use of bpy', 'blender: a wrong attribute is found', 'blender: and gone when fixed', 'blender: still uses its own bpy') { Assert $step ((State $step) -eq 'pass') $out }
+		# Whether Doctor reads the settings as Pyright does
+		$line = "extraPaths = [`".godot/godotkit/typings`"]`n"; $cli = $pyright -replace 'pyright-langserver', 'pyright'; $own = [IO.File]::ReadAllText("$art\pyproject.toml"); $python = [regex]::Match($own, 'pythonVersion = "([\d.]+)"').Groups[1].Value; $rest = "pythonVersion = `"$python`"`n"
+		foreach ($case in @(@("[tool]`npyright.$($line)pyright.$rest", ''), @("[tool.pyright]`n# $line$rest", ''), @("[tool.other]`n$line[tool.pyright]`n$rest", ''), @("[tool.pyright]`n$line$rest", '{ "pythonVersion": "3.13" }'), @('', "{ `"extraPaths`": [`".godot/godotkit/typings`"], `"pythonVersion`": `"$python`" }"))) {
+			[IO.File]::WriteAllText("$art\pyproject.toml", $case[0]); if ($case[1]) { [IO.File]::WriteAllText("$art\pyrightconfig.json", $case[1]) }; [IO.File]::WriteAllText("$art\x.py", "import bpy`nbpy.data.nothing`n")
+			$log = "$dir\pyright.log"; [void](Invoke-BoundedProcess $cli @('--outputjson', '-p', $art) 60 $log $art); $seen = [IO.File]::ReadAllText($log) -match 'nothing\\?"'
+			[void](Invoke-Script 'intelligence' @('-Mode', 'Doctor', '-Project', $art, '-Feature', 'blender', '-Json') $also)
+			Assert "  Pyright $(if ($seen) { 'sees' } else { 'doesn''t see' }) the types, and Doctor says so: $($case[0].Replace("`n", ' | ')) $($case[1])" (((State 'blender') -eq 'configured') -eq $seen) "$out $([IO.File]::ReadAllText($log))"
+		}
+		Remove-Item "$art\x.py", "$art\pyrightconfig.json"; [IO.File]::WriteAllText("$art\pyproject.toml", $own)
 		Assert 'nothing written into the folder' ((Get-ChildItem $art -Force -Name) -join ',' -eq '.claude,.godot,pyproject.toml') "$(Get-ChildItem $art -Force -Name)"
 		$index.web.Stop()
 	}

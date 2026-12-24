@@ -113,7 +113,7 @@ function Read-Ledger {
 			$read = ConvertFrom-Json $text -AsHashtable -DateKind String
 			if ($read -isnot [Collections.IDictionary] -or $read.tools -isnot [Collections.IDictionary] -or $read.projects -isnot [Collections.IDictionary]) { throw 'it is not a record of this script' }
 			if ($read.schema -ne 1) { throw "it was written by a newer GodotKit (schema $($read.schema))" }
-			if (-not $read.typings) { $read.typings = @{} }  # since 2.7.1: the folders of types that Setup made
+			if (-not $read.typings) { $read.typings = @{} }  # not in a record of 2.7.0: the folders of types that Setup made
 			return $read
 		} catch {
 			if ($_.Exception.GetBaseException() -is [IO.IOException] -and $try -lt 20) { Start-Sleep -Milliseconds 50; continue }  # being replaced
@@ -323,10 +323,75 @@ function Get-Link {
 function Remove-Link { $link = Get-Link; if ($link -and $link.ours) { $link.item.Delete() } elseif ($link) { throw "$($link.path) is now $($link.kind)" } }
 
 # Pyright's settings go into pyproject.toml: a pyrightconfig.json would be a resource to Godot, and end up in the game's exports.
+# Pyright itself reads pyrightconfig.json first, and then not the other one. Returns file, the two settings that matter for Blender's types (as they
+# are written: nothing if missing), and unsure: why they can't be told from the text.
 function Get-PyrightSettings {
-	if ([IO.File]::Exists("$Project\pyrightconfig.json")) { return [pscustomobject]@{ file = 'pyrightconfig.json'; text = [IO.File]::ReadAllText("$Project\pyrightconfig.json") } }
-	$text = if ([IO.File]::Exists("$Project\pyproject.toml")) { [IO.File]::ReadAllText("$Project\pyproject.toml") }
-	if ($text) { return [pscustomobject]@{ file = 'pyproject.toml'; text = $text } }
+	$set = [pscustomobject]@{ file = ''; extraPaths = $null; pythonVersion = $null; unsure = '' }
+	$values = @{}
+	if ([IO.File]::Exists("$Project\pyrightconfig.json")) {
+		$set.file = 'pyrightconfig.json'
+		try { $values = ConvertFrom-Json ([IO.File]::ReadAllText("$Project\pyrightconfig.json")) -AsHashtable } catch { $set.unsure = 'it is not valid JSON' }
+		if ($null -eq $values) { $values = @{} } elseif ($values -isnot [Collections.IDictionary]) { $set.unsure = 'it has no settings'; $values = @{} }
+	} elseif ([IO.File]::Exists("$Project\pyproject.toml")) {
+		$set.file = 'pyproject.toml'
+		try { $values = Read-PyrightToml ([IO.File]::ReadAllText("$Project\pyproject.toml")) } catch { $set.unsure = $_.Exception.Message }
+	} else { return }
+	$set.extraPaths = $values['extraPaths']
+	$set.pythonVersion = $values['pythonVersion']
+	if (-not $set.unsure) { foreach ($key in 'extends', 'executionEnvironments') { if ($values.Contains($key)) { $set.unsure = "its $key can change them" } } }
+	return $set
+}
+
+# The keys of [tool.pyright], as far as they are texts, lists of texts, or anything else on one line, which is returned as it is written. Reads just enough
+# TOML to know what is a comment, a text, a section and the end of a value. Throws at what it doesn't understand.
+function Read-PyrightToml([string]$Text) {
+	$string = '"""(?:\\.|[^\\])*?"""|''''''.*?''''''|"(?:\\.|[^"\\\n])*"|''[^''\n]*'''
+	$parts = [regex]::Matches($Text.Replace("`r`n", "`n"), "\G(?:(?<note>#[^\n]*)|(?<text>$string)|(?<open>[\[{])|(?<close>[\]}])|(?<end>\n)|(?<rest>[^#`"'\[\]{}\n]+))", 'Singleline')
+	if ([int]($parts | Measure-Object Length -Sum).Sum -ne $Text.Replace("`r`n", "`n").Length) { throw 'it is not valid TOML' }
+	$depth = 0
+	$line = ''
+	$lines = @(foreach ($part in $parts) {
+			if ($part.Groups['note'].Success) { continue }
+			if ($part.Groups['open'].Success) { $depth++ } elseif ($part.Groups['close'].Success) { $depth-- }
+			if ($part.Groups['end'].Success) { if ($depth) { $line += ' ' } else { $line.Trim(); $line = '' } } else { $line += $part.Value }
+		}) + $line.Trim() | Where-Object { $_ }
+	if ($depth) { throw 'it is not valid TOML: a bracket is not closed' }
+	$name = { param($Key) (([regex]::Matches($Key, '"(?:\\.|[^"\\])*"|''[^'']*''|[^\s."'']+').Value | ForEach-Object { $_.Trim('"', "'") }) -join '.') }
+	$values = @{}
+	$section = ''
+	foreach ($line in $lines) {
+		if ($line -match '^\[\[?([^\[\]]+)\]?\]$') {
+			$section = & $name $Matches[1]
+			if ($section.StartsWith('tool.pyright.')) { $values[$section.Split('.')[2]] = $line }
+			continue
+		}
+		if ($line -notmatch '(?s)^((?:"(?:\\.|[^"\\])*"|''[^'']*''|[^="''])+?)\s*=\s*(.+)$') { throw "this script can't read '$line'" }
+		$raw = $Matches[2]
+		$key = "$section.$(& $name $Matches[1])".Trim('.')
+		if ($key -in 'tool', 'tool.pyright') { throw 'its Pyright settings are written on one line' }
+		if (-not $key.StartsWith('tool.pyright.')) { continue }
+		$key = $key.Substring('tool.pyright.'.Length)
+		if ($values.ContainsKey($key)) { throw "it is not valid TOML: $key is there twice" }
+		$texts = @([regex]::Matches($raw, $string, 'Singleline').Value | ForEach-Object { if ($_[0] -eq "'") { $_.Trim("'") } else { try { ConvertFrom-Json $_ } catch { throw "$key has a text that can't be read: $_" } } })
+		$values[$key] = if ($raw -match "(?s)^\[\s*(?:(?:$string)\s*(?:,\s*(?:$string)\s*)*,?\s*)?\]$") { , $texts } elseif ($raw -match "(?s)^(?:$string)$") { $texts[0] } else { $raw }
+	}
+	return $values
+}
+
+# Why Pyright doesn't take Blender's types with these settings, and the change that is needed. Nothing if it does.
+function Get-TypingProblem($Was) {
+	$set = Get-PyrightSettings
+	if (-not $set) { return "no pyproject.toml that names $stubLink, so Pyright doesn't see the types: run Setup again" }
+	if ($set.unsure) { return "whether Pyright sees the types can't be told from your $($set.file): $($set.unsure). -Mode Smoke -Feature blender tries it out" }
+	$json = $set.file -like '*.json'
+	$paths = @($set.extraPaths | Where-Object { $_ -is [string] } | ForEach-Object { try { [IO.Path]::GetFullPath($_, $Project).TrimEnd('\') } catch { } })
+	$wrong = @(
+		if ($null -eq $set.extraPaths) { if ($json) { "add `"extraPaths`": [`"$stubLink`"]" } else { "add extraPaths = [`"$stubLink`"]" } }
+		elseif ("$Project\$($stubLink.Replace('/', '\'))" -notin $paths) { "add `"$stubLink`" to extraPaths" }
+		if ($null -eq $set.pythonVersion) { if ($json) { "add `"pythonVersion`": `"$($Was.python)`"" } else { "add pythonVersion = `"$($Was.python)`"" } }
+		elseif ($set.pythonVersion -isnot [string] -or $set.pythonVersion -notmatch "^$([regex]::Escape($Was.python))(\.|$)") { "change pythonVersion from `"$($set.pythonVersion)`" to `"$($Was.python)`"" }
+	)
+	if ($wrong) { return "Pyright doesn't fit Blender $($Was.version) with Python $($Was.python) by your $($set.file), which is not changed. In it$(if (-not $json) { ', under [tool.pyright]' }): $($wrong -join ', and ')" }
 }
 
 function Add-BlenderTypes {
@@ -356,20 +421,15 @@ function Add-BlenderTypes {
 			Add-Item 'typings link' 'kept' "$($link.path) leads to the right types, but nothing shows that Setup made it. It is used, and Setup and Remove won't change it. $($link.fix), then run Setup again."
 		}
 	} catch { Add-Item 'blender' 'failed' $_.Exception.Message; return }
-	$settings = Get-PyrightSettings
-	$note = ''
 	$wrote = "# Written by GodotKit's intelligence.ps1. The folder in extraPaths is a link that Setup makes on each PC.`n[tool.pyright]`nextraPaths = [`"$stubLink`"]`npythonVersion = `"$python`"`nreportMissingModuleSource = `"none`"  # bpy is only inside Blender`nexclude = [`"**/node_modules`", `"**/__pycache__`", `"**/.*`", `"**/.venv`", `"**/venv`", `"addons`", `"android`", `"builds`"]`n"
-	if (-not $settings -or ($entry.settingsHash -and $entry.settingsHash -eq (Get-FileHash -LiteralPath "$Project\pyproject.toml" -ErrorAction Ignore).Hash)) {
+	if (-not (Get-PyrightSettings) -or ($entry.settingsHash -and $entry.settingsHash -eq (Get-FileHash -LiteralPath "$Project\pyproject.toml" -ErrorAction Ignore).Hash)) {
 		[IO.File]::WriteAllText("$Project\pyproject.toml", $wrote)
 		if ($Project -ne $kit) { $entry.settingsHash = (Get-FileHash -LiteralPath "$Project\pyproject.toml").Hash }  # the kit's is in Git
-	} elseif (-not $settings.text.Contains($stubLink)) { $note = "Your $($settings.file) is not changed. Add extraPaths = [`"$stubLink`"] and pythonVersion `"$python`" to its Pyright settings." }
+	}
 	$entry.blender = @{ exe = $found.path; id = (Get-EngineId @($found.path)).id; version = $facts.version -join '.'; series = $series; python = $python; folder = $folder
 		stubs = $(if ($release) { "$($release.name) $($release.version)" } else { '' }); sha256 = "$($release.sha256)" }
 	Save-Ledger
-	$about = @{ blender = $facts.version -join '.'; python = $python; stubs = $entry.blender.stubs; folder = $folder }
-	if ($note) { Add-Item 'blender' 'degraded' $note $about }
-	elseif ($release) { Add-Item 'blender' 'configured' "Blender $($facts.version -join '.') with Python $($python): $($release.name) $($release.version)" $about }
-	else { Add-Item 'blender' 'degraded' "no stubs are published for Blender $series, and those of other versions aren't used instead. bpy is untyped; blender-api.ps1 has its real API. Run Setup again later." $about }
+	Show-Blender  # the same judgement as Doctor's
 }
 
 # --- Doctor -------------------------------------------------------------------------------------------------------------
@@ -437,14 +497,13 @@ function Show-Blender {
 	$about = [ordered]@{ blender = $was.version; python = $was.python; stubs = $was.stubs; folder = $was.folder }
 	$found = Find-Blender $Blender
 	$link = Get-Link
-	$settings = Get-PyrightSettings
+	$problem = Get-TypingProblem $was
 	if (-not $found.path) { Add-Item 'blender' 'missing' $found.problem $about }
 	elseif ((Get-EngineId @($found.path)).id -ne $was.id) { Add-Item 'blender' 'degraded' "set up for Blender $($was.version), but now it is $($found.path) ($(Get-BlenderSeries $found.path)). The types may not fit: run Setup again" $about }
 	elseif ($link -and $link.target -ne $was.folder) { Add-Item 'blender' 'degraded' "$($link.path) is $($link.kind), not the link to Blender's types. $(if (-not $link.ours) { "$($link.fix), then run" } else { 'Run' }) Setup again" $about }
 	elseif (-not $link -or -not [IO.File]::Exists("$($was.folder)\bpy-stubs\__init__.pyi")) { Add-Item 'blender' 'degraded' "the stubs are gone (.godot was cleared?): run Setup again" $about }
-	elseif (-not "$($settings.text)".Contains($stubLink)) { Add-Item 'blender' 'degraded' "$(if ($settings) { "$($settings.file) doesn't name" } else { 'no pyproject.toml that names' }) $stubLink, so Pyright doesn't see the stubs" $about }
-	elseif ($settings.text -match 'pythonVersion"?\s*[=:]\s*"([\d.]+)"' -and $Matches[1] -ne $was.python) { Add-Item 'blender' 'degraded' "$($settings.file) says Python $($Matches[1]), Blender $($was.version) has $($was.python)" $about }
-	elseif (-not $was.stubs) { Add-Item 'blender' 'degraded' "Blender $($was.version) with Python $($was.python). No stubs were published for it, so bpy is untyped. blender-api.ps1 has its real API" $about }
+	elseif ($problem) { Add-Item 'blender' 'degraded' $problem $about }
+	elseif (-not $was.stubs) { Add-Item 'blender' 'degraded' "Blender $($was.version) with Python $($was.python). No stubs are published for Blender $($was.series), and those of other versions aren't used instead, so bpy is untyped. blender-api.ps1 has its real API. Run Setup again later" $about }
 	else { Add-Item 'blender' 'configured' "Blender $($was.version) with Python $($was.python): $($was.stubs)" $about }
 }
 
