@@ -59,7 +59,7 @@ $asked = @{}                                           # and those it has: our n
 $number = 0
 $editor = $null
 $failed = @{ game = ''; why = ''; until = [datetime]::MinValue; strikes = 0 }
-$refreshed = [Collections.Generic.HashSet[string]]::new()
+$refreshed = [Collections.Generic.HashSet[string]]::new()  # "<game>|<class>": for these the editor was started again already
 $clientOut = [Console]::OpenStandardOutput()
 $leave = $false
 
@@ -283,17 +283,30 @@ function Enter-Game([string]$Game) {
 	if (-not $editor) { Start-Editor $Game }
 }
 
-# Class names that the editor can't know: declared in a file written since it started, and not in the list it made then
-function Get-NewClasses {
+# Class names that the editor can't know: declared in a file written since it started, and not in the list it made then. Only from folders that
+# belong to this game: not through links, which can lead out of it or in circles, and not where Godot doesn't look either (.gdignore, a game within
+# the game). The session waits for this, so it stops after a while; the error that asked for it is told anyway.
+function Get-NewClasses([double]$MaxSec = 3) {
+	$clock = [System.Diagnostics.Stopwatch]::StartNew()
+	$seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 	$pending = [Collections.Generic.Stack[string]]::new(); $pending.Push($editor.game)
-	while ($pending.Count) {
-		$dir = [IO.DirectoryInfo]::new($pending.Pop())
-		foreach ($sub in $dir.EnumerateDirectories()) { if ($sub.Name[0] -ne '.') { $pending.Push($sub.FullName) } }
-		foreach ($file in $dir.EnumerateFiles('*.gd')) {
-			if ($file.LastWriteTimeUtc -lt $editor.from -and $file.CreationTimeUtc -lt $editor.from) { continue }
-			if ([IO.File]::ReadAllText($file.FullName) -match '(?m)^(?:@.*\s)?class_name\s+(\w+)' -and $Matches[1] -notin $editor.classes) { $Matches[1] }
-		}
+	$unread = 0
+	# A cloud drive marks its files as reparse points too. Those are no links, but have to prove where they are.
+	$belongs = { param($Item) -not ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (-not $Item.LinkTarget -and (Test-Inside (Get-RealPath $Item.FullName) $editor.game)) }
+	:search while ($pending.Count) {
+		$path = $pending.Pop()
+		if (-not $seen.Add($path) -or ($path -ne $editor.game -and ([IO.File]::Exists("$path\.gdignore") -or [IO.File]::Exists("$path\project.godot")))) { continue }
+		try {
+			foreach ($item in [IO.DirectoryInfo]::new($path).EnumerateFileSystemInfos()) {
+				if ($clock.Elapsed.TotalSeconds -ge $MaxSec) { Add-Log "looking for new classes: stopped after $MaxSec seconds and $($seen.Count) folders"; break search }
+				if ($item -is [IO.DirectoryInfo]) { if ($item.Name[0] -ne '.' -and (& $belongs $item)) { $pending.Push($item.FullName) }; continue }
+				if ($item.Extension -ne '.gd' -or ($item.LastWriteTimeUtc -lt $editor.from -and $item.CreationTimeUtc -lt $editor.from) -or -not (& $belongs $item)) { continue }
+				try { $text = [IO.File]::ReadAllText($item.FullName) } catch { $unread++; continue }  # gone again, or in use
+				if ($text -match '(?m)^(?:@.*\s)?class_name\s+(\w+)' -and $Matches[1] -notin $editor.classes) { $Matches[1] }
+			}
+		} catch [IO.IOException], [UnauthorizedAccessException] { $unread++ }
 	}
+	if ($unread) { Add-Log "looking for new classes: $unread file(s) or folder(s) could not be read" }
 }
 
 function Receive-Diagnostics($Params) {
@@ -310,10 +323,10 @@ function Receive-Diagnostics($Params) {
 	$doc.errors = [bool]$problems
 	$answer = @{ uri = $doc.file.uri; version = $doc.version; diagnostics = @($Params.diagnostics) }
 	if ($problems) {
-		$named = @([regex]::Matches(($problems.message -join ' '), '"(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { -not $refreshed.Contains($_) })
+		$named = @([regex]::Matches(($problems.message -join ' '), '"(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { -not $refreshed.Contains("$($editor.game)|$_") })
 		$new = @(if ($named) { try { Get-NewClasses } catch { Add-Log "looking for new classes: $($_.Exception.Message)" } })
 		if ($named | Where-Object { $_ -in $new }) {
-			foreach ($class in $new) { [void]$refreshed.Add($class) }
+			foreach ($class in $new) { [void]$refreshed.Add("$($editor.game)|$class") }
 			$game = $editor.game
 			$doc.held = $answer  # sent after all if the new editor doesn't come up
 			Stop-Editor 'starting' "to learn new class names: $($new -join ', ')"

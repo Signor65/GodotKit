@@ -330,6 +330,42 @@ $groups = [ordered]@{
 		Assert '  and after Godot was stopped for being idle' ($idle -eq 'idle' -and $answer.result -and (Get-Notes $exe) -match 'didOpen.*good now') "$idle $(Get-Notes $exe)"
 		[void](Stop-LspClient $c)
 	}
+	'prepared: new classes' = {
+		$exe = New-StandIn 'godot'; $game = "$dir\Game"; New-Game $game @{ 'a.gd' = 'one' }; $file = "$game\a.gd"; $away = "$dir\Elsewhere"; [void](New-Item -ItemType Directory $away)
+		function Declare([string]$Path, [string]$Name) { [void][IO.Directory]::CreateDirectory((Split-Path $Path)); [IO.File]::WriteAllText($Path, "class_name $Name`nextends RefCounted`n") }
+		function Starts { return @((Get-Notes $exe) -match '^start').Count }
+		$c = Open-Bridge $game @('-Godot', $exe); [void](Edit $c $file 'one')
+		# All of these are written after the start. None of them is a class of this game for Godot either.
+		Declare "$away\foreign.gd" 'ForeignClass'; [void](New-Item -ItemType Junction "$game\shared" -Value $away)
+		Declare "$game\skipped\deep\x.gd" 'IgnoredClass'; [IO.File]::WriteAllText("$game\skipped\.gdignore", '')
+		Declare "$game\inner\x.gd" 'NestedClass'; [IO.File]::WriteAllText("$game\inner\project.godot", '')
+		$names = 'ForeignClass', 'IgnoredClass', 'NestedClass'
+		try { [void](New-Item -ItemType SymbolicLink "$game\linked.gd" -Value "$away\foreign2.gd" -ErrorAction Stop); Declare "$away\foreign2.gd" 'LinkedClass'; $names += 'LinkedClass' } catch { }  # needs a right that not everyone has
+		foreach ($class in $names) { $told = Edit $c $file "BAD `"$class`""; Assert "$class isn't in this game: the error is told at once" ($told.items.Count -eq 1 -and (Starts) -eq 1) "$(Starts) starts, $(Say $told)" }
+		[void](New-Item -ItemType Junction "$game\loop" -Value $game); Declare "$game\sub\fresh.gd" 'Fresh'
+		$held = [IO.File]::Open("$game\sub\taken.gd", 'Create', 'ReadWrite', 'None'); [void](New-Item -ItemType Directory "$game\closed"); $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name; [void](icacls.exe "$game\closed" /deny "${me}:(RD)")
+		$clock = [System.Diagnostics.Stopwatch]::StartNew(); $told = Edit $c $file 'BAD "Fresh"'
+		Assert 'one that is new in the game: Godot is started again, also with a circle of links, a file in use and a folder that can''t be read' ((Starts) -eq 2 -and $told.items.Count -eq 1 -and $clock.Elapsed.TotalSeconds -lt 10) "$(Starts) starts, $($clock.Elapsed.TotalSeconds)s, $(Say $told)"
+		[void](icacls.exe "$game\closed" /remove:d $me); $held.Dispose()
+		$told = Edit $c $file 'BAD "Fresh" again'
+		Assert '  once, not each time' ((Starts) -eq 2 -and $told.items.Count -eq 1) "$(Starts) starts"
+		[void](Stop-LspClient $c)
+
+		# The function alone, with no time left
+		$code = [Management.Automation.Language.Parser]::ParseFile("$kit\scripts\gdscript-lsp.ps1", [ref]$null, [ref]$null).Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-NewClasses' }, $true).Extent.Text
+		$notes = [Collections.Generic.List[string]]::new(); function Add-Log([string]$Text) { $notes.Add($Text) }; . ([scriptblock]::Create($code))
+		$editor = @{ game = Get-RealPath $game; from = [datetime]::UtcNow.AddHours(-1); classes = @() }
+		$all = @(Get-NewClasses); $notes.Clear(); $none = @(Get-NewClasses 0)
+		Assert 'the search has a time limit, and says when it reached it' ($all -contains 'Fresh' -and -not ($all | Where-Object { $_ -in $names }) -and -not $none -and "$notes" -match 'stopped') "$all / $none / $notes"
+
+		$one = "$dir\One"; $two = "$dir\Two"; New-Game $one @{ 'a.gd' = 'one' }; New-Game $two @{ 'a.gd' = 'one' }; Remove-Item "$exe.log"
+		$c = Open-Bridge $dir @('-Godot', $exe); [void](Edit $c "$one\a.gd" 'one'); Declare "$one\same.gd" 'Same'; [void](Edit $c "$one\a.gd" 'BAD "Same"'); $first = Starts
+		[void](Edit $c "$two\a.gd" 'one'); Declare "$two\same.gd" 'Same'; $told = Edit $c "$two\a.gd" 'BAD "Same"'; $second = Starts
+		Assert 'two games with a new class of the same name: each learns its own' ($first -eq 2 -and $second -eq 4 -and $told.items.Count -eq 1) "$first $second"
+		[void](Edit $c "$two\a.gd" 'BAD "Same" again'); $third = Starts; [void](Edit $c "$one\a.gd" 'BAD "Same" again'); [void](Edit $c "$one\a.gd" 'BAD "Same" and again')
+		Assert '  once, also after coming back' ($third -eq 4 -and (Starts) -eq 5) "$third $(Starts)"
+		[void](Stop-LspClient $c)
+	}
 	'prepared: which game' = {
 		$exe = New-StandIn 'godot'; $with = '-Godot', $exe
 		$one = "$dir\One"; $two = "$dir\Two"; New-Game $one @{ 'a.gd' = ''; 'inner\project.godot' = ''; 'inner\c.gd' = '' }; New-Game $two @{ 'a.gd' = '' }; [void](New-Item -ItemType Directory "$dir\plain"); Set-Content "$dir\plain\x.gd" ''
