@@ -1,0 +1,16 @@
+{
+  "name": "godotkit-gdscript",
+  "version": "1.0.0",
+  "description": "GDScript diagnostics, definitions, references and hover from the installed Godot, through an editor of its own without a window. Turn it on per game with scripts/intelligence.ps1.",
+  "author": { "name": "Darryl" },
+  "lspServers": {
+    "gdscript": {
+      "command": "pwsh",
+      "args": ["-NoProfile", "-NonInteractive", "-File", "${CLAUDE_PLUGIN_ROOT}/../../scripts/gdscript-lsp.ps1"],
+      "extensionToLanguage": { ".gd": "gdscript" },
+      "startupTimeout": 30000,
+      "shutdownTimeout": 10000,
+      "maxRestarts": 1
+    }
+  }
+}

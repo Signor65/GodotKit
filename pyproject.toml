@@ -1,0 +1,6 @@
+# Written by GodotKit's intelligence.ps1. The folder in extraPaths is a link that Setup makes on each PC.
+[tool.pyright]
+extraPaths = [".godot/godotkit/typings"]
+pythonVersion = "3.13"
+reportMissingModuleSource = "none"  # bpy is only inside Blender
+exclude = ["**/node_modules", "**/__pycache__", "**/.*", "**/.venv", "**/venv", "addons", "android", "builds"]
