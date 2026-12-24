@@ -241,7 +241,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <div class="two">
 <div>
 <h3>Run it yourself</h3>
-<p>From the game's folder. <code>Quick</code> takes a few seconds on a small game.</p>
+<p>From the game's folder. <code>Quick</code> takes a few seconds on a small game. GodotKit's scripts are in <code>~/.claude/plugins/marketplaces/godotkit/scripts</code>; elsewhere this guide shortens that to <code>scripts\</code>.</p>
 <div class="pr"><pre>pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/verify.ps1" -Project . -Mode Full -RequireTests</pre></div>
 <div class="pr"><pre>pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/verify.ps1" -Project . -Mode Test -Target test_chain</pre></div>
 <p><span class="warn">SKIP and NONE are not passes.</span> They mean something wasn't checked, for example that there are no tests yet. <code>-RequireTests</code> turns that into a failure, so leave it out until the game has a test.</p>
@@ -345,7 +345,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tr><td><code>claude -w name</code></td><td>Trying two versions side by side in separate folders</td><td>Commit first. Each folder needs its own Godot window.</td></tr>
 <tr><td>herdr</td><td>Two sessions at once, such as a slow benchmark and a new feature</td><td>One session per folder that changes files. The sidebar shows which one needs you.</td></tr>
 <tr><td>Chat history sidebar</td><td>Finding a decision or a value from earlier in the session</td><td>Click a message to jump to it.</td></tr>
-<tr><td><code>/code-review</code></td><td>A second look at risky changes: saves, simulation</td><td>Optional. Not worth it for tuning.</td></tr>
+<tr><td><code>/code-review</code></td><td>A second look at risky changes: saves, simulation</td><td>Claude runs it once before a release and after a change to the save format. Otherwise ask for it; it isn't worth it for tuning.</td></tr>
 <tr><td>Android Studio</td><td>Creating emulators, updating the SDK, reading a phone's log</td><td>You don't open the game in it.</td></tr>
 </tbody></table>
 <p style="margin-top:20px">Superpowers, GitFlow, ClaudeForge and your other work plugins are switched off inside game projects, so nothing forces a spec, a branch or a pull request on you.</p>
@@ -378,7 +378,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tr><td>Claude repeats a failing fix</td><td>It lacks evidence</td><td>"Stop. Reproduce it first and show me the values."</td></tr>
 </tbody></table>
 <p style="margin-top:24px">Starting another game? Three starters (portrait, landscape and 3D) come from one command, <code>scripts\new-game.ps1</code>. The full setup is in the README of GodotKit.</p>
-<small>Written for Godot 4.8, godot-ai 4.6.2 and Claude Code 2.1.356, December 2026.</small>
+<small>Written for GodotKit 2.7.0, Godot 4.8, godot-ai 4.6.2 and Claude Code 2.1.357, December 2026.</small>
 </section>
 
 <script>
