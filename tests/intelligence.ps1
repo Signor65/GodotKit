@@ -343,6 +343,10 @@ $groups = [ordered]@{
 		Assert '  removed: the game is as before' ((Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and (& $shot) -eq $clean) $out
 		Set-Content $known $was
 
+		[void](Tool '-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript'); $file = "$game\.claude\settings.local.json"; $s = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable
+		$s.extraKnownMarketplaces.godotkit = @{ source = @{ source = 'github'; repo = 'x/y' } }; $s.permissions = @{ allow = @('Read') }; ConvertTo-Json $s -Depth 9 | Set-Content -LiteralPath $file
+		$code = Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript'; $s = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+		Assert 'settings that the user changed after Setup stay as they are' ($code -eq 0 -and $s.extraKnownMarketplaces.godotkit.source.repo -eq 'x/y' -and $s.permissions.allow -eq 'Read' -and -not $s.enabledPlugins) (ConvertTo-Json $s -Depth 9)
 		Set-Content -LiteralPath "$game\.claude\settings.local.json" '{"env":{"MINE":"1"},"enabledPlugins":{"other-gd@claude-plugins-official":true}}'
 		Assert 'another provider for .gd: refused, nothing changed' ((Tool '-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') -eq 1 -and $out -match 'already serves \.gd files' -and (Get-Content -LiteralPath "$game\.claude\settings.local.json" -Raw) -match 'other-gd') $out
 		Set-Content -LiteralPath "$game\.claude\settings.local.json" '{"env":{"MINE":"1"}}'
@@ -444,6 +448,56 @@ $groups = [ordered]@{
 		Remove-Item "$art\.godot" -Recurse -Force
 		Assert '.godot cleared: Doctor says so' ((Tool $doctor @{ BLENDER_EXE = $new }) -eq 3 -and $out -match 'Setup again') $out
 		Assert 'removed: only the script is left' ((Tool '-Mode', 'Remove', '-Project', $art, '-Feature', 'blender,python') -eq 0 -and -not (Test-Path "$art\pyproject.toml") -and (Test-Path "$art\mine.py") -and -not (Test-Path "$local\GodotKit\typings\blender-5.3\fake*")) $out
+	}
+	'prepared: links that are not ours' = {
+		$bin = New-Tools; Copy-Item "$root\standin.exe" "$bin\pyright-langserver.exe"; $index = Start-Index "$dir\index"; Add-Stubs $index '5.2' $typed; Add-Stubs $index '5.3' $typed
+		$old = New-StandIn 'blender52'; $new = New-StandIn 'blender53'; $record = "$local\GodotKit\intelligence.json"
+		foreach ($one in @($old, '5, 2, 0', '3, 13, 9'), @($new, '5, 3, 1', '3, 13, 13')) { Set-Content "$($one[0]).txt" "GODOTKIT {`"version`": [$($one[1])], `"python`": [$($one[2])], `"bpy`": `"x`"}" }
+		function Run([string]$Do, [string]$In, [string]$Blender = $old) { return Invoke-Script 'intelligence' @('-Mode', $Do, '-Project', $In, '-Feature', 'blender', '-Json') @{ PATH = "$bin;$env:SystemRoot\System32"; GODOTKIT_STUB_INDEX = $index.address; BLENDER_EXE = $Blender } }
+		function New-Art([string]$Name) { [void](New-Item -ItemType Directory -Force "$dir\$Name\.godot\godotkit"); return "$dir\$Name" }
+		function Look([string]$In) { $item = Get-Item -LiteralPath "$In\.godot\godotkit\typings" -Force -ErrorAction Ignore; return "$($item.LinkType) $($item.Target)".Trim() }
+		function Link([string]$In, [string]$To, [string]$Kind = 'Junction') { [void](New-Item -ItemType $Kind -Path "$In\.godot\godotkit\typings" -Value $To -ErrorAction Stop) }
+		$mine = "$dir\my own types"; [void](New-Item -ItemType Directory $mine); Set-Content "$mine\sentinel.pyi" 'mine'
+
+		$first = New-Art 'first'; Assert 'a link that Setup made' ((Run 'Setup' $first) -eq 0 -and (Look $first) -like 'Junction *blender-5.2*') "$out $(Look $first)"
+		$types = (Get-Item "$first\.godot\godotkit\typings").Target
+
+		$kinds = @('Junction', 'to a folder of the user'), @('SymbolicLink', 'to a folder of the user, a symbolic link'), @('Broken', 'to a folder that is gone')
+		foreach ($kind in $kinds) {
+			$art = New-Art "link $($kind[0])"; $to = $mine
+			if ($kind[0] -eq 'Broken') { $to = "$dir\gone"; [void](New-Item -ItemType Directory $to) }
+			try { Link $art $to $(if ($kind[0] -eq 'Broken') { 'Junction' } else { $kind[0] }) } catch { continue }  # symbolic links need a right that not everyone has
+			if ($kind[0] -eq 'Broken') { Remove-Item $to }
+			$was = Look $art
+			Assert "a link $($kind[1]): Setup changes nothing and says what to do" ((Run 'Setup' $art) -eq 1 -and (State 'blender') -eq 'failed' -and $out -match 'rmdir' -and (Look $art) -eq $was -and $was -and -not (Test-Path "$art\pyproject.toml")) "$was -> $(Look $art) $out"
+			[void](Run 'Remove' $art)
+			Assert '  nor does Remove' ((Look $art) -eq $was -and (Get-Content "$mine\sentinel.pyi") -eq 'mine') "$(Look $art) $out"
+		}
+
+		$art = New-Art 'right by chance'; Link $art $types
+		Assert 'a link to the right types that Setup didn''t make: used, and said, but not taken over' ((Run 'Setup' $art) -eq 0 -and (State 'blender') -eq 'configured' -and (State 'typings link') -eq 'kept' -and (Run 'Doctor' $art) -eq 0) $out
+		Assert '  for other types it is not changed' ((Run 'Setup' $art $new) -eq 1 -and $out -match 'rmdir' -and (Look $art) -eq "Junction $types") "$(Look $art) $out"
+		Assert '  Remove leaves it, and the types it points to' ((Run 'Remove' $art) -eq 0 -and (Look $art) -eq "Junction $types" -and (Test-Path "$types\bpy-stubs\__init__.pyi")) "$(Look $art) $out"
+
+		$art = New-Art 'retargeted'; [void](Run 'Setup' $art); (Get-Item "$art\.godot\godotkit\typings").Delete(); Link $art $mine
+		Assert 'one that Setup made and the user pointed elsewhere: Doctor says so' ((Run 'Doctor' $art) -eq 3 -and $out -match 'my own types') $out
+		Assert '  Setup and Remove leave it' ((Run 'Setup' $art $new) -eq 1 -and (Look $art) -eq "Junction $mine" -and (Run 'Remove' $art) -eq 0 -and (State 'typings link') -eq 'kept' -and (Look $art) -eq "Junction $mine" -and (Test-Path "$mine\sentinel.pyi")) "$(Look $art) $out"
+
+		# As GodotKit 2.7.0 wrote it down: nothing about who made the link
+		$art = New-Art 'older record'; [void](Run 'Setup' $art); $all = ConvertFrom-Json ([IO.File]::ReadAllText($record)) -AsHashtable
+		$all.Remove('typings'); $all.projects[(Get-RealPath $art).ToLowerInvariant()].Remove('link'); ConvertTo-Json $all -Depth 9 | Set-Content $record
+		Assert 'a record of 2.7.0: goes on working' ((Run 'Doctor' $art) -eq 0 -and (Run 'Setup' $art) -eq 0 -and (State 'typings link') -eq 'kept') $out
+		$code = Run 'Setup' $art $new; $said = $out
+		Assert '  for a new Blender Setup asks for the link to be removed' ($code -eq 1 -and $said -match 'cmd /c rmdir \\"(.+?)\\"') $said
+		& cmd.exe /c "rmdir `"$($Matches[1].Replace('\\', '\'))`""
+		Assert '  done as it says: works, and is its own from then on' ((Run 'Setup' $art $new) -eq 0 -and (Look $art) -like 'Junction *blender-5.3*' -and (Run 'Setup' $art) -eq 0 -and (Look $art) -eq "Junction $types") "$(Look $art) $out"
+		Assert '  and removed as such' ((Run 'Remove' $art) -eq 0 -and -not (Look $art)) "$(Look $art) $out"
+
+		[void](Run 'Setup' $first); $second = New-Art 'second'; [void](Run 'Setup' $second $new); $new53 = (Get-Item "$second\.godot\godotkit\typings").Target; $third = New-Art 'third'; [void](Run 'Setup' $third $new)
+		Assert 'shared types stay until their last user is gone' ((Run 'Remove' $second) -eq 0 -and (Test-Path "$new53\bpy-stubs\__init__.pyi") -and (Run 'Doctor' $third $new) -eq 0 -and (Run 'Remove' $third) -eq 0 -and -not (Test-Path $new53)) $out
+		$third = New-Art 'third'; [void](Run 'Setup' $third $new); Set-Content "$new53\sentinel.pyi" 'mine'
+		Assert '  or for good if there is something in them that Setup didn''t put there' ((Run 'Remove' $third) -eq 0 -and (State 'types') -eq 'kept' -and (Get-Content "$new53\sentinel.pyi") -eq 'mine') $out
+		$index.web.Stop()
 	}
 	'prepared: own Pyright settings' = {
 		$bin = New-Tools; Copy-Item "$root\standin.exe" "$bin\pyright-langserver.exe"; $index = Start-Index "$dir\index"; Add-Stubs $index '5.3' $typed
@@ -602,7 +656,7 @@ $results = $groups.Keys | Where-Object { $_ -match $Only -and $_ -notin $skip.Ke
 	. "$kit\scripts\lsp-frames.ps1"
 	$script:name = $_.name
 	. ([scriptblock]::Create($using:prepare))
-	try { . ([scriptblock]::Create($_.body)) } catch { [pscustomobject]@{ group = $name; what = "stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"; ok = $false; shown = '' } }
+	try { . ([scriptblock]::Create($_.body)) } catch { [pscustomobject]@{ group = $name; what = "stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"; ok = $false; shown = '' } } finally { if ($index) { $index.web.Stop() } }  # a listening one would keep this process
 }
 foreach ($result in $results | Where-Object { $_.PSObject.Properties['ok'] }) {
 	Write-Output "$(if ($result.ok) { 'PASS' } else { 'FAIL' }) [$($result.group)] $($result.what)"

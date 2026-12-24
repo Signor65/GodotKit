@@ -110,13 +110,14 @@ function Read-Ledger {
 			$read = ConvertFrom-Json $text -AsHashtable -DateKind String
 			if ($read -isnot [Collections.IDictionary] -or $read.tools -isnot [Collections.IDictionary] -or $read.projects -isnot [Collections.IDictionary]) { throw 'it is not a record of this script' }
 			if ($read.schema -ne 1) { throw "it was written by a newer GodotKit (schema $($read.schema))" }
+			if (-not $read.typings) { $read.typings = @{} }  # since 2.7.1: the folders of types that Setup made
 			return $read
 		} catch {
 			if ($_.Exception.GetBaseException() -is [IO.IOException] -and $try -lt 20) { Start-Sleep -Milliseconds 50; continue }  # being replaced
 			Stop-Setup "$ledgerFile, the record of what Setup did, can't be used: $($_.Exception.Message). It was not changed. Repair it, or move it away and run Setup again in each folder; Remove then leaves alone what was set up before."
 		}
 	}
-	return @{ schema = 1; tools = @{}; projects = @{} }
+	return @{ schema = 1; tools = @{}; typings = @{}; projects = @{} }
 }
 function Save-Ledger {
 	$new = "$ledgerFile.$PID-$([IO.Path]::GetRandomFileName()).new"
@@ -187,7 +188,7 @@ function Add-Plugin([string]$Name, [string]$Extension) {
 		if (-not $remote -and (-not $market -or -not (Read-JsonFile "$Project\.claude\settings.json").extraKnownMarketplaces.godotkit)) {
 			$done = Invoke-Claude @('plugin', 'marketplace', 'add', $kit, '--scope', 'local') $Project
 			if (-not $done.ok) { Add-Item $Name 'failed' "claude plugin marketplace add: $($done.said)"; return }
-			$entry.marketplace = $true
+			$entry.marketplace = $kit
 			if (-not $market) { $ledger.tools.marketplace = $true }
 			Save-Ledger
 		}
@@ -257,6 +258,7 @@ function Get-StubRelease([string]$Series) {
 
 function Save-Stubs($Release, [string]$To) {
 	if ([IO.File]::Exists("$To\bpy-stubs\__init__.pyi")) { return }
+	if ([IO.Directory]::Exists($To) -and (Get-ChildItem -LiteralPath $To -Force | Select-Object -First 1)) { throw "$To has files, but not the types that belong there. Look at it, move it away and run Setup again" }
 	$temp = "$To.new-$([IO.Path]::GetRandomFileName())"
 	[void][IO.Directory]::CreateDirectory($temp)
 	try {
@@ -265,7 +267,7 @@ function Save-Stubs($Release, [string]$To) {
 		if ((Get-FileHash -LiteralPath "$temp\stubs.zip").Hash -ne $Release.sha256) { throw 'the download does not match its published checksum' }
 		[IO.Compression.ZipFile]::ExtractToDirectory("$temp\stubs.zip", "$temp\files")
 		if (-not [IO.File]::Exists("$temp\files\bpy-stubs\__init__.pyi")) { throw 'the package has no bpy-stubs' }
-		if ([IO.Directory]::Exists($To)) { Remove-Item -LiteralPath $To -Recurse -Force }
+		if ([IO.Directory]::Exists($To)) { [IO.Directory]::Delete($To) }
 		[IO.Directory]::Move("$temp\files", $To)
 	} finally { Remove-Item -LiteralPath $temp -Recurse -Force }
 }
@@ -273,13 +275,49 @@ function Save-Stubs($Release, [string]$To) {
 # Without stubs, every "import bpy" would be an error. These say only that the modules exist: everything in them may be anything.
 function Save-Placeholders([string]$To) {
 	foreach ($module in 'bpy', 'bmesh', 'mathutils', 'bpy_extras', 'gpu', 'gpu_extras', 'blf', 'imbuf', 'aud', 'idprop', 'addon_utils') {
+		$file = "$To\$module-stubs\__init__.pyi"
+		if ([IO.File]::Exists($file)) { continue }
 		[void][IO.Directory]::CreateDirectory("$To\$module-stubs")
-		[IO.File]::WriteAllText("$To\$module-stubs\__init__.pyi", "# Written by GodotKit: there are no stubs for this Blender version, so nothing here is checked.`nfrom typing import Any`n`ndef __getattr__(name: str) -> Any: ...`n")
+		[IO.File]::WriteAllText($file, "# Written by GodotKit: there are no stubs for this Blender version, so nothing here is checked.`nfrom typing import Any`n`ndef __getattr__(name: str) -> Any: ...`n")
 	}
 }
 
+# Stands for what is in a folder of types: names, sizes and times. The record has the one from when Setup made it.
+function Get-Print([string]$Folder) {
+	$facts = Get-ChildItem -LiteralPath $Folder -Recurse -Force | ForEach-Object { "$($_.FullName.Substring($Folder.Length))|$(if ($_.LinkType) { $_.LinkType } elseif (-not $_.PSIsContainer) { "$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })" } | Sort-Object
+	return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($facts -join "`n"))).Substring(0, 20)
+}
+
+# Deletes a folder of types if nobody needs it any more and it still is as Setup made it. Returns why it stays, if it does.
+function Remove-Stubs([string]$Folder) {
+	if (-not [IO.Directory]::Exists($Folder) -or ($ledger.projects.Values | Where-Object { $_.blender.folder -eq $Folder })) { return }
+	$link = Get-Link
+	if ($link -and $link.target -eq $Folder) { return "$($link.path) still points to it" }
+	$top = Get-RealPath "$store\typings"
+	$real = Get-RealPath $Folder
+	if ($real -eq $top -or -not (Test-Inside $real $top)) { return 'it is not in the folder that Setup uses' }
+	if ($ledger.typings[$Folder] -ne (Get-Print $Folder)) { return "it isn't as Setup made it, or Setup made it before it wrote that down" }
+	Remove-Item -LiteralPath $Folder -Recurse -Force
+	$ledger.typings.Remove($Folder)
+}
+
 $stubLink = '.godot/godotkit/typings'  # relative, so that the setting in pyproject.toml fits every machine
-function Get-Link { $link = Get-Item -LiteralPath "$Project\$($stubLink.Replace('/', '\'))" -Force -ErrorAction Ignore; if ($link) { return [pscustomobject]@{ ours = $link.LinkType -eq 'Junction'; target = "$($link.Target)"; item = $link } } }
+
+# What is in the link's place, looked at itself and never followed, also if its target is gone. It is ours only if the record has it, with this
+# target and time, and it leads into the folder that Setup uses. That it is a junction, or leads to the right types, proves nothing.
+function Get-Link {
+	$at = "$Project\$($stubLink.Replace('/', '\'))"
+	$item = Get-Item -LiteralPath $at -Force -ErrorAction Ignore
+	if (-not $item) { return }
+	$target = "$($item.Target)".TrimEnd('\')
+	$made = $ledger.projects[$Project.ToLowerInvariant()].link
+	return [pscustomobject]@{ item = $item; path = $at; target = $target
+		ours = $item.LinkType -eq 'Junction' -and $made -and $made.target -eq $target -and $made.created -eq "$($item.CreationTimeUtc.Ticks)" -and (Test-Inside $target "$store\typings")
+		kind = $(if ($item.LinkType) { "a link to $target" } elseif ($item.PSIsContainer) { 'a folder of yours' } else { 'a file of yours' })
+		fix = $(if ($item.LinkType) { "To remove only the link, and nothing behind it: cmd /c rmdir `"$at`"" } else { 'Move it away' }) }
+}
+# Looked at again right before, so that what was put there in the meantime stays
+function Remove-Link { $link = Get-Link; if ($link -and $link.ours) { $link.item.Delete() } elseif ($link) { throw "$($link.path) is now $($link.kind)" } }
 
 # Pyright's settings go into pyproject.toml: a pyrightconfig.json would be a resource to Godot, and end up in the game's exports.
 function Get-PyrightSettings {
@@ -297,18 +335,24 @@ function Add-BlenderTypes {
 	try {
 		$release = Get-StubRelease $series
 		$folder = "$store\typings\blender-$series\$(if ($release) { "$($release.name)-$($release.version)" } else { 'untyped' })"
+		$link = Get-Link
+		if ($link -and -not $link.ours -and $link.target -ne $folder) { Add-Item 'blender' 'failed' "$($link.path) is $($link.kind), and nothing shows that Setup made it, so nothing was changed. $($link.fix), then run Setup again."; return }
+		$asMade = -not [IO.Directory]::Exists($folder) -or ($ledger.typings[$folder] -and $ledger.typings[$folder] -eq (Get-Print $folder))
 		if ($release) { Save-Stubs $release $folder } else { Save-Placeholders $folder }
+		if ($asMade) { $ledger.typings[$folder] = Get-Print $folder }
+		$entry = Get-Entry $Project
+		if (-not $link -or $link.target -ne $folder) {
+			if ($link) { Remove-Link }
+			$at = "$Project\$($stubLink.Replace('/', '\'))"
+			[void][IO.Directory]::CreateDirectory((Split-Path $at))
+			if (Get-Item -LiteralPath $at -Force -ErrorAction Ignore) { throw "something else has just been put at $at" }
+			$new = New-Item -ItemType Junction -Path $at -Value $folder
+			$entry.link = @{ target = $folder; created = "$($new.CreationTimeUtc.Ticks)" }
+			Save-Ledger
+		} elseif (-not $link.ours) {
+			Add-Item 'typings link' 'kept' "$($link.path) leads to the right types, but nothing shows that Setup made it. It is used, and Setup and Remove won't change it. $($link.fix), then run Setup again."
+		}
 	} catch { Add-Item 'blender' 'failed' $_.Exception.Message; return }
-
-	$link = Get-Link
-	if ($link -and -not $link.ours) { Add-Item 'blender' 'failed' "$($link.item.FullName) is a folder of yours, not changed"; return }
-	if (-not $link -or $link.target.TrimEnd('\') -ne $folder) {
-		if ($link) { $link.item.Delete() }
-		$at = "$Project\$($stubLink.Replace('/', '\'))"
-		[void][IO.Directory]::CreateDirectory((Split-Path $at))
-		[void](New-Item -ItemType Junction -Path $at -Value $folder)
-	}
-	$entry = Get-Entry $Project
 	$settings = Get-PyrightSettings
 	$note = ''
 	$wrote = "# Written by GodotKit's intelligence.ps1. The folder in extraPaths is a link that Setup makes on each PC.`n[tool.pyright]`nextraPaths = [`"$stubLink`"]`npythonVersion = `"$python`"`nreportMissingModuleSource = `"none`"  # bpy is only inside Blender`nexclude = [`"**/node_modules`", `"**/__pycache__`", `"**/.*`", `"**/.venv`", `"**/venv`", `"addons`", `"android`", `"builds`"]`n"
@@ -389,7 +433,8 @@ function Show-Blender {
 	$settings = Get-PyrightSettings
 	if (-not $found.path) { Add-Item 'blender' 'missing' $found.problem $about }
 	elseif ((Get-EngineId @($found.path)).id -ne $was.id) { Add-Item 'blender' 'degraded' "set up for Blender $($was.version), but now it is $($found.path) ($(Get-BlenderSeries $found.path)). The types may not fit: run Setup again" $about }
-	elseif (-not $link -or $link.target.TrimEnd('\') -ne $was.folder -or -not [IO.File]::Exists("$($was.folder)\bpy-stubs\__init__.pyi")) { Add-Item 'blender' 'degraded' "the stubs are gone (.godot was cleared?): run Setup again" $about }
+	elseif ($link -and $link.target -ne $was.folder) { Add-Item 'blender' 'degraded' "$($link.path) is $($link.kind), not the link to Blender's types. $(if (-not $link.ours) { "$($link.fix), then run" } else { 'Run' }) Setup again" $about }
+	elseif (-not $link -or -not [IO.File]::Exists("$($was.folder)\bpy-stubs\__init__.pyi")) { Add-Item 'blender' 'degraded' "the stubs are gone (.godot was cleared?): run Setup again" $about }
 	elseif (-not "$($settings.text)".Contains($stubLink)) { Add-Item 'blender' 'degraded' "$(if ($settings) { "$($settings.file) doesn't name" } else { 'no pyproject.toml that names' }) $stubLink, so Pyright doesn't see the stubs" $about }
 	elseif ($settings.text -match 'pythonVersion"?\s*[=:]\s*"([\d.]+)"' -and $Matches[1] -ne $was.python) { Add-Item 'blender' 'degraded' "$($settings.file) says Python $($Matches[1]), Blender $($was.version) has $($was.python)" $about }
 	elseif (-not $was.stubs) { Add-Item 'blender' 'degraded' "Blender $($was.version) with Python $($was.python). No stubs were published for it, so bpy is untyped. blender-api.ps1 has its real API" $about }
@@ -553,7 +598,8 @@ function Remove-Plugin([string]$Name) {
 		$before = ConvertTo-Json $settings -Depth 32
 		if ($settings.enabledPlugins) { $settings.enabledPlugins.Remove($plugins[$Name]); if (-not $settings.enabledPlugins.Count) { $settings.Remove('enabledPlugins') } }
 		if ($entry.marketplace -and $Name -eq 'gdscript' -and $settings.extraKnownMarketplaces) {
-			$settings.extraKnownMarketplaces.Remove('godotkit')
+			# Not if the user has made it another one since. 2.7.0 and older only wrote down that there is one.
+			if ("$($settings.extraKnownMarketplaces.godotkit.source.path)" -eq $(if ($entry.marketplace -is [string]) { $entry.marketplace } else { $kit })) { $settings.extraKnownMarketplaces.Remove('godotkit') }
 			if (-not $settings.extraKnownMarketplaces.Count) { $settings.Remove('extraKnownMarketplaces') }
 			$entry.Remove('marketplace')
 		}
@@ -583,14 +629,15 @@ function Remove-Feature([string]$Name) {
 		'blender' {
 			if (-not $entry.blender) { Add-Item 'blender' 'off' 'nothing here that Setup did'; return }
 			$link = Get-Link
-			if ($link -and $link.ours) { $link.item.Delete() }
+			if ($link -and $link.ours) { Remove-Link } elseif ($link) { Add-Item 'typings link' 'kept' "$($link.path) is $($link.kind), and nothing shows that Setup made it. $($link.fix)." }
 			$file = "$Project\pyproject.toml"
 			if ($entry.settingsHash -and [IO.File]::Exists($file)) {
 				if ((Get-FileHash -LiteralPath $file).Hash -eq $entry.settingsHash) { Remove-Item -LiteralPath $file } else { Add-Item 'pyproject.toml' 'kept' 'changed since Setup wrote it' }
 			}
 			$folder = $entry.blender.folder
-			$entry.Remove('blender'); $entry.Remove('settingsHash')
-			if ((Test-Inside $folder "$store\typings") -and -not ($ledger.projects.Values | Where-Object { $_.blender.folder -eq $folder }) -and [IO.Directory]::Exists($folder)) { Remove-Item -LiteralPath $folder -Recurse -Force }
+			$entry.Remove('blender'); $entry.Remove('settingsHash'); $entry.Remove('link')
+			$why = Remove-Stubs $folder
+			if ($why) { Add-Item 'types' 'kept' "$folder stays: $why. Delete it yourself if you don't need it" }
 			Save-Ledger
 			Add-Item 'blender' 'removed' 'types, link and settings of this folder. Blender and Pyright stay'
 		}
