@@ -101,6 +101,7 @@ small{font-size:14px;color:var(--soft)}
 <tr><td>Build or fix it properly</td><td><code>/godotkit:game-build</code></td><td>The smallest solid change, checked, with a test where rules could break.</td></tr>
 <tr><td>Make it look and feel good</td><td><code>/godotkit:game-polish</code></td><td>Changes based on real screenshots, with values you can tune.</td></tr>
 <tr><td>Prove it, measure it, find out why</td><td><code>/godotkit:game-verify</code></td><td>Tests, repeatable bugs, benchmarks, a look inside the running game.</td></tr>
+<tr><td>Know if a level can be won, and how</td><td><code>/godotkit:game-puzzle</code></td><td>An answer with its limits: a solution to replay, a proof that there is none, or levels made to have exactly one.</td></tr>
 <tr><td>Get it onto a phone or the store</td><td><code>/godotkit:game-release</code></td><td>An APK or AAB, and a list of what still blocks release.</td></tr>
 <tr><td>Make a 3D model or an icon</td><td><code>/godotkit:game-asset</code></td><td>Optional, needs Blender: a checked model or picture in the game. See the README.</td></tr>
 </tbody></table>
@@ -249,6 +250,9 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <div>
 <h3>What deserves a test</h3>
 <p>Rules, scoring, saves, simulation, and every bug you fix. Not colours, layout or anything in <code>prototypes/</code>. Start with the small test file in <code>test/</code>; move to the GUT framework once you have more than a few files.</p>
+<h3>Puzzles with a definite answer</h3>
+<p>For rules with countable moves, Claude can search all of them. You get the solution, or how far the search came. It says nothing about fun.</p>
+<div class="pr"><pre>/godotkit:game-puzzle prove level 12 has only one cheapest solution</pre></div>
 <h3>Test with people early</h3>
 <p>Three to five people, ten minutes each, on a phone. Say nothing while they play. What they do counts for more than what they say.</p>
 <div class="pr"><pre>/godotkit:game-verify playtest the first five minutes</pre></div>

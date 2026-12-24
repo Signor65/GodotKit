@@ -1,0 +1,11 @@
+{
+ "format": "godotkit-puzzle-trace/1",
+ "model": "staged-sockets/1",
+ "input": "sha256:98d54a07a02ac6a7d7595fa708c46e8bf4adefc2459584deea9e00d05e440415",
+ "level": {"model": "staged-sockets/1", "stages": [[0, 1], [1, 2], [7], [3], [3, 4]], "budget": 2},
+ "cases": [
+  {"route": [1, 1, 7, 3, 3], "steps": [{"place": 1, "refused": "", "state": {"placed": 1, "socket": 1, "cost": 0, "status": "playing"}}, {"place": 1, "refused": "", "state": {"placed": 2, "socket": 1, "cost": 0, "status": "playing"}}, {"place": 7, "refused": "", "state": {"placed": 3, "socket": 7, "cost": 1, "status": "playing"}}, {"place": 3, "refused": "", "state": {"placed": 4, "socket": 3, "cost": 2, "status": "playing"}}, {"place": 3, "refused": "", "state": {"placed": 5, "socket": 3, "cost": 2, "status": "won"}}]},
+  {"route": [0, 1, 7, 3, 3, 4], "steps": [{"place": 0, "refused": "", "state": {"placed": 1, "socket": 0, "cost": 0, "status": "playing"}}, {"place": 1, "refused": "", "state": {"placed": 2, "socket": 1, "cost": 1, "status": "playing"}}, {"place": 7, "refused": "", "state": {"placed": 3, "socket": 7, "cost": 2, "status": "playing"}}, {"place": 3, "refused": "", "state": {"placed": 4, "socket": 3, "cost": 3, "status": "lost"}}, {"place": 3, "refused": "game over", "state": {"placed": 4, "socket": 3, "cost": 3, "status": "lost"}}, {"place": 4, "refused": "game over", "state": {"placed": 4, "socket": 3, "cost": 3, "status": "lost"}}]},
+  {"route": [2, 1, 7, 2], "steps": [{"place": 2, "refused": "not legal here", "state": {"placed": 0, "socket": -1, "cost": 0, "status": "playing"}}, {"place": 1, "refused": "", "state": {"placed": 1, "socket": 1, "cost": 0, "status": "playing"}}, {"place": 7, "refused": "not legal here", "state": {"placed": 1, "socket": 1, "cost": 0, "status": "playing"}}, {"place": 2, "refused": "", "state": {"placed": 2, "socket": 2, "cost": 1, "status": "playing"}}]}
+ ]
+}

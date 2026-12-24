@@ -16,6 +16,8 @@
    In a game with `addons/godotkit_devtools`, two variants can be two presets, and `play.ps1 -ComparePresets 'a,b'` lists what differs.
 6. **Change one number at a time**, by enough to notice (often 20 to 50%), then fine-tune.
 
+A question with a definite answer (can this level be won, how many solutions does it have) isn't a matter of samples: `/godotkit:game-puzzle` searches all of them.
+
 Useful checks:
 - Growth: if scores multiply (combo times level times chain), work out the 99th-percentile run. It decides the
   number format and whether early points still matter.

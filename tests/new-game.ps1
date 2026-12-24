@@ -46,6 +46,13 @@ try {
 	$files = @(Get-ChildItem $plain -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($plain.Length + 1) })
 	Assert '  hidden files there, no caches, secrets or orphaned .uid' ('.gitignore' -in $files -and '.claude\settings.json' -in $files -and 'kept.gd.uid' -in $files -and -not ($files -match 'cache\.bin|gone|local\.json|keystore|mcp\.json|gitignore\.txt')) ($files -join ', ')
 
+	# A skill that a game's CLAUDE.md doesn't name hardly ever starts
+	$repo = Split-Path $PSScriptRoot; $skills = @((Get-ChildItem "$repo\skills" -Directory).Name); $rules = Get-Content "$plain\CLAUDE.md" -Raw; $readme = Get-Content "$repo\README.md" -Raw; $guide = Get-Content "$repo\docs\guide.html" -Raw
+	$lost = @($skills | Where-Object { $rules -notmatch "(?m)^- .+``godotkit:$_``\r?$" -or $readme -notmatch "(?m)^\| ``$_`` \|" -or $guide -notmatch "<td><code>/godotkit:$_</code></td>" })
+	Assert '  every skill of the kit is in its CLAUDE.md, the README and the guide' ($skills.Count -gt 0 -and -not $lost) ($lost -join ', ')
+	$words = @([regex]::Matches($readme, '(?m)^(\w+) Claude Code skills|see the (\w+) skills') | ForEach-Object { $_.Groups[1].Value + $_.Groups[2].Value })
+	Assert '  and the README counts them right' ($words.Count -eq 2 -and -not ($words | Where-Object { $_ -ne ('zero one two three four five six seven eight nine ten eleven twelve' -split ' ')[$skills.Count] })) ($words -join ', ')
+
 	$stamp = "$plain\sentinel.txt"; Set-Content $stamp 'mine'
 	$before = (Get-ChildItem $plain -Recurse -File -Force | Get-FileHash).Hash -join ''
 	Assert 'second run refused, nothing touched' ((New-Game '-Project', $plain, '-PackageId', 'com.godotkit.other') -eq 2 -and ((Get-ChildItem $plain -Recurse -File -Force | Get-FileHash).Hash -join '') -eq $before) $out

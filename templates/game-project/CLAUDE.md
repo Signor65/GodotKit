@@ -18,6 +18,7 @@ Requests rarely name a skill. Before you start on one of these, load it:
 - Building, changing or fixing behaviour, also from a brief or playtest notes: `godotkit:game-build`
 - How it looks, sounds or feels, UI, a screenshot: `godotkit:game-polish`
 - Finding out why, tests, slowness, the running game: `godotkit:game-verify`
+- An exact answer about the rules of a puzzle: can this level be won, the cheapest or only solution, levels made to have one: `godotkit:game-puzzle`
 - A phone build, installing, the store: `godotkit:game-release`
 - A 3D model, or a sprite or icon rendered from one: `godotkit:game-asset`
 

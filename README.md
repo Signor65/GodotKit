@@ -1,6 +1,6 @@
 # GodotKit
 
-Seven Claude Code skills for making small Godot games alone, Android first, with scripts that let Claude check its own work.
+Eight Claude Code skills for making small Godot games alone, Android first, with scripts that let Claude check its own work.
 No subagents, hooks or required workflow. Ask in plain words: the skills add domain knowledge and start by themselves
 when a request fits. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game, and so are [tools inside the running game](#in-game-tools-optional), [code intelligence](#code-intelligence-optional) and [Blender](#blender-assets-optional).
 
@@ -57,7 +57,7 @@ If an extra fails, the game is still complete, and the command to repeat only th
 Then:
 1. Write the one-sentence pitch at the top of `CLAUDE.md`.
 2. In Godot's Project Manager: Import, and choose the folder.
-3. Run `claude` in the folder. Type `/godotkit:` to see the seven skills. With `-Editor`, `/mcp` should list `godot-ai` as connected.
+3. Run `claude` in the folder. Type `/godotkit:` to see the eight skills. With `-Editor`, `/mcp` should list `godot-ai` as connected.
 4. Try the phone build: `pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/android-test.ps1" -Project . -Avd <emulator>`. `emulator -list-avds` in the SDK's `emulator` folder shows the names.
 5. First commit, including `*.uid`, `*.import` and, if you used it, `addons/godot_ai`. For GitHub: `gh repo create <name> --private --source . --push`.
 
@@ -91,6 +91,7 @@ Ask in plain words: Claude loads the skill that fits, and verifies finished chan
 | Tune | "Change gravity to 950", or edit the `@export` value in the Inspector | `game-design balance` when numbers interact |
 | Tune by feel | F3 in a game with the in-game tools. Save variants as presets | "Put the preset `heavy` into the source" when you have decided |
 | Fix a bug | `game-build debug <what you saw, when, how often>` | It should fail in a test first, then pass |
+| Settle a puzzle question | `game-puzzle solve can level 12 be beaten in 8 moves?`, or `generate` for levels | Read what was proved, and within which limits. Players judge the difficulty |
 | Catch a rare bug | `game-verify scenario <symptom>` | You get a seed and the first bad tick |
 | Keep a strange moment | F2 in a game with the in-game tools, then `game-verify regression investigate the latest capture` | It is replayed, explained, and kept as a test |
 | Improve visuals | `game-polish critique` with a screenshot, then `art`, `ui` or `feel` | Fix the worst one or two. Judge motion and sound yourself |
@@ -309,6 +310,7 @@ The first word can be a mode; leave it out and Claude infers it. Each mode loads
 | `game-polish` | art, ui, critique, feel, audio | How it looks, sounds and feels, screenshots |
 | `game-verify` | test, scenario, regression, runtime, perf, compare, visual, device, playtest | Testing, investigation and performance questions |
 | `game-release` | doctor, debug, install, release, readiness | Android builds and readiness |
+| `game-puzzle` | model, solve, prove, generate, analyse, validate | Exact questions about a game's rules: can it be won, the cheapest or only solution, levels that must have one |
 | `game-asset` | doctor, create, inspect, export, verify, sprite, promote | 3D models, and sprites or icons rendered from them |
 
 Changing one known value or a line of text loads none. The skill list in a game's `CLAUDE.md` tells Claude when to load which; games made before 2.7.0 need that section from
@@ -327,8 +329,19 @@ Changing one known value or a line of text loads none. The skill list in a game'
 /godotkit:game-verify scenario grains vanish on a full board
 /godotkit:game-verify runtime why does pause ignore the second tap
 /godotkit:game-verify playtest first five minutes
+/godotkit:game-puzzle solve can level 12 be beaten within 8 moves?
+/godotkit:game-puzzle prove level 12 has only one cheapest solution
+/godotkit:game-puzzle generate five levels with exactly one cheapest solution, seed 7
+/godotkit:game-puzzle validate replay the solution of level 12 in the game's own rules
 /godotkit:game-release doctor
 /godotkit:game-release debug
+```
+
+`game-puzzle` is for rules with a definite answer, "Is level 12 even possible?", not for a shader fix, ordinary platformer movement or "is this level fun?". Its [example](skills/game-puzzle/references/solve.md#run-the-example)
+needs Python 3.9 or newer; the skill doesn't. A game made before 2.9.0 needs one more line in the skill list of its `CLAUDE.md`:
+
+```
+- An exact answer about the rules of a puzzle: can this level be won, the cheapest or only solution, levels made to have one: `godotkit:game-puzzle`
 ```
 
 ## Scripts
@@ -394,6 +407,7 @@ pwsh -File scripts\intelligence.ps1 -Mode Setup -Feature python,blender,powershe
 pwsh -File scripts\intelligence.ps1 -Mode Lint     # changed PowerShell files
 pwsh -File tests\devtools.ps1        # after a change to the addon, devtools.ps1, play.ps1 or capture.ps1, about a minute
 pwsh -File tests\devtools-android.ps1 -Avd <emulator>     # the phone side of it, about four minutes
+pwsh -File tests\puzzle.ps1          # after a change to skills/game-puzzle or new-game.ps1, under a minute; its Python part needs Python
 pwsh -File tests\asset.ps1           # after a change to asset.ps1 or what it uses, about a minute and a half; needs Blender
 ```
 
