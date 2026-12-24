@@ -7,7 +7,8 @@
   - Then it starts an editor of its own: no window, a free port, recovery mode (no addon or @tool code runs) and its own editor settings. It
     never connects to an editor it didn't start, because a port can't show which project is behind it.
   - That editor ends with this process, also when this is killed: it is in a Windows job of this process. Nothing is stopped by name.
-  - Godot sends diagnostics without a version. This adds it, and drops results for text that has changed since.
+  - Godot 4.8 sends diagnostics without a version. This adds it, and drops results for text that has changed since. If a server does name a
+    version, only a result for exactly the last text counts.
   - Godot learns new class names only from a scan, which an editor without a window doesn't repeat. When an error names a class that a newer
     file declares, the editor is started again, once per name, and the files are checked again.
   State and logs of the last runs: %LOCALAPPDATA%\GodotKit\lsp. intelligence.ps1 -Mode Doctor reads them, -Mode Smoke tries this out.
@@ -144,9 +145,10 @@ function Stop-Editor([string]$State, [string]$Why) {
 		if (-not $process) { continue }
 		try { if (-not $process.HasExited) { $process.Kill($true); [void]$process.WaitForExit(5000) } } catch { Add-Log "stopping: $($_.Exception.Message)" }
 	}
-	foreach ($doc in $docs.Values) { $doc.open = $false; $doc.owed = 0 }
+	# The next one knows nothing of these texts, and nothing of the old one can still arrive
+	foreach ($doc in @($docs.Values)) { $doc.open = $false; $doc.owed = 0; $doc.sent = -1; if (-not $doc.known) { [void]$docs.Remove($doc.file.real) } }
 	# Godot may have been working on these. They only read, so asking the next editor again is safe.
-	foreach ($request in $asked.Values) { $waiting.Add($request) }
+	foreach ($request in $asked.Values) { if (-not $request.check) { $waiting.Add($request) } }
 	$asked.Clear()
 	$script:editor = $null
 	Write-State $State $Why
@@ -216,19 +218,46 @@ function Send-Godot([Collections.IDictionary]$Message) {
 function Sync-Document($Doc) {
 	if (-not $editor -or $editor.state -ne 'ready' -or $Doc.file.game -ne $editor.game) { return }
 	$uri = ConvertTo-FileUri $Doc.file.real
+	# The client's version if possible. A text that comes from the disk has none of its own, so it gets the next number.
+	$version = [math]::Max($Doc.version, $Doc.sent + 1)
 	$method = if ($Doc.open) { 'didChange' } else { 'didOpen' }
-	$params = if ($Doc.open) { @{ textDocument = @{ uri = $uri; version = $Doc.version }; contentChanges = @(@{ text = $Doc.text }) } }
-	else { @{ textDocument = @{ uri = $uri; languageId = 'gdscript'; version = $Doc.version; text = $Doc.text } } }
+	$params = if ($Doc.open) { @{ textDocument = @{ uri = $uri; version = $version }; contentChanges = @(@{ text = $Doc.text }) } }
+	else { @{ textDocument = @{ uri = $uri; languageId = 'gdscript'; version = $version; text = $Doc.text } } }
 	try { Send-Godot @{ method = "textDocument/$method"; params = $params } } catch { Add-Log "$($Doc.file.path): $($_.Exception.Message)"; return }
 	$Doc.open = $true
 	$Doc.owed++
+	$Doc.sent = $version
 	$Doc.sentAt = $script:number
+	$Doc.sentOn = [datetime]::Now
+	$Doc.checked = $false
+}
+
+# A result that never comes would shift the count by one, and each later one would be taken for that of older text. So after a while any
+# question is asked: Godot answers in order, and with that answer nothing can be owed any more (Close-Debt).
+function Test-Debt {
+	foreach ($doc in @($docs.Values)) {
+		if (-not $doc.owed -or $doc.checked -or [datetime]::Now -lt $doc.sentOn.AddSeconds(5)) { continue }
+		$doc.checked = $true
+		$script:number++
+		$asked[$number] = @{ check = $true; until = [datetime]::MaxValue }
+		Send-Godot @{ id = $number; method = 'textDocument/documentSymbol'; params = @{ textDocument = @{ uri = ConvertTo-FileUri $doc.file.real } } }
+	}
+}
+
+# Godot has answered question $Id. What it still owes for text from before that is lost: that text is sent again, once.
+function Close-Debt([int]$Id) {
+	foreach ($doc in @($docs.Values)) {
+		if (-not $doc.owed -or $doc.sentAt -ge $Id) { continue }
+		$doc.owed = 0
+		Add-Log "a result for $($doc.file.path) never came"
+		if ($doc.known -and -not $doc.again) { $doc.again = $true; Sync-Document $doc }
+	}
 }
 
 # Claude Code saves everything it edits, so the file is right if the two differ: a shell command, Git or the user changed it.
 function Update-FromDisk($Doc) {
 	try { $text = [IO.File]::ReadAllText($Doc.file.real) } catch { return }
-	if ($text -cne $Doc.text) { $Doc.text = $text; Add-Log "$($Doc.file.path) changed on disk"; Sync-Document $Doc }
+	if ($text -cne $Doc.text) { $Doc.text = $text; $Doc.again = $false; Add-Log "$($Doc.file.path) changed on disk"; Sync-Document $Doc }
 }
 
 function Get-Doc([string]$Uri) {
@@ -236,7 +265,9 @@ function Get-Doc([string]$Uri) {
 	if ($file.why) { Add-Log "not served: $($file.why)"; return @{ file = $file } }
 	$doc = $null
 	if (-not $docs.TryGetValue($file.real, [ref]$doc)) {
-		$doc = @{ file = $file; text = ''; version = 0; open = $false; owed = 0; sentAt = 0; errors = $false; last = ''; quiet = $false; held = $null }
+		# known: the client has it open, whatever its version. open: Godot has it. sent, sentAt, sentOn: the version Godot got last, after which
+		# question and when. owed: results still to come. checked, again: what was done about one that didn't.
+		$doc = @{ file = $file; text = ''; version = 0; known = $false; open = $false; sent = -1; sentAt = 0; sentOn = [datetime]::MinValue; owed = 0; checked = $false; again = $false; errors = $false; last = ''; quiet = $false; held = $null }
 		$docs[$file.real] = $doc
 	}
 	$doc.file = $file
@@ -268,8 +299,13 @@ function Get-NewClasses {
 function Receive-Diagnostics($Params) {
 	$doc = $null
 	if (-not $docs.TryGetValue((Get-RealPath (ConvertFrom-FileUri $Params.uri)), [ref]$doc)) { return }
-	if ($doc.owed) { $doc.owed-- }
-	if ($doc.owed) { Add-Log "dropped a result for older text of $($doc.file.path)"; return }
+	$about = $Params.version
+	if ($null -ne $about -and $about -eq $doc.sent) { $doc.owed = 0 }
+	else {
+		if ($doc.owed -and ($null -eq $about -or $about -lt $doc.sent)) { $doc.owed-- }
+		if ($doc.owed -or $null -ne $about) { Add-Log "dropped a result for another text of $($doc.file.path)$(if ($null -ne $about) { ": version $about, not $($doc.sent)" })"; return }
+	}
+	if (-not $doc.known) { return }  # closed since
 	$problems = @($Params.diagnostics | Where-Object { $_.severity -eq 1 })
 	$doc.errors = [bool]$problems
 	$answer = @{ uri = $doc.file.uri; version = $doc.version; diagnostics = @($Params.diagnostics) }
@@ -314,7 +350,7 @@ function Receive-Client([string]$Json) {
 		'textDocument/didOpen' {
 			$doc = Get-Doc $params.textDocument.uri
 			if ($doc.file.why) { return }
-			$doc.text = "$($params.textDocument.text)"; $doc.version = [int]$params.textDocument.version; $doc.quiet = $false
+			$doc.text = "$($params.textDocument.text)"; $doc.version = [int]$params.textDocument.version; $doc.known = $true; $doc.again = $doc.quiet = $false
 			Enter-Game $doc.file.game
 			Sync-Document $doc
 			return
@@ -324,7 +360,7 @@ function Receive-Client([string]$Json) {
 			if ($doc.file.why) { return }
 			$change = @($params.contentChanges)[-1]
 			if ($change -and -not $change.range) { $doc.text = "$($change.text)" } else { try { $doc.text = [IO.File]::ReadAllText($doc.file.real) } catch { } }
-			$doc.version = [int]$params.textDocument.version; $doc.quiet = $false
+			$doc.version = [int]$params.textDocument.version; $doc.known = $true; $doc.again = $doc.quiet = $false
 			Enter-Game $doc.file.game
 			Sync-Document $doc
 			return
@@ -332,7 +368,7 @@ function Receive-Client([string]$Json) {
 		'textDocument/didSave' {
 			# Godot's own handler would reload the script, which runs static code, and sends no diagnostics. Other files are read from disk.
 			$doc = Get-Doc $params.textDocument.uri
-			if ($doc.file.why -or -not $doc.version) { return }
+			if ($doc.file.why -or -not $doc.known) { return }
 			Update-FromDisk $doc
 			# This may have fixed what other open files complained about
 			foreach ($other in @($docs.Values)) { if ($other -ne $doc -and $other.errors -and $other.open -and -not $other.owed) { $other.quiet = $true; Sync-Document $other } }
@@ -342,7 +378,9 @@ function Receive-Client([string]$Json) {
 			$doc = Get-Doc $params.textDocument.uri
 			if ($doc.file.why) { return }
 			if ($doc.open -and $editor -and $editor.state -eq 'ready') { Send-Godot @{ method = 'textDocument/didClose'; params = @{ textDocument = @{ uri = ConvertTo-FileUri $doc.file.real } } } }
-			[void]$docs.Remove($doc.file.real)
+			# Godot may still owe results for it, which must not be taken for those of the next time it is opened
+			$doc.known = $doc.open = $doc.errors = $false; $doc.text = $doc.last = ''; $doc.held = $null
+			if ($doc.sent -lt 0) { [void]$docs.Remove($doc.file.real) }
 			return
 		}
 	}
@@ -362,7 +400,7 @@ function Send-Waiting {
 	if (-not $editor -or $editor.state -ne 'ready') { return }
 	foreach ($request in @($waiting)) {
 		[void]$waiting.Remove($request)
-		if ($request.doc.version) { Update-FromDisk $request.doc }
+		if ($request.doc.known) { Update-FromDisk $request.doc }
 		$request.params.textDocument.uri = ConvertTo-FileUri $request.doc.file.real
 		$script:number++
 		$asked[$number] = $request
@@ -383,15 +421,15 @@ function Receive-Godot([string]$Json) {
 		$editor.state = 'ready'
 		Send-Godot @{ method = 'initialized'; params = @{} }
 		Write-State 'running' "ready after $([math]::Round(([datetime]::Now - $editor.since).TotalSeconds, 1))s"
-		foreach ($doc in @($docs.Values)) { if ($doc.version) { Sync-Document $doc } }
+		foreach ($doc in @($docs.Values)) { if ($doc.known) { Sync-Document $doc } }
 		Send-Waiting
 		return
 	}
 	$request = $asked[[int]$message.id]
 	if (-not $request) { return }
 	$asked.Remove([int]$message.id)
-	# Godot answers in order, so everything it owed for text sent before this request is in
-	foreach ($doc in $docs.Values) { if ($doc.sentAt -lt [int]$message.id) { $doc.owed = 0 } }
+	Close-Debt ([int]$message.id)
+	if ($request.check) { return }
 	$file = $request.doc.file
 	$Json = [regex]::Replace($Json, '"uri":\s*"(file:[^"]+)"', {
 		param($match)
@@ -438,6 +476,7 @@ try {
 				} catch [IO.IOException] { if (-not $editor) { throw }; Resume-Editor "connection lost: $($_.Exception.Message)" }
 			}
 			if ($editor) { Step-Editor }
+			if ($editor -and $editor.state -eq 'ready') { try { Test-Debt } catch [IO.IOException] { Resume-Editor "connection lost: $($_.Exception.Message)" } }
 		}
 		$now = [datetime]::Now
 		foreach ($request in @($waiting) + @($asked.Values)) {

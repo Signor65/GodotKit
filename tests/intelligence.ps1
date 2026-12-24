@@ -29,7 +29,7 @@ $root = Join-Path ([IO.Path]::GetTempPath()) "godotkit language tests $PID"
 
 # In place of Godot: a language server that misbehaves on demand. In place of others: prints the text file beside it.
 Set-Content "$root\standin.cs" @'
-using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Net; using System.Net.Sockets; using System.Text; using System.Threading; using System.Web.Script.Serialization;
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Net; using System.Net.Sockets; using System.Text; using System.Text.RegularExpressions; using System.Threading; using System.Web.Script.Serialization;
 class StandIn {
     static string self = Process.GetCurrentProcess().MainModule.FileName;
     static JavaScriptSerializer json = new JavaScriptSerializer();
@@ -55,8 +55,8 @@ class StandIn {
             byte[] body = new byte[int.Parse(head.ToString().Substring(16).Trim())]; for (int at = 0; at < body.Length; ) at += net.Read(body, at, body.Length - at);
             var message = (Dictionary<string, object>)json.DeserializeObject(Encoding.UTF8.GetString(body));
             string method = (string)message["method"]; var given = message.ContainsKey("params") ? message["params"] as Dictionary<string, object> : null;
-            string text = null, uri = null;
-            if (given != null && given.ContainsKey("textDocument")) { var doc = (Dictionary<string, object>)given["textDocument"]; uri = (string)doc["uri"]; if (doc.ContainsKey("text")) text = (string)doc["text"]; }
+            string text = null, uri = null; int version = 0;
+            if (given != null && given.ContainsKey("textDocument")) { var doc = (Dictionary<string, object>)given["textDocument"]; uri = (string)doc["uri"]; if (doc.ContainsKey("text")) text = (string)doc["text"]; if (doc.ContainsKey("version")) version = Convert.ToInt32(doc["version"]); }
             if (method == "textDocument/didChange") text = (string)((Dictionary<string, object>)((object[])given["contentChanges"])[0])["text"];
             Note(method + " " + uri + " " + (text ?? "").Replace("\n", "|"));
             if (method == "initialize") {
@@ -65,6 +65,14 @@ class StandIn {
             } else if (text != null) {
                 if (mode == "drop" || mode == "drop once" && !File.Exists(self + ".dropped")) { File.WriteAllText(self + ".dropped", ""); return 1; }
                 if (mode == "slow") Thread.Sleep(200);
+                // "SEND:-1:OLD SEND:+0:clear" in the text: these answers in place of the usual one, with a version relative to the one it got, or "none"
+                var asked = Regex.Matches(text, @"SEND:(none|[+-]\d+):(\w+)");
+                foreach (Match one in asked) {
+                    object[] list = one.Groups[2].Value == "clear" ? new object[0] : new object[] { Map("severity", 1, "message", one.Groups[2].Value) };
+                    object about = one.Groups[1].Value == "none" ? Map("uri", uri, "diagnostics", list) : Map("uri", uri, "version", version + int.Parse(one.Groups[1].Value), "diagnostics", list);
+                    if (one.Groups[2].Value != "nothing") Send(Map("method", "textDocument/publishDiagnostics", "params", about));
+                }
+                if (asked.Count > 0) continue;
                 object[] problems = text.Contains("BAD") ? new object[] { Map("severity", 1, "message", "BAD in " + text, "range", Map("start", Map("line", 0, "character", 0), "end", Map("line", 0, "character", 1))) } : new object[0];
                 Send(Map("method", "textDocument/publishDiagnostics", "params", Map("uri", uri.Replace("file:///C:", "file:///C%3A"), "diagnostics", problems)));
             } else if (message.ContainsKey("id")) {
@@ -282,6 +290,44 @@ $groups = [ordered]@{
 		[void](Stop-LspClient $c)
 		$c = Open-Bridge $game ($quick + '-IdleMin', '0.02'); [void](Edit $c $file 'one'); $mine = (Get-State $c).godot; [void](Wait-Lsp $c { $false } 3.5)
 		Assert 'nothing asked for a while: stopped, and back with the next question' ((Wait-Gone $mine 1) -and (Get-State $c).state -eq 'idle' -and (Ask $c 'definition' $file).result) (Get-State $c)
+		[void](Stop-LspClient $c)
+	}
+	'prepared: which text a result is about' = {
+		$exe = New-StandIn 'godot'; $game = "$dir\Game"; New-Game $game @{ 'a.gd' = 'one'; 'b.gd' = 'two' }; $file = "$game\a.gd"; $other = "$game\b.gd"
+		function Open([string]$Path, [int]$Version, [string]$Text) { Send-Lsp $c 'textDocument/didOpen' @{ textDocument = @{ uri = ConvertTo-FileUri $Path; languageId = 'gdscript'; version = $Version; text = $Text } } }
+		function Change([string]$Path, [int]$Version, [string]$Text) { Send-Lsp $c 'textDocument/didChange' @{ textDocument = @{ uri = ConvertTo-FileUri $Path; version = $Version }; contentChanges = @(@{ text = $Text }) } }
+		# What the client is told about a file from message $From on, within $Sec: "v4 NEW", or "v4" for no problems
+		function Told([string]$Path, [int]$From, [double]$Sec = 0.7) { [void](Wait-Lsp $c { $false } $Sec); return @($c.messages | Select-Object -Skip $From | Where-Object { $_.method -eq 'textDocument/publishDiagnostics' -and (ConvertFrom-FileUri $_.params.uri) -eq $Path } | ForEach-Object { "v$($_.params.version) $(@($_.params.diagnostics.message) -join ',')".Trim() }) -join '; ' }
+		$c = Open-Bridge $game @('-Godot', $exe); Open $file 4 'one'; [void](Wait-LspDiagnostics $c $file 4 20 0)
+		foreach ($case in @('SEND:-1:OLD SEND:+0:NEW', 'v5 NEW', 'an old error is not told as a new one'), @('SEND:+0:NEW SEND:-1:clear', 'v6 NEW', 'an old "no problems" takes no error away'), @('SEND:+1:LATER SEND:+0:clear', 'v7', 'nor does one for a text that was never sent; a current "no problems" does'),
+			@('SEND:-1:OLD SEND:-1:OLD SEND:+0:NEW SEND:+0:NEW', 'v8 NEW; v8 NEW', 'answers that come twice'), @('SEND:none:NEW', 'v9 NEW', 'one without a version, as Godot 4.8 sends it'), @('SEND:none:clear', 'v10', '  and its "no problems"')) {
+			$from = $c.messages.Count; $version++; Change $file (4 + $version) $case[0]; $told = Told $file $from
+			Assert $case[2] ($told -eq $case[1]) $told
+		}
+		$from = $c.messages.Count; Change $file 11 'SEND:-1:OLD'; Change $file 12 'SEND:none:clear'; $told = Told $file $from
+		Assert 'an old one doesn''t use up the turn of the one that counts' ($told -eq 'v12') $told
+		$from = $c.messages.Count; Change $file 13 'SEND:none:nothing'; Change $file 14 'BAD'; $told = Told $file $from 9
+		Assert 'an answer that never came doesn''t swallow the next error' ($told -match '^v14 BAD in BAD$') $told
+		$from = $c.messages.Count; Change $file 15 'good'; $told = Told $file $from
+		Assert '  nor the next "no problems"' ($told -eq 'v15') $told
+		$sent = @((Get-Notes $exe) -match 'didChange').Count; Change $file 16 'SEND:none:nothing'; [void](Told $file 0 14)
+		Assert '  a text that is never answered is sent once more, not for ever' (@((Get-Notes $exe) -match 'didChange').Count - $sent -eq 2) "$(@((Get-Notes $exe) -match 'didChange').Count - $sent)"
+		$from = $c.messages.Count; Open $other 1 'BAD b'; Change $file 17 'good'; $a = Told $file $from; $b = Told $other $from
+		Assert 'two files: each its own' ($a -eq 'v17' -and $b -eq 'v1 BAD in BAD b') "$a / $b"
+		[void](Stop-LspClient $c)
+
+		$c = Open-Bridge $game @('-Godot', $exe) @{ STANDIN_MODE = 'slow' }; Open $file 1 'one'; [void](Wait-LspDiagnostics $c $file 1 20 0); $from = $c.messages.Count
+		Change $file 2 'BAD before'; Send-Lsp $c 'textDocument/didClose' @{ textDocument = @{ uri = ConvertTo-FileUri $file } }; Open $file 1 'good'; $told = Told $file $from 1.2
+		Assert 'closed and opened again: nothing about the text from before' ($told -eq 'v1') $told
+		Send-Lsp $c 'textDocument/didClose' @{ textDocument = @{ uri = ConvertTo-FileUri $file } }; [void](Stop-LspClient $c)
+
+		# 0 is a version like any other
+		Remove-Item "$exe.dropped" -ErrorAction Ignore; $c = Open-Bridge $game @('-Godot', $exe, '-IdleMin', '0.03') @{ STANDIN_MODE = 'drop once' }; Open $file 0 'BAD zero'; $answer = Wait-LspDiagnostics $c $file 0 20 0
+		Assert 'opened as version 0: checked, also after a lost connection' ("$($answer.version) $($answer.items.message)" -eq '0 BAD in BAD zero' -and @((Get-Notes $exe) -match 'didOpen.*BAD zero').Count -eq 2) (Say $answer)
+		$from = $c.messages.Count; [IO.File]::WriteAllText($file, 'good now'); Send-Lsp $c 'textDocument/didSave' @{ textDocument = @{ uri = ConvertTo-FileUri $file } }; $told = Told $file $from
+		Assert '  saved, with another text on disk' ($told -eq 'v0') $told
+		[void](Wait-Lsp $c { $false } 3.5); $idle = (Get-State $c).state; Remove-Item "$exe.log"; $answer = Ask $c 'definition' $file
+		Assert '  and after Godot was stopped for being idle' ($idle -eq 'idle' -and $answer.result -and (Get-Notes $exe) -match 'didOpen.*good now') "$idle $(Get-Notes $exe)"
 		[void](Stop-LspClient $c)
 	}
 	'prepared: which game' = {

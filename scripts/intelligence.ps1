@@ -627,7 +627,7 @@ function Remove-Feature([string]$Name) {
 			} elseif ($ledger.tools.pyright) { Add-Item 'pyright' 'kept' "$users folder(s) still use it" } else { Add-Item 'pyright' 'kept' 'not installed by Setup' }
 		}
 		'blender' {
-			if (-not $entry.blender) { Add-Item 'blender' 'off' 'nothing here that Setup did'; return }
+			if (-not $entry.blender -and -not $entry.link) { Add-Item 'blender' 'off' 'nothing here that Setup did'; return }
 			$link = Get-Link
 			if ($link -and $link.ours) { Remove-Link } elseif ($link) { Add-Item 'typings link' 'kept' "$($link.path) is $($link.kind), and nothing shows that Setup made it. $($link.fix)." }
 			$file = "$Project\pyproject.toml"
