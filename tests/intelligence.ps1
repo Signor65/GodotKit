@@ -112,6 +112,17 @@ $common = {
 		$script:out = [IO.File]::ReadAllText($log).Replace("`r", '').Trim()
 		return $ended.exit
 	}
+	# The same without waiting for it. End-Script does that, and leaves what it said in $out.
+	function Start-Script([string]$Script, [string[]]$With, [hashtable]$Also = @{}) {
+		$psi = [System.Diagnostics.ProcessStartInfo]::new($shell)
+		foreach ($argument in @('-NoProfile', '-File', "$kit\scripts\$Script.ps1") + $With) { $psi.ArgumentList.Add($argument) }
+		foreach ($pair in @{ LOCALAPPDATA = $local; CLAUDE_CONFIG_DIR = $config; GODOT = ''; GODOTKIT_LSP_PROJECT = '' }, $Also) { foreach ($key in $pair.Keys) { $psi.EnvironmentVariables[$key] = $pair[$key] } }
+		$psi.RedirectStandardOutput = $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
+		$started = [System.Diagnostics.Process]::Start($psi)
+		return @{ process = $started; out = $started.StandardOutput.ReadToEndAsync(); err = $started.StandardError.ReadToEndAsync() }
+	}
+	function End-Script($Run) { if (-not $Run.process.WaitForExit(60000)) { $Run.process.Kill($true) }; $script:out = "$($Run.out.Result)$($Run.err.Result)".Replace("`r", '').Trim(); return $Run.process.ExitCode }
+	function Wait-File([string]$Path, [int]$Sec = 20) { for ($i = 0; $i -lt $Sec * 20 -and -not (Test-Path -LiteralPath $Path); $i++) { Start-Sleep -Milliseconds 50 }; return Test-Path -LiteralPath $Path }
 	function State([string]$Of) { try { return "$(@((ConvertFrom-Json $script:out).items | Where-Object name -eq $Of)[-1].state)" } catch { return "not JSON: $script:out" } }
 
 	# claude and uv, as far as Setup and Remove use them. They write down each call.
@@ -121,6 +132,9 @@ $common = {
 		Set-Content "$bin\claude.ps1" @'
 Add-Content "$PSScriptRoot\calls.txt" "claude $args"
 if ($env:STANDIN_CLAUDE -eq 'fail') { 'it broke'; exit 1 }
+# To put two scripts side by side: says that it is here, then waits until a second one is too, or until the gate is gone. Not for ever.
+if ($env:STANDIN_MEET) { Set-Content "$env:STANDIN_MEET\$PID" ''; for ($i = 0; $i -lt 60 -and @(Get-ChildItem $env:STANDIN_MEET).Count -lt 2; $i++) { Start-Sleep -Milliseconds 50 } }
+if ($env:STANDIN_GATE) { Set-Content "$env:STANDIN_GATE.here" ''; for ($i = 0; $i -lt 600 -and (Test-Path -LiteralPath $env:STANDIN_GATE); $i++) { Start-Sleep -Milliseconds 50 } }
 function Load($path) { if (Test-Path -LiteralPath $path) { Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable } else { @{} } }
 function Store($path, $data) { [void](New-Item -ItemType Directory -Force (Split-Path $path)); ConvertTo-Json $data -Depth 9 | Set-Content -LiteralPath $path }
 $settings = "$PWD\.claude\settings.local.json"; $s = Load $settings
@@ -344,6 +358,63 @@ $groups = [ordered]@{
 		Assert 'claude fails: said, exit 1, and not written down as done' ((Tool @('-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') @{ STANDIN_CLAUDE = 'fail' }) -eq 1 -and $out -match 'it broke' -and (Tool '-Mode', 'Remove', '-Project', $game, '-Feature', 'gdscript') -eq 0 -and (State 'gdscript') -eq 'off') $out
 		Assert 'none of this started Blender or Godot' (-not (Get-Notes $modeller) -and -not (Get-Notes $exe))
 		Assert 'no claude: missing' ((Tool @('-Mode', 'Setup', '-Project', $game, '-Feature', 'gdscript') @{ PATH = "$env:SystemRoot\System32" }) -eq 1 -and (State 'gdscript') -eq 'missing') $out
+	}
+	'prepared: two setups at once' = {
+		$bin = New-Tools; $exe = New-StandIn 'godot'; $modeller = New-StandIn 'blender'; $index = Start-Index "$dir\index"; Add-Stubs $index '5.3' $typed
+		Set-Content "$modeller.txt" 'GODOTKIT {"version": [5, 3, 1], "python": [3, 13, 13], "bpy": "x"}'
+		$env2 = @{ PATH = "$bin;$env:SystemRoot\System32"; GODOT = $exe; BLENDER_EXE = $modeller; GODOTKIT_STUB_INDEX = $index.address }
+		$record = "$local\GodotKit\intelligence.json"
+		function With([hashtable]$Also) { $all = $env2.Clone(); foreach ($key in $Also.Keys) { $all[$key] = $Also[$key] }; return $all }
+		function Run([string]$Do, [string]$In, [string]$What, [hashtable]$Also = @{}, [string[]]$More = @()) { return Invoke-Script 'intelligence' (@('-Mode', $Do, '-Project', $In, '-Feature', $What, '-Json') + $More) (With $Also) }
+		function Begin([string]$Do, [string]$In, [string]$What, [hashtable]$Also = @{}) { return Start-Script 'intelligence' @('-Mode', $Do, '-Project', $In, '-Feature', $What, '-Json') (With $Also) }
+		function Recorded([string]$In) { $all = ConvertFrom-Json ([IO.File]::ReadAllText($record)) -AsHashtable; return $all.projects[(Get-RealPath $In).ToLowerInvariant()] }
+		function Leftovers { return @(Get-ChildItem "$local\GodotKit" -Filter 'intelligence.json.*').Name | Where-Object { $_ -ne 'intelligence.json' } }
+		$a, $b, $c = 'A', 'B', 'C' | ForEach-Object { New-Game "$dir\Game $_"; "$dir\Game $_" }
+
+		[void](New-Item -ItemType Directory "$dir\meet"); $two = @(Begin 'Setup' $a 'gdscript' @{ STANDIN_MEET = "$dir\meet" }; Begin 'Setup' $b 'gdscript' @{ STANDIN_MEET = "$dir\meet" })
+		$codes = foreach ($one in $two) { End-Script $one }
+		Assert 'two games set up at the same time: both are recorded' ("$codes" -eq '0 0' -and (Recorded $a).gdscript -and (Recorded $b).gdscript -and -not (Leftovers)) "$codes $([IO.File]::ReadAllText($record)) $(Leftovers)"
+
+		# A is the only user of Pyright and in the middle of its removal when B is set up
+		[void](Run 'Setup' $a 'python'); Set-Content "$dir\gate" ''
+		$leaving = Begin 'Remove' $a 'python' @{ STANDIN_GATE = "$dir\gate" }; $there = Wait-File "$dir\gate.here"
+		$coming = Begin 'Setup' $b 'python'; [void]$coming.process.WaitForExit(2500); Remove-Item "$dir\gate"
+		$codes = @(End-Script $leaving; End-Script $coming)
+		Assert 'B is set up while A, the last user of Pyright, is removed: B has it' ($there -and "$codes" -eq '0 0' -and (Recorded $b).python -and -not (Recorded $a).python -and (Test-Path "$bin\pyright-langserver.exe") -and (Run 'Doctor' $b 'python') -eq 0) "$codes $([IO.File]::ReadAllText($record)) $out"
+
+		# The other way round, with types too: A leaves while B is in the middle of its setup
+		[void](Run 'Setup' $a 'blender'); $types = (Recorded $a).blender.folder; Remove-Item "$dir\gate.here"; Set-Content "$dir\gate" ''
+		$coming = Begin 'Setup' $c 'blender' @{ STANDIN_GATE = "$dir\gate" }; $there = Wait-File "$dir\gate.here"
+		$leaving = Begin 'Remove' $a 'blender,python'; $also = Begin 'Remove' $b 'python'; [void]$leaving.process.WaitForExit(2500); Remove-Item "$dir\gate"
+		$codes = @(End-Script $coming; End-Script $also; End-Script $leaving)
+		Assert '  and removed while another one is set up: types and Pyright stay' ($there -and "$codes" -eq '0 0 0' -and (Recorded $c).blender -and -not (Recorded $a).blender -and (Test-Path "$types\bpy-stubs\__init__.pyi") -and (Test-Path "$bin\pyright-langserver.exe") -and (Run 'Doctor' $c 'python,blender') -eq 0) "$codes $([IO.File]::ReadAllText($record)) $out"
+		function Get-Record { return ([IO.File]::ReadAllLines($record) | ForEach-Object { $_.Trim(' ', ',') } | Sort-Object) -join "`n" }
+		$once = Get-Record
+		Assert '  again: nothing changes' ((Run 'Setup' $c 'blender') -eq 0 -and (Run 'Remove' $a 'blender,python') -eq 0 -and (Get-Record) -eq $once) "$once`n$(Get-Record)"
+		Assert '  the last one gone: types and Pyright go' ((Run 'Remove' $c 'blender,python') -eq 0 -and -not (Test-Path $types) -and -not (Test-Path "$bin\pyright-langserver.exe")) $out
+
+		# Turned on for the user, so Setup has nothing to turn on here. The game still needs the Pyright that Setup installed.
+		[void](Run 'Setup' $a 'python'); $mine = "$config\settings.json"; Set-Content $mine '{"enabledPlugins":{"pyright-lsp@claude-plugins-official":true}}'
+		$list = "$config\plugins\installed_plugins.json"; $was = Get-Content $list -Raw; $all = ConvertFrom-Json $was -AsHashtable; $all.plugins['pyright-lsp@claude-plugins-official'] += @{ scope = 'user'; installPath = 'x' }; ConvertTo-Json $all -Depth 9 | Set-Content $list
+		[void](Run 'Setup' $b 'python'); [void](Run 'Remove' $a 'python')
+		Assert 'a folder whose plugin was on already counts as a user of Pyright' ((State 'pyright') -eq 'kept' -and (Test-Path "$bin\pyright-langserver.exe")) $out
+		Assert '  until it is removed too' ((Run 'Remove' $b 'python') -eq 0 -and (State 'pyright') -eq 'removed') $out
+		Remove-Item $mine; Set-Content $list $was
+
+		# Killed in the middle, which also leaves a half written file
+		Remove-Item "$dir\gate.here"; Set-Content "$dir\gate" ''; $dead = Begin 'Setup' $a 'gdscript,python' @{ STANDIN_GATE = "$dir\gate" }; $there = Wait-File "$dir\gate.here"
+		$late = Run 'Setup' $c 'gdscript' @{} @('-WaitSec', '1'); $said = $out
+		Assert 'another one at work for too long: exit 2, says which, changes nothing' ($there -and $late -eq 2 -and (ConvertFrom-Json $said).reason -match "Setup.*Game A.*$($dead.process.Id)|$($dead.process.Id).*Setup.*Game A" -and -not (Recorded $c)) $said
+		Assert '  Doctor doesn''t wait for it' ((Run 'Doctor' $b 'gdscript') -eq 0) $out
+		$dead.process.Kill($true); Remove-Item "$dir\gate"; [IO.File]::WriteAllText("$record.1-half.new", '{ "schema": 1, "too')
+		Assert 'one that was killed: the next one works, and clears up after it' ((Run 'Setup' $c 'gdscript') -eq 0 -and (Recorded $c).gdscript -and (Recorded $b).gdscript -and -not (Leftovers)) "$out $(Leftovers)"
+		foreach ($text in '', '{ "schema": 1, "tools": {}, "projects": {', '[]', 'null', '{ "schema": 1 }', '{ "schema": 99, "tools": {}, "projects": {} }') {
+			$kept = [IO.File]::ReadAllText($record); [IO.File]::WriteAllText($record, $text); $calls = (Get-Calls).Count
+			$codes = foreach ($do in 'Setup', 'Remove', 'Doctor') { Run $do $b 'gdscript' }
+			Assert "a record that can't be right ('$text'): exit 2, says so, and stays as it is" ("$codes" -eq '2 2 2' -and (ConvertFrom-Json $out).reason -match 'intelligence\.json' -and [IO.File]::ReadAllText($record) -ceq $text -and (Get-Calls).Count -eq $calls) "$codes $out"
+			[IO.File]::WriteAllText($record, $kept)
+		}
+		$index.web.Stop()
 	}
 	'prepared: Blender versions' = {
 		$bin = New-Tools; Copy-Item "$root\standin.exe" "$bin\pyright-langserver.exe"; $index = Start-Index "$dir\index"

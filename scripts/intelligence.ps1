@@ -13,6 +13,7 @@
                  python       Pyright, through the official plugin pyright-lsp. Needs uv if Pyright isn't there yet
                  blender      types of the installed Blender's bpy for Pyright, if there are any for exactly its version. Includes python
                  powershell   PSScriptAnalyzer, for -Mode Lint. For this user, not for one folder
+  -WaitSec       how long Setup and Remove wait while another one is at work, which could need or remove the same tools
   -Project       the game, or for the others any folder. Default: this kit for python, blender, powershell and Lint. In a worktree, run Setup there too.
   Exit codes: 0 fine. 1 something failed, is missing, or Lint found errors. 2 could not run. 3 nothing failed, but something is degraded (Doctor,
   Setup) or was skipped (Smoke).
@@ -29,6 +30,7 @@ param(
 	[string[]]$Feature = @(),
 	[string]$Godot = '',
 	[string]$Blender = '',
+	[int]$WaitSec = 120,
 	[switch]$Full,
 	[switch]$Json
 )
@@ -78,14 +80,54 @@ function Get-Verdict([string[]]$Soft) {
 
 # --- What Setup did, so that Remove takes back that and nothing else ----------------------------------------------------
 
+# Setup and Remove hold this from before they read the record until they end: a decision like "nobody else uses Pyright" is only right as long as
+# nobody writes. Windows closes the file with the process, also a killed one. The other modes only read, and don't wait.
+$gate = $null
+function Open-Gate {
+	[void][IO.Directory]::CreateDirectory($store)
+	$clock = [System.Diagnostics.Stopwatch]::StartNew()
+	while (-not $script:gate) {
+		try { $script:gate = [IO.FileStream]::new("$store\intelligence.lock", 'OpenOrCreate', 'ReadWrite', 'Read') }
+		catch [IO.IOException], [UnauthorizedAccessException] {
+			if ($clock.Elapsed.TotalSeconds -lt $WaitSec) { Start-Sleep -Milliseconds 100; continue }
+			$who = try { $file = [IO.StreamReader]::new([IO.FileStream]::new("$store\intelligence.lock", 'Open', 'Read', 'ReadWrite')); try { $file.ReadToEnd() } finally { $file.Dispose() } } catch { 'unknown' }
+			Stop-Setup "another Setup or Remove has been at work for $WaitSec seconds ($who). Nothing was changed. Try again when it has ended, or with a longer -WaitSec."
+		}
+	}
+	$note = [Text.Encoding]::UTF8.GetBytes("$Mode of $($chosen -join ', ') for $Project, process $PID")
+	$gate.SetLength(0); $gate.Write($note); $gate.Flush()
+	# Nobody else writes now, so these are of one that was killed
+	foreach ($half in [IO.Directory]::GetFiles($store, 'intelligence.json.*.new')) { [IO.File]::Delete($half) }
+}
+function Close-Gate { if ($script:gate) { $script:gate.Dispose(); $script:gate = $null } }
+
+# A record that can't be right is not replaced by an empty one: then nobody would know any more what Remove may take back.
 function Read-Ledger {
-	if ([IO.File]::Exists($ledgerFile)) { try { return ConvertFrom-Json ([IO.File]::ReadAllText($ledgerFile)) -AsHashtable -DateKind String } catch { Stop-Setup "$ledgerFile can't be read: $($_.Exception.Message)" } }
+	for ($try = 1; [IO.File]::Exists($ledgerFile); $try++) {
+		try {
+			$file = [IO.StreamReader]::new([IO.FileStream]::new($ledgerFile, 'Open', 'Read', 'ReadWrite, Delete'))
+			try { $text = $file.ReadToEnd() } finally { $file.Dispose() }
+			$read = ConvertFrom-Json $text -AsHashtable -DateKind String
+			if ($read -isnot [Collections.IDictionary] -or $read.tools -isnot [Collections.IDictionary] -or $read.projects -isnot [Collections.IDictionary]) { throw 'it is not a record of this script' }
+			if ($read.schema -ne 1) { throw "it was written by a newer GodotKit (schema $($read.schema))" }
+			return $read
+		} catch {
+			if ($_.Exception.GetBaseException() -is [IO.IOException] -and $try -lt 20) { Start-Sleep -Milliseconds 50; continue }  # being replaced
+			Stop-Setup "$ledgerFile, the record of what Setup did, can't be used: $($_.Exception.Message). It was not changed. Repair it, or move it away and run Setup again in each folder; Remove then leaves alone what was set up before."
+		}
+	}
 	return @{ schema = 1; tools = @{}; projects = @{} }
 }
 function Save-Ledger {
-	[void][IO.Directory]::CreateDirectory($store)
-	[IO.File]::WriteAllText("$ledgerFile.new", (ConvertTo-Json $ledger -Depth 8))
-	[IO.File]::Move("$ledgerFile.new", $ledgerFile, $true)
+	$new = "$ledgerFile.$PID-$([IO.Path]::GetRandomFileName()).new"
+	try {
+		$file = [IO.File]::Create($new)
+		try { $file.Write([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json $ledger -Depth 8))); $file.Flush($true) } finally { $file.Dispose() }
+		for ($try = 1; ; $try++) {
+			try { [IO.File]::Move($new, $ledgerFile, $true); break }
+			catch [IO.IOException], [UnauthorizedAccessException] { if ($try -ge 40) { throw }; Start-Sleep -Milliseconds 50 }  # somebody reads it
+		}
+	} finally { [IO.File]::Delete($new) }
 }
 function Get-Entry([string]$Folder) {
 	$key = $Folder.ToLowerInvariant()
@@ -528,14 +570,15 @@ function Remove-Feature([string]$Name) {
 		'gdscript' { Remove-Plugin 'gdscript' }
 		'python' {
 			Remove-Plugin 'python'
-			$users = @($ledger.projects.Values | Where-Object { $_.python }).Count
+			if ($entry) { $entry.Remove('pyright') }
+			$users = @($ledger.projects.Values | Where-Object { $_.python -or $_.pyright -or $_.blender }).Count
 			if ($ledger.tools.pyright -and -not $users) {
 				$said = @(& uv tool uninstall pyright 2>&1 | ForEach-Object { "$_" }) -join ' '
 				if ($LASTEXITCODE -and $said -notmatch 'not installed') { Add-Item 'pyright' 'failed' "uv tool uninstall: $said"; return }
 				$ledger.tools.Remove('pyright')
 				Save-Ledger
 				Add-Item 'pyright' 'removed' 'uninstalled; no other folder used it'
-			} elseif ($ledger.tools.pyright) { Add-Item 'pyright' 'kept' "$users other folder(s) use it" } else { Add-Item 'pyright' 'kept' 'not installed by Setup' }
+			} elseif ($ledger.tools.pyright) { Add-Item 'pyright' 'kept' "$users folder(s) still use it" } else { Add-Item 'pyright' 'kept' 'not installed by Setup' }
 		}
 		'blender' {
 			if (-not $entry.blender) { Add-Item 'blender' 'off' 'nothing here that Setup did'; return }
@@ -579,50 +622,57 @@ if ($Mode -in 'Setup', 'Remove' -and 'gdscript' -in $chosen) {
 	if ($Mode -eq 'Setup' -and (Test-Inside $Project $kit)) { Stop-Setup "$Project is part of GodotKit, not a game." }
 }
 
-$ledger = Read-Ledger
 $all = -not $chosen
-switch ($Mode) {
-	'Setup' {
-		if ('gdscript' -in $chosen) {
-			if (Find-Godot $Godot) { Add-Plugin 'gdscript' '.gd' } else { Add-Item 'gdscript' 'missing' 'Godot not found. Pass -Godot or set the GODOT environment variable' }
-		}
-		if ('python' -in $chosen -or 'blender' -in $chosen) {
-			$ready = $false
-			Add-Pyright | ForEach-Object { if ($_ -is [bool]) { $ready = $_ } else { $_ } }
-			if ($ready) { Add-Plugin 'python' '.py' }
-			if ('blender' -in $chosen) { Add-BlenderTypes }
-		}
-		if ('powershell' -in $chosen) {
-			if (-not (Find-Analyzer)) {
-				try {
-					Install-PSResource PSScriptAnalyzer -Version $analyzerVersion -Repository PSGallery -Scope CurrentUser -TrustRepository -AuthenticodeCheck -Quiet
-					$ledger.tools.analyzer = $analyzerVersion
-					Save-Ledger
-				} catch { Add-Item 'powershell' 'failed' "Install-PSResource: $($_.Exception.Message)" }
+try {
+	if ($Mode -in 'Setup', 'Remove') { Open-Gate }
+	$ledger = Read-Ledger
+	switch ($Mode) {
+		'Setup' {
+			if ('gdscript' -in $chosen) {
+				if (Find-Godot $Godot) { Add-Plugin 'gdscript' '.gd' } else { Add-Item 'gdscript' 'missing' 'Godot not found. Pass -Godot or set the GODOT environment variable' }
 			}
-			if ($items.name -notcontains 'powershell') { Show-Powershell }
+			if ('python' -in $chosen -or 'blender' -in $chosen) {
+				$ready = $false
+				Add-Pyright | ForEach-Object { if ($_ -is [bool]) { $ready = $_ } else { $_ } }
+				if ($ready) {
+					Add-Plugin 'python' '.py'
+					# Also where the plugin was on already, so that a Remove elsewhere doesn't take Pyright away from here
+					if ($ledger.tools.pyright -and $items[-1].state -eq 'configured' -and -not (Get-Entry $Project).python -and -not (Get-Entry $Project).pyright) { (Get-Entry $Project).pyright = $true; Save-Ledger }
+				}
+				if ('blender' -in $chosen) { Add-BlenderTypes }
+			}
+			if ('powershell' -in $chosen) {
+				if (-not (Find-Analyzer)) {
+					try {
+						Install-PSResource PSScriptAnalyzer -Version $analyzerVersion -Repository PSGallery -Scope CurrentUser -TrustRepository -AuthenticodeCheck -Quiet
+						$ledger.tools.analyzer = $analyzerVersion
+						Save-Ledger
+					} catch { Add-Item 'powershell' 'failed' "Install-PSResource: $($_.Exception.Message)" }
+				}
+				if ($items.name -notcontains 'powershell') { Show-Powershell }
+			}
+			Stop-Mode (Get-Verdict @('degraded'))
 		}
-		Stop-Mode (Get-Verdict @('degraded'))
+		'Doctor' {
+			$claude = Get-Command claude -CommandType Application -ErrorAction Ignore | Select-Object -First 1
+			if (-not $Json) { Write-Output "$Project$(if ([IO.File]::Exists("$Project\.git")) { ' (worktree)' })" }
+			Add-Item 'claude' $(if ($claude) { 'configured' } else { 'missing' }) $(if ($claude) { "$([System.Diagnostics.FileVersionInfo]::GetVersionInfo($claude.Source).ProductVersion) at $($claude.Source)".Trim() } else { 'not on PATH' })
+			if ($all -or 'gdscript' -in $chosen) { Show-Gdscript }
+			if ($all -or 'python' -in $chosen) { Show-Python }
+			if ($all -or 'blender' -in $chosen) { Show-Blender }
+			if ($all -or 'powershell' -in $chosen) { Show-Powershell }
+			Stop-Mode (Get-Verdict @('degraded'))
+		}
+		'Smoke' {
+			$temp = [IO.Directory]::CreateTempSubdirectory('godotkit-smoke-').FullName
+			try {
+				if ($all -or 'gdscript' -in $chosen) { if ($given -or $all -or 'gdscript' -in $chosen) { Test-Gdscript $temp } }
+				if ($all -or 'python' -in $chosen) { Test-Python $temp }
+				if ($all -or 'blender' -in $chosen) { Test-Blender $temp }
+				if ($all -or 'powershell' -in $chosen) { Test-Powershell }
+			} finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction Ignore }
+			Stop-Mode (Get-Verdict @('skipped'))
+		}
+		'Remove' { foreach ($name in 'gdscript', 'blender', 'python', 'powershell') { if ($name -in $chosen) { Remove-Feature $name } }; Stop-Mode (Get-Verdict @()) }
 	}
-	'Doctor' {
-		$claude = Get-Command claude -CommandType Application -ErrorAction Ignore | Select-Object -First 1
-		if (-not $Json) { Write-Output "$Project$(if ([IO.File]::Exists("$Project\.git")) { ' (worktree)' })" }
-		Add-Item 'claude' $(if ($claude) { 'configured' } else { 'missing' }) $(if ($claude) { "$([System.Diagnostics.FileVersionInfo]::GetVersionInfo($claude.Source).ProductVersion) at $($claude.Source)".Trim() } else { 'not on PATH' })
-		if ($all -or 'gdscript' -in $chosen) { Show-Gdscript }
-		if ($all -or 'python' -in $chosen) { Show-Python }
-		if ($all -or 'blender' -in $chosen) { Show-Blender }
-		if ($all -or 'powershell' -in $chosen) { Show-Powershell }
-		Stop-Mode (Get-Verdict @('degraded'))
-	}
-	'Smoke' {
-		$temp = [IO.Directory]::CreateTempSubdirectory('godotkit-smoke-').FullName
-		try {
-			if ($all -or 'gdscript' -in $chosen) { if ($given -or $all -or 'gdscript' -in $chosen) { Test-Gdscript $temp } }
-			if ($all -or 'python' -in $chosen) { Test-Python $temp }
-			if ($all -or 'blender' -in $chosen) { Test-Blender $temp }
-			if ($all -or 'powershell' -in $chosen) { Test-Powershell }
-		} finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction Ignore }
-		Stop-Mode (Get-Verdict @('skipped'))
-	}
-	'Remove' { foreach ($name in 'gdscript', 'blender', 'python', 'powershell') { if ($name -in $chosen) { Remove-Feature $name } }; Stop-Mode (Get-Verdict @()) }
-}
+} finally { Close-Gate }
