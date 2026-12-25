@@ -16,7 +16,7 @@ If they contradict each other on platform, scope or revision, ask before the wor
 
 ## Before you build
 1. Read the handover's status. At `awaiting play` or `awaiting decision`, look for the user's answer: what they say now, a decision in a playtest note, or a request that names the next phase or a change to this build. Any of these is enough: write it and the new status into the handover and go on.
-   A general order to build the whole game isn't an answer. Then say what is waited for, ask once, and stop.
+   A general order to build the whole game, or a list of all its phases, isn't an answer. Then say what is waited for, ask once, and stop.
 2. No `docs/review.md` for this revision, before the first phase: offer `/godotkit:game-critic` in one line, and go on if the user asked to build. If a review is asked for as well, it comes first and ends the turn. The last verdict is rework, replace, change or drop, and the user hasn't reacted to it, with a new revision, an answer or a request for a certain experiment: stop and put its questions to them.
 3. Build one phase: the one the user asked for, else the brief's current experiment. The user asking for it is the approval; note it in the handover. A brief that lists later phases doesn't approve them.
 
