@@ -42,7 +42,7 @@ Motivate another attempt through mastery, curiosity and near misses that were th
 streak penalties, energy timers or manufactured urgency unless the user asks for them.
 
 ## Design doc shape
-One or two pages in `docs/design.md`; delete headings that don't apply:
+One or two pages in `docs/design.md`, unless the game has a `docs/brief.md`; delete headings that don't apply:
 
 ```markdown
 # <Game>

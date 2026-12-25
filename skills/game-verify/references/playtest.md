@@ -22,6 +22,8 @@ note it if you do.
 Ask afterwards, openly: "What was that game about?" "What were you trying to do just before the end?" "What was most annoying?" "Was there a moment you'd show a friend?" Avoid
 "Did you like it?", "Was it too hard?" and anything that names the feature under test.
 
+If the game has a `docs/brief.md`, keep one note per session in `docs/playtests/<date>-<n>.md`: build and brief revision, who and how familiar, device, what they did, their words, and apart from that what you make of it and the user's decision, or `pending`. Never fill in what nobody observed.
+
 ## Read the results
 What people did outranks what they said, and what they said is wrong outranks how they'd fix it. One person is an anecdote; the same stumble from three of five is a
 problem. Set the thresholds beforehand, for example "at least three of five restart unprompted". Report the number of players and who they were, since friends and

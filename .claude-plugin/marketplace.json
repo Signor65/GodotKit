@@ -6,7 +6,7 @@
     {
       "name": "godotkit",
       "source": "./",
-      "description": "Lightweight skills for solo Godot game development: design, prototype, build, polish, verify, release, exact answers about puzzle rules, and optional in-game tuning, capture and replay tools and Blender assets."
+      "description": "Lightweight skills for solo Godot game development: critique, design, prototype, build, polish, verify, release, exact answers about puzzle rules, and optional in-game tuning, capture and replay tools and Blender assets."
     },
     {
       "name": "godotkit-gdscript",

@@ -20,6 +20,8 @@ evidence. If the request only asks for a plan, don't build.
 - **Continue if / stop if**: thresholds set before playing.
 - **If it fails**: the first thing to change.
 
+If the game has a `docs/brief.md`, its current experiment is this brief: don't write another. A whole new game from one: `/godotkit:game-build`.
+
 If the riskiest question is really technical (can the phone run it?), say so and test that instead.
 
 ## 2. Build

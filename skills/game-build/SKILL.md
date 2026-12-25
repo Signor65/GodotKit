@@ -16,12 +16,15 @@ Read a reference only when the task touches it:
 | Task | Read |
 | :- | :- |
 | New project | `${CLAUDE_SKILL_DIR}/references/new-project.md` |
+| A new game or a large part of one from a brief or design document, or a project with `docs/brief.md` and `docs/handover.md` | `${CLAUDE_SKILL_DIR}/references/phases.md`, first |
 | Scene structure, state ownership, signals, resources, GDScript or 4.8 pitfalls, an engine call to look up, using the language server | `${CLAUDE_SKILL_DIR}/references/godot.md` |
 | Grids, falling material, timestep, determinism, threads, native code | `${CLAUDE_SKILL_DIR}/references/simulation.md` |
 | Touch input, screen sizes, app lifecycle, back button, saves | `${CLAUDE_SKILL_DIR}/references/mobile.md` |
 
 ## Work in proportion
 Tweak: find the value, change it, run the check, report. Skip the rest of this list.
+
+A new game from a document: one phase, then **stop for the user to play it** (`phases.md`), also when the document or prompt says to go on to the end. Their first look decides whether the rest is worth building.
 
 Feature or fix:
 1. Read the code that owns the behaviour and any design note about it.

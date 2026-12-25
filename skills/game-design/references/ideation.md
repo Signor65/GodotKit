@@ -1,4 +1,4 @@
-# Ideation and concept critique
+# Ideation
 
 ## Diverge first
 Start each concept from a different source, so they aren't reskins of one idea:

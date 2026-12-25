@@ -1,7 +1,7 @@
 ---
 name: game-design
-description: "Design and balance a small Godot game: ideas, mechanics, rules, scoring, difficulty, progression, power-ups. Use when the user wants ideas, asks whether something is fun, fair or worth adding, or says after playing that the game is too easy, too hard, boring, confusing or that a mechanic doesn't belong. For deciding what the game should do; once that is decided, game-build makes it."
-argument-hint: "[ideate|concept|loop|mechanics|balance|progression|full|critique] [idea or question]"
+description: "Design and balance a small Godot game: ideas, mechanics, rules, scoring, difficulty, progression, power-ups. Use when the user wants ideas, asks whether something is fun, fair or worth adding, or says after playing that the game is too easy, too hard, boring, confusing or that a mechanic doesn't belong. For deciding what the game should do; once that is decided, game-build makes it. Not for a verdict on a whole idea, brief or build; that is game-critic."
+argument-hint: "[ideate|concept|loop|mechanics|balance|progression|full] [idea or question]"
 ---
 
 # Game design
@@ -16,7 +16,8 @@ name a mode; otherwise infer it. Read only the reference the mode needs.
 | ideate, concept | New concepts, combining or expanding ideas | `${CLAUDE_SKILL_DIR}/references/ideation.md` |
 | loop, mechanics, progression, full | Turning an idea into rules someone can build | `${CLAUDE_SKILL_DIR}/references/systems.md` |
 | balance | Numbers, scoring, difficulty, dominant strategies | `${CLAUDE_SKILL_DIR}/references/balance.md` |
-| critique | Finding the weaknesses in an idea or an existing game | `${CLAUDE_SKILL_DIR}/references/ideation.md` for a concept, `systems.md` beside it for a game or mechanic |
+
+A verdict on a whole idea, brief or playable: `/godotkit:game-critic`.
 
 ## Rules
 - If the project has a design doc or code for the mechanic, read that first. The code is what the game
@@ -27,7 +28,8 @@ name a mode; otherwise infer it. Read only the reference the mode needs.
 - Prefer one deep rule to three shallow ones. Every rule must pay for its explanation on a small screen.
 - Don't demand a full design before a prototype. When the open question is "does this feel good?",
   the answer is the smallest build that shows it.
-- Answer in chat. Create or update `docs/design.md` only for `full`, when asked, or when it already
+- `docs/brief.md`, if the game has one, is its only design document and the user's own: propose changes to it, and don't start a `docs/design.md`.
+- Otherwise answer in chat. Create or update `docs/design.md` only for `full`, when asked, or when it already
   exists and a decision changed.
 - Work by reasoning and arithmetic. Write and run a simulation only in `balance` mode or when asked. In other
   modes, name the question a simulation could settle and offer it. Don't open the editor or the MCP tools for a design question.

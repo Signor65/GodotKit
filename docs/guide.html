@@ -96,7 +96,8 @@ small{font-size:14px;color:var(--soft)}
 <table class="stack">
 <thead><tr><th>You want to</th><th>Skill</th><th>You get</th></tr></thead>
 <tbody>
-<tr><td>Find or judge an idea</td><td><code>/godotkit:game-design</code></td><td>Concepts, rules, balance arithmetic, honest critique. No code.</td></tr>
+<tr><td>Find an idea, settle the rules</td><td><code>/godotkit:game-design</code></td><td>Concepts, rules, balance arithmetic. No code.</td></tr>
+<tr><td>Hear what is wrong with it</td><td><code>/godotkit:game-critic</code></td><td>Build, rework or replace, with the reason, alternatives and questions. Then it stops.</td></tr>
 <tr><td>Find out if it's fun</td><td><code>/godotkit:game-prototype</code></td><td>A rough playable that answers one question, with a rule for when to stop.</td></tr>
 <tr><td>Build or fix it properly</td><td><code>/godotkit:game-build</code></td><td>The smallest solid change, checked, with a test where rules could break.</td></tr>
 <tr><td>Make it look and feel good</td><td><code>/godotkit:game-polish</code></td><td>Changes based on real screenshots, with values you can tune.</td></tr>
@@ -122,7 +123,7 @@ small{font-size:14px;color:var(--soft)}
 <li><h3>Widen</h3><p>Give a constraint, not a genre. You get a few concepts that differ in what the thumb does, and one recommendation.</p>
 <div class="pr"><pre>/godotkit:game-design ideate one-handed games about pouring, two-minute runs, no text</pre></div></li>
 <li><h3>Attack your favourite</h3><p>Ask for weaknesses before you get attached. Look for an answer to "what makes it boring, and when?"</p>
-<div class="pr"><pre>/godotkit:game-design critique falling pieces that crumble into sand; a colour clears when it spans wall to wall</pre></div></li>
+<div class="pr"><pre>/godotkit:game-critic idea falling pieces that crumble into sand; a colour clears when it spans wall to wall</pre></div></li>
 <li><h3>Write the bet</h3><p>One claim that could be false, what to watch for, and what result means stop. Set that before you play.</p>
 <div class="pr"><pre>/godotkit:game-prototype plan watching a wall-to-wall colour vanish is satisfying enough to replay</pre></div></li>
 <li><h3>Build it rough</h3><p>One scene in <code>prototypes/</code>, instant restart, values you can change while it runs, one feedback cue. No menus, saves or tests.</p>
@@ -132,7 +133,9 @@ small{font-size:14px;color:var(--soft)}
 <li><h3>Decide</h3><p>Play cold the next day, one-handed, sound off. Then keep, change one thing, or drop it. Claude can't tell you it's fun.</p>
 <div class="pr"><pre>/godotkit:game-prototype evaluate I restarted six times unprompted, but lost track of the colours when the board filled up</pre></div></li>
 </ol>
-<p style="margin-top:28px"><b>Keeping an idea?</b> Ask what to rewrite and what to keep, then move the rules into the real game with <code>game-build</code>. Prototypes are excluded from Android builds, so they can stay in the project.</p>
+<p style="margin-top:28px"><b>A whole game from a design document?</b> Put it in <code>docs/brief.md</code> and have it reviewed first. Then Claude builds one phase and stops for you to play, even if the document says to go on.</p>
+<div class="pr wide"><pre>Review docs/brief.md revision 1.</pre></div>
+<p><b>Keeping an idea?</b> Ask what to rewrite and what to keep, then move the rules into the real game with <code>game-build</code>. Prototypes are excluded from Android builds, so they can stay in the project.</p>
 </section>
 
 <section class="band" id="mechanics">

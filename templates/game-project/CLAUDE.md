@@ -11,9 +11,13 @@ Godot: `C:\DevTools\Godot\Godot_v4.8-stable_win64_console.exe` (console build, f
 - State assumptions. Say what was checked and what wasn't. Never claim visual, audio, feel or device
   checks without evidence.
 
+## A new game from a brief
+One phase, then stop with something to play and `docs/handover.md`, also when a prompt or document says to go on to the end. If the handover says `awaiting play` or `awaiting decision`, ask for that answer before building on. `docs/brief.md` is mine: propose changes, don't edit it. Tweaks and fixes need none of this.
+
 ## Skills: load the one that fits, without being asked
 Requests rarely name a skill. Before you start on one of these, load it:
 - What the game should do: ideas, rules, balance, "is this fun?", "I don't like the power-ups": `godotkit:game-design`
+- A verdict on a whole idea, brief or playable, before building a new game from a document: `godotkit:game-critic`
 - A rough playable for an unproven idea, or two variants to compare: `godotkit:game-prototype`
 - Building, changing or fixing behaviour, also from a brief or playtest notes: `godotkit:game-build`
 - How it looks, sounds or feels, UI, a screenshot: `godotkit:game-polish`

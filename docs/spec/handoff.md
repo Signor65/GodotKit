@@ -46,6 +46,8 @@
 - 2.8.0: a second source of Blender's types, `blender-python-stubs`, on request (`Setup -Stubs`), and the kit's own Python without errors in Pyright. `plugins/gdscript` didn't change.
 - 2.9.0: an eighth skill, `game-puzzle`, for exact questions about a game's rules. No script, hook or server; an example solver in standard-library Python under `skills/game-puzzle/examples`, a Godot test that compares a game's
   own rules with a trace of it, and `tests/puzzle.ps1`. `tests/new-game.ps1` now fails if a skill is missing in the games' `CLAUDE.md`, the README or the guide. `plugins/gdscript` didn't change.
+- 2.10.0: a ninth skill, `game-critic`, and phases for a new game from a brief (`game-build/references/phases.md`). Three games built in one go from detailed briefs were correct and good to look at; two weren't fun, and what was wrong could be read in the briefs. So a
+  verdict comes first, and each phase ends with a stop for a person, which no prompt written beforehand lifts. The files in `docs/` are the interface to whoever writes the brief. It replaces `game-design critique`. No script or hook: whether the stop holds rests on the skill and the games' `CLAUDE.md`.
 
 ## Blender's types: what was looked at
 `blender-python-stubs` 5.3.0.3 (Autour de Minuit, MIT, generated, "coded with assistance of AI"), wheel SHA-256 `8709c9e0650d9ed7a6663cb3f8f4e8421b8686e1d6c19410fe7bc6b452b39160`, the same as published: 65 `.pyi` files, `py.typed` and metadata, no code. Needs Python 3.13 or newer. Errors of Pyright 1.1.414, all with `pythonVersion` 3.13:

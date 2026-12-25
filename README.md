@@ -1,7 +1,7 @@
 # GodotKit
 
-Eight Claude Code skills for making small Godot games alone, Android first, with scripts that let Claude check its own work.
-No subagents, hooks or required workflow. Ask in plain words: the skills add domain knowledge and start by themselves
+Nine Claude Code skills for making small Godot games alone, Android first, with scripts that let Claude check its own work.
+No hooks and no required workflow, with one exception: [a new game from a brief](#a-new-game-from-a-brief) stops after each phase for you to play. Ask in plain words: the skills add domain knowledge and start by themselves
 when a request fits. A connection to the open Godot editor ([Hi-Godot MCP](https://github.com/hi-godot/godot-ai)) is optional, per game, and so are [tools inside the running game](#in-game-tools-optional), [code intelligence](#code-intelligence-optional) and [Blender](#blender-assets-optional).
 
 ## Set up this PC (once)
@@ -57,7 +57,7 @@ If an extra fails, the game is still complete, and the command to repeat only th
 Then:
 1. Write the one-sentence pitch at the top of `CLAUDE.md`.
 2. In Godot's Project Manager: Import, and choose the folder.
-3. Run `claude` in the folder. Type `/godotkit:` to see the eight skills. With `-Editor`, `/mcp` should list `godot-ai` as connected.
+3. Run `claude` in the folder. Type `/godotkit:` to see the nine skills. With `-Editor`, `/mcp` should list `godot-ai` as connected.
 4. Try the phone build: `pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/android-test.ps1" -Project . -Avd <emulator>`. `emulator -list-avds` in the SDK's `emulator` folder shows the names.
 5. First commit, including `*.uid`, `*.import` and, if you used it, `addons/godot_ai`. For GitHub: `gh repo create <name> --private --source . --push`.
 
@@ -85,7 +85,8 @@ Ask in plain words: Claude loads the skill that fits, and verifies finished chan
 
 | You want to | Do this | Then |
 | :- | :- | :- |
-| Find an idea | `game-design ideate <theme or constraint>`, then `critique` the favourite | Pick the riskiest question, not the longest plan |
+| Find an idea | `game-design ideate <theme or constraint>`, then `game-critic idea` on the favourite | Pick the riskiest question, not the longest plan |
+| Judge a brief before it is built | `game-critic brief` in a new session | Answer its questions. It stops there, also when the verdict is "build" |
 | Test an idea | `game-prototype build <one claim>`; `compare` for two variants | Play it yourself against the stop rule. Keep, change or drop it |
 | Add a mechanic | Plain words, or `game-build feature <behaviour, edge cases>` | Ask for rules in a plain class with a seed, and a test |
 | Tune | "Change gravity to 950", or edit the `@export` value in the Inspector | `game-design balance` when numbers interact |
@@ -102,6 +103,18 @@ Ask in plain words: Claude loads the skill that fits, and verifies finished chan
 | Release | `game-release doctor`, `readiness`, `release` | You enter passwords and upload |
 
 A good rhythm: one question or feature per session, `/clear` between unrelated jobs, commit when it works, and play on a real phone at least once a week.
+
+## A new game from a brief
+
+Write the brief wherever you like, also with another assistant, and put it in the game as `docs/brief.md`, with a revision number. `docs/concept.png` and `docs/levels.json` are optional.
+
+1. **Review**, in a new session: "Review docs/brief.md revision 1." You get build, rework or replace, the reason, alternatives and questions, saved as `docs/review.md`. Nothing is built.
+2. **One phase**, in a new session: "Build the experiment in docs/brief.md revision 2." It ends with something to play and `docs/handover.md`, which says `awaiting play`. A prompt that says "don't stop" doesn't change that.
+3. **Play it**, best also with somebody who has never heard of it. Put what happened into `docs/playtests/`, one note per session, or tell Claude.
+4. **Decide**: change the brief, go on to the next phase, or drop it. Then a new session again.
+
+Claude never edits the brief; it proposes changes in the handover. Features and fixes in a game you already play work as before, without any of this. Games made before 2.10.0 need the section "A new game from a brief" and the line of
+`game-critic` from `templates/game-project/CLAUDE.md` in their own `CLAUDE.md`.
 
 ## Connect the open editor (optional)
 
@@ -304,7 +317,8 @@ The first word can be a mode; leave it out and Claude infers it. Each mode loads
 
 | Skill | Modes | Starts by itself for |
 | :- | :- | :- |
-| `game-design` | ideate, concept, loop, mechanics, balance, progression, full, critique | Ideas, rules, balance, whether something is fun |
+| `game-design` | ideate, concept, loop, mechanics, balance, progression, full | Ideas, rules, balance, whether something is fun |
+| `game-critic` | idea, brief, playable | A verdict on a whole idea, brief or build, before a new game is built |
 | `game-prototype` | plan, build, compare, evaluate | Unproven ideas, "what if", comparing variants |
 | `game-build` | new, feature, debug, refactor | Building, changing or fixing behaviour, a brief, playtest notes |
 | `game-polish` | art, ui, critique, feel, audio | How it looks, sounds and feels, screenshots |
@@ -319,6 +333,7 @@ Changing one known value or a line of text loads none. The skill list in a game'
 ```
 /godotkit:game-design ideate one-handed puzzle games about granular material
 /godotkit:game-design balance is the x5 combo cap too strong?
+/godotkit:game-critic brief docs/brief.md
 /godotkit:game-prototype plan is pouring sand satisfying by itself?
 /godotkit:game-prototype compare chain scoring against flat scoring
 /godotkit:game-build feature add a double jump
