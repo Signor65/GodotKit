@@ -8,7 +8,7 @@ Take the lesson, not the surface. "Like Balatro" isn't a design.
 - **Portal**: two linked holes. Each room teaches one thing safely, then asks for it under pressure.
 - **Monument Valley**: turn impossible buildings. Gentle, short and beautiful; the wonder is the goal, not the difficulty.
 - **Stephen's Sausage Roll, Patrick's Parabox**: strict, small rule sets whose consequences are the content. No filler levels.
-- **Into the Breach**: turns on a tiny board with all enemy moves shown. Nothing hidden, still a dilemma each turn. Also strategy.
+- **Into the Breach**: turns on a tiny board with all enemy attacks shown. Nothing hidden, still a dilemma each turn. Also strategy.
 - **Return of the Obra Dinn**: deduce fates. Confirms answers in groups of three, which kills guessing.
 - **The Case of the Golden Idol**: fill in the story from clues. Tells you when you are close, without telling where.
 - **Threes, 2048**: slide and merge. Understood in seconds. The copy spread wider, the original goes deeper.

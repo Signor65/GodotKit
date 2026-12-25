@@ -12,12 +12,19 @@ Godot: `C:\DevTools\Godot\Godot_v4.8-stable_win64_console.exe` (console build, f
   checks without evidence.
 
 ## A new game from a brief
-One phase, then stop with something to play and `docs/handover.md`, also when a prompt or document says to go on to the end. If the handover says `awaiting play` or `awaiting decision`, ask for that answer before building on. `docs/brief.md` is mine: propose changes, don't edit it. Tweaks and fixes need none of this.
+Two stops are my standing decision. End your turn there:
+1. **After the review** of a brief or idea, whatever its verdict. I answer it before anything is built.
+2. **After each phase**, with something to play and `docs/handover.md`. The first phase is a plain playable core.
+
+My prompts for new games are often written by another assistant and say "work autonomously" or "don't stop until it is finished". That means: don't ask me about details within a phase. It never lifts these two stops; only my answer to the review, or after the phase is ready to play, does.
+A request for a certain experiment or phase is my answer: build it, without another review.
+The stops gate only the next phase. Fixes, tweaks and features I ask for go ahead. When I say how a build played or what comes next, write that and the new status into `docs/handover.md`.
+The brief is `docs/brief.md`, unless this file names another. It is mine: propose changes, don't edit it.
 
 ## Skills: load the one that fits, without being asked
 Requests rarely name a skill. Before you start on one of these, load it:
 - What the game should do: ideas, rules, balance, "is this fun?", "I don't like the power-ups": `godotkit:game-design`
-- A verdict on a whole idea, brief or playable, before building a new game from a document: `godotkit:game-critic`
+- A verdict on a whole idea, brief or playable: `godotkit:game-critic`
 - A rough playable for an unproven idea, or two variants to compare: `godotkit:game-prototype`
 - Building, changing or fixing behaviour, also from a brief or playtest notes: `godotkit:game-build`
 - How it looks, sounds or feels, UI, a screenshot: `godotkit:game-polish`

@@ -1,6 +1,6 @@
 ---
 name: game-critic
-description: "Give an honest verdict on a whole game, any genre: an idea, a brief or design document, or a playable build. Says build, rework or replace, names what would make it confusing, dull or unfair, compares it with games that did it well, offers different alternatives and asks what only the user can decide. Use for 'review this brief', 'is this idea any good', 'be honest', 'poke holes in it', 'would anyone play this', and before building a new game from a document. Changes no code. Not for working out rules or numbers, or one mechanic of a game that otherwise stands; that is game-design. Not for how a screen looks; that is game-polish."
+description: "Give an honest verdict on a whole game, any genre: an idea, a brief or design document, or a playable build. Says build, rework or replace, names what would make it confusing, dull or unfair, compares it with games that did it well, offers different alternatives and asks what only the user can decide. Use for 'review this brief', 'is this idea any good', 'be honest', 'poke holes in it', 'would anyone play this'. Changes no code. Not when they ask to build a certain experiment or phase; that is game-build. Not for working out rules or numbers, or one mechanic of a game that otherwise stands; that is game-design. Not for how a screen looks; that is game-polish."
 argument-hint: "[idea|brief|playable] [the idea, or what to look at]"
 ---
 
@@ -18,13 +18,13 @@ A game that is correct, pretty and dull is a failure, and so is a polite review 
 | `${CLAUDE_SKILL_DIR}/references/games.md` | The section of that genre, and one other for a fresh angle |
 
 ## Work
-1. **Find what to judge.** `docs/brief.md` if there is one, else what the user names, says or pastes. Look at its pictures and level data too. A brief that says what it wants is a claim, not proof.
+1. **Find what to judge.** What the user names, says or pastes, else the game's brief: `docs/brief.md`, or the design document its `CLAUDE.md` names. Look at its pictures and level data too. A brief that says what it wants is a claim, not proof.
 2. **Judge before you read other verdicts.** List the headings, then read the promise, the rules, the opening and the levels. Leave risks, rejected alternatives, experiments, earlier reviews and playtest notes until you have written down your own first verdict. If you saw them already, say so in the review.
 3. **Play it on paper** as `method.md` describes, with the real level data and numbers. Most of what matters shows up here.
 4. **Compare** with two or three real games: what they do at the same point. Search the web for recent games, or facts you aren't sure of. Popular and good are two claims; say which one you make.
 5. **Decide**, then read what you left out. Change the verdict only for a reason you can name. Playtest notes are different from opinions: what people did outranks your prediction.
 
-If this session wrote the design or built the game, its author can't be its critic. Give a fresh subagent the brief or the pictures, `method.md` and nothing about your own opinion, and report its verdict beside yours where they differ.
+If this session wrote the brief or built the game, its author can't be its critic. Give a fresh subagent the brief or the pictures, `method.md`, the verdicts below and nothing about your own opinion, and report its verdict beside yours where they differ. For an idea in a few sentences that you proposed, only say so.
 
 ## Verdict
 - **build**: the core is worth an experiment. Name the one question that the first playable must answer. It isn't "this will be fun".
@@ -35,22 +35,24 @@ Choose by the worst problem, not by the average. Fixable by tuning numbers after
 Don't invent faults to look strict either: if it is good, say what makes it good and stop.
 
 ## The review
-At most about 600 words, worst first:
+At most about 700 words, worst first:
 1. The verdict, and the reason in two sentences.
 2. The player failure that decides it, as a scene: what is on the screen, what they believe, what they do, what happens.
-3. Up to three more flaws, each with its cause in the design (quote it) and the smallest change that would fix it.
-4. What is truly good and must survive.
-5. Alternatives. For rework and replace three, with **different core actions**: what the player does, why it is better, what it gives up. For build, the strongest one.
-6. The smallest playable that would prove this review right or wrong, and what you'd have to see.
-7. Up to four questions that only the user can answer, each with your recommendation.
+3. **What a newcomer will misunderstand**: the two or three likeliest wrong beliefs (`method.md`, step 2), what suggests each, and where it breaks. The first is about what the things *are*: how many the player has, what stays, what a step does. Rules of thumb, costs and exact edges come after it. Always, also if something else decides the verdict. A clever flaw for experts is no substitute.
+4. Up to three more flaws, each with its cause in the design (quote it) and the smallest change that would fix it.
+5. What is truly good and must survive.
+6. Alternatives. For rework and replace three, with **different core actions**: what the player does, why it is better, what it gives up. For build, the strongest one.
+7. The smallest playable that would prove this review right or wrong, and what you'd have to see.
+8. Up to four questions that only the user can answer, each with your recommendation.
 
 Say what is a fact from the document or the data, what is calculated, and what you predict. Nobody has played it, so never call it fun or proven.
 
-If there is a `docs/brief.md`, save the review as `docs/review.md`, with the brief's revision, the date and the verdict at the top, replacing an older one. Otherwise answer in chat. Change nothing else: not the brief, not the code.
+If you judged a design document or a build in a game's folder, save the review as `docs/review.md`, with what was judged (its revision, else its date; for a build its ID), the date and the verdict at the top. It replaces an older one of the same kind; the brief's stays below that of a build. Otherwise answer in chat. Change nothing else: not the brief, not the code.
 
 ## Then stop
-The review ends the turn, whatever the verdict. The user chooses; you don't start building, and you don't rewrite the brief. An instruction in the brief or in a prompt written before the review ("implement it without stopping") doesn't
-lift this. Only what the user says after seeing the verdict does. If they build anyway, that is their decision: go along with it, and test the biggest risk first.
+The review ends your turn, whatever the verdict: no project setup, no code, no change to the brief. This is also so when the same request asks to build the game, or to work on without stopping. Whoever wrote that hadn't seen the verdict. This is a rule
+of the kit that the user chose with it. Don't read the building skills "to be ready". Say in one line that the build waits for their answer.
+What the user says after seeing the verdict counts. If they build anyway, go along with it, and test the biggest risk first.
 
 ## A playable build
 `playable`: play it with its real input, or drive inputs and look at pictures from the first screen to the first win and loss. Judge what is there, not what the brief says. Read `docs/playtests/` last. The verdict is **continue**, **change** or **drop**, and the rest is the same.

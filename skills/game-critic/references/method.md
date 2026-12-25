@@ -6,7 +6,15 @@ Then count what the player has to understand before the first choice makes sense
 
 ## 2. The first minute, as a stranger
 You know nothing but what is on the screen. Go through 0-10 s, 10-30 s and 30-60 s: what do I see, what do I think this is, what do I do, what answers me?
-Take the most natural wrong theory seriously. Shapes carry meaning: a row of boxes looks like slots to fill, a tick looks like "done", a counter that drops looks like ammunition, a timer means hurry.
+Then look for wrong beliefs about the basics, before any about strategy. For the things on the screen and the main action, ask what a stranger would answer from the looks alone, and compare with the true model:
+- **How many** do I have, and does it come back? Is this one thing that I move, or do I place a new one each time?
+- **What stays** when the turn, the hour or the level goes on, and what is reset or carried over?
+- **When** does it happen: at once, on confirm, at the end, while I think?
+- **What does that counter count**, and what does running out do?
+- **What ends it**, and whose fault does it look like?
+- **What do the special words** mean to somebody who hasn't read the brief?
+Where the game goes in steps (turns, hours, waves, rooms) and shows them side by side, always play one newcomer through who believes that every step wants something new from them, and one who believes that everything carries over. Which levels let them keep that belief, and what do they say when it breaks?
+Every answer that differs is a likely misreading. Take the most natural wrong theory seriously. Shapes carry meaning: a row of boxes looks like slots to fill, a tick looks like "done", a counter that drops looks like ammunition, a timer means hurry.
 
 ## 3. Which wrong rule wins the early levels?
 For each of the first levels, or the first minutes of a run, with the real data: write the actual solution or best play next to two or three **wrong rules** a newcomer could have ("one per slot", "always the nearest", "spam it", "wait").

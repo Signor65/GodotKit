@@ -1,26 +1,28 @@
 # A new game from a brief, in phases
 
-For a new game, or a large part of one, that starts from a design document, usually `docs/brief.md`. Features, fixes and tweaks in a game that is already being played don't need this.
+For a new game, or a large part of one, that starts from a design document, the brief: `docs/brief.md`, or the design document that the user or the game's `CLAUDE.md` names, such as `docs/<Game>.md`.
+It gates only the next phase. Fixes, tweaks and features that the user asks for by themselves go ahead as always, also while a phase waits to be played.
 
 ## Files
 | File | Whose | What |
 | :- | :- | :- |
-| `docs/brief.md` | The user's, often written with another assistant | The one current design, with a revision. Don't edit it; propose changes in the handover. With a brief there is no `docs/design.md` |
+| The brief | The user's, often written with another assistant | The one current design, with a revision, else its date. Don't edit it; propose changes in the handover. With a brief there is no `docs/design.md` |
 | `docs/concept.png`, `docs/levels.json` | The user's | Optional: the look, and exact data. The brief says what they decide |
-| `docs/review.md` | `game-critic` | The verdict on one revision |
+| `docs/review.md` | `game-critic` | The verdict on one revision of the brief, or on a build |
 | `docs/handover.md` | Yours | What is built, and what it waits for |
 | `docs/playtests/<session>.md` | The user's, or written down for them | What people did and said, with build and revision |
 
 If they contradict each other on platform, scope or revision, ask before the work that depends on it. A playtest note outranks the brief about what happened; the user decides what follows from it. A note about another build is history, not a verdict on this one.
 
 ## Before you build
-1. Read the handover's status first. If it says `awaiting play` or `awaiting decision` and the user hasn't answered that, in this session or in a playtest note with a decision, say what is waited for and stop.
-2. No `docs/review.md` for this revision: offer `/godotkit:game-critic` before the first phase, unless the user has said to build. A verdict of rework or replace, and no word from the user since: stop and put its questions to them.
+1. Read the handover's status. At `awaiting play` or `awaiting decision`, look for the user's answer: what they say now, a decision in a playtest note, or a request that names the next phase or a change to this build. Any of these is enough: write it and the new status into the handover and go on.
+   A general order to build the whole game isn't an answer. Then say what is waited for, ask once, and stop.
+2. No `docs/review.md` for this revision, before the first phase: offer `/godotkit:game-critic` in one line, and go on if the user asked to build. If a review is asked for as well, it comes first and ends the turn. The last verdict is rework, replace, change or drop, and the user hasn't reacted to it, with a new revision, an answer or a request for a certain experiment: stop and put its questions to them.
 3. Build one phase: the one the user asked for, else the brief's current experiment. The user asking for it is the approval; note it in the handover. A brief that lists later phases doesn't approve them.
 
 ## The first phase
 The smallest thing that answers the brief's question, played with the real input: one round, start to end, with a quick restart. Plain shapes, but whatever the question depends on is in: a game about touch needs its response, one about sound its sound. Leave out other modes, more
-levels, menus and final art. No Blender models yet. Tuning values where the user can reach them.
+levels, menus and final art. Blender models only if the question depends on them. Tuning values where the user can reach them.
 The rules may be written properly from the start, with a test, since they stay.
 
 Play it before you hand it over, with real input from the first screen to a win and a loss, and look at the pictures as someone who knows nothing. If the review or the brief names a likely misreading, look for exactly that. Fix what is unclear; don't start on beauty.
@@ -29,14 +31,16 @@ Play it before you hand it over, with real input from the first screen to a win 
 Content, then look, sound and interface, then the release candidate, or as the brief says. One phase, one session: the files carry what matters, and a fresh session costs less and is less attached to what it built. Where performance decides the feel, measure on the target phone in the first phase that can show it, and before adding expensive effects.
 
 ## Then stop
-Every phase ends with a build to play, `docs/handover.md` and the end of your turn. This holds although a prompt, brief or plan written beforehand says to go on without stopping: whether it is clear and fun can only be found by a person, and everything built on a wrong answer is lost. Say in one line that you stopped for this. Only the user, knowing that this phase is ready to play, can skip it.
+Every phase ends with a build to play, `docs/handover.md` and the end of your turn. This is the user's standing decision, and it holds although their prompt, the brief or a plan written beforehand says to go on without stopping: whether it is clear and fun can only be found by a person, and everything built on a wrong answer is lost. Say in one line that you stopped for this. Only the user, knowing that this phase is ready to play, can skip it.
+
+When they answer, whichever skill is in use by then, write the answer and the new status into the handover at once: the next session knows only the files.
 
 `docs/handover.md`, at most a page, rewritten each time. If a file of that name already holds something else, put this on top and keep the rest:
 
 ```markdown
 # Handover
-Status: awaiting play | awaiting decision | in work | blocked
-Build <id or commit>, brief revision <n>, phase <name>, <date>. Approved by the user: <what, when>
+Status: awaiting play | awaiting decision | in work | blocked | done (nothing waits)
+Build B<n, one more at each handover> (<commit, if it is committed>), brief revision <n>, phase <name>, <date>. Approved by the user: <what, when>
 ## Play it
 Command or APK, controls, how long a round takes
 ## Watch for

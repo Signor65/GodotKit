@@ -113,7 +113,7 @@ Write the brief wherever you like, also with another assistant, and put it in th
 3. **Play it**, best also with somebody who has never heard of it. Put what happened into `docs/playtests/`, one note per session, or tell Claude.
 4. **Decide**: change the brief, go on to the next phase, or drop it. Then a new session again.
 
-Claude never edits the brief; it proposes changes in the handover. Features and fixes in a game you already play work as before, without any of this. Games made before 2.10.0 need the section "A new game from a brief" and the line of
+Claude never edits the brief; it proposes changes in the handover. Fixes, tweaks and features you ask for work as before, also while a phase waits for you. If the design has another name, such as `docs/MyGame.md`, name it in the game's `CLAUDE.md`. Games made before 2.10.0 need the section "A new game from a brief" and the line of
 `game-critic` from `templates/game-project/CLAUDE.md` in their own `CLAUDE.md`.
 
 ## Connect the open editor (optional)

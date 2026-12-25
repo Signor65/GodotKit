@@ -28,7 +28,7 @@ A verdict on a whole idea, brief or playable: `/godotkit:game-critic`.
 - Prefer one deep rule to three shallow ones. Every rule must pay for its explanation on a small screen.
 - Don't demand a full design before a prototype. When the open question is "does this feel good?",
   the answer is the smallest build that shows it.
-- `docs/brief.md`, if the game has one, is its only design document and the user's own: propose changes to it, and don't start a `docs/design.md`.
+- A brief (`docs/brief.md`, or a design document that the game's `CLAUDE.md` names as such) is the only design and the user's own: propose changes to it, and don't start a `docs/design.md`. If `docs/handover.md` is `awaiting play` and the user tells how it went, write their answer and the new status there.
 - Otherwise answer in chat. Create or update `docs/design.md` only for `full`, when asked, or when it already
   exists and a decision changed.
 - Work by reasoning and arithmetic. Write and run a simulation only in `balance` mode or when asked. In other
