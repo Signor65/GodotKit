@@ -93,22 +93,18 @@ function Get-AbiMismatch([string[]]$Has, [string[]]$Device) {
 	return "the APK has $($Has -join ', '), the device takes $($Device -join ' or '). Turn on architectures/$($Device[0]) in the preset$(if ($Device[0] -like 'x86*') { ', which a PC emulator needs' })."
 }
 # adb install -r, which keeps the app's data. ok, or error; lost says that it is the connection's and not the APK's, again that it took a second try.
-# A refusal by the device is final. Everything else gets one more try, and is then the connection's, unless adb gives a reason that is about neither it nor Android.
+# Only 'Failure [...]' is final at once. Everything else gets one more try, and is then reported in the words of Android or of adb.
 function Install-Apk([string]$File) {
 	for ($try = 1; ; $try++) {
 		$answer = Invoke-Adb @('install', '-r', $File) 120
 		if ($answer -match '(?m)^Success') { return [pscustomobject]@{ ok = $true; error = ''; lost = $false; again = $try -gt 1 } }
-		$lines = @($answer -split '\r?\n' | ForEach-Object Trim | Where-Object { $_ })
-		$why = if ($answer -match 'failed to install .*\.apk:\s*(\S.*)') { $Matches[1].Trim() } else { '' }
-		# An exception is in the same line or in the next one, and then come the places. Older versions of Android don't name the command
-		$thrown = $answer -match "Exception occurred while executing(?: '[^']*')?:\s*(\S.*)"
-		if ($thrown) { $why = $Matches[1].Trim() }
-		# The connection's, or Android's that went away or isn't up yet
-		$gone = if ($thrown) { 'Dead(Object|System)|null object reference|pipe|closed|EOF' } else { 'closed|not found|no devices|offline|authori|daemon|protocol|connect|pipe|EOF|timed? ?out|reset|service' }
-		$passing = -not $why -or $why -match $gone
-		$refused = if ($answer -match 'Failure \[|INSTALL_') { @($lines -match 'Failure \[|INSTALL_')[0] } elseif ($thrown -and -not $passing) { "failed to install $(Split-Path $File -Leaf): $why" }
-		if ($refused) { return [pscustomobject]@{ ok = $false; error = $refused; lost = $false; again = $try -gt 1 } }
-		if ($try -eq 2) { return [pscustomobject]@{ ok = $false; error = $(if ($passing) { Format-DeviceError } else { "failed to install $(Split-Path $File -Leaf): $why" }); lost = $passing; again = $true } }
+		if ($answer -match '(?m)^.*(Failure \[|INSTALL_).*$') { return [pscustomobject]@{ ok = $false; error = $Matches[0].Trim(); lost = $false; again = $try -gt 1 } }
+		if ($try -eq 2) {
+			# An exception comes from Android, so the connection is there. It is in the same line or in the next one, and then come the places
+			if ($answer -match "Exception occurred while \w+(?: '[^']*')?:\s*(\S.*)") { $why = $Matches[1].Trim(); $lost = $why -match 'Dead(Object|System)Exception' }
+			else { $why = if ($answer -match 'failed to install .*\.apk:\s*(\S.*)') { $Matches[1].Trim() }; $lost = -not $why -or $why -match 'closed|not found|no devices|offline|authori|daemon|protocol|connect|pipe|EOF|timed? ?out|reset|service' }
+			return [pscustomobject]@{ ok = $false; error = $(if ($lost) { Format-DeviceError } else { "failed to install $(Split-Path $File -Leaf): $why" }); lost = $lost; again = $true }
+		}
 		$trouble = Get-DeviceTrouble
 		if ($trouble) { return [pscustomobject]@{ ok = $false; error = $trouble; lost = $true; again = $false } }
 	}
