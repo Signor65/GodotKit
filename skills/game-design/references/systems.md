@@ -4,8 +4,8 @@ Cover what matters for this game and skip the rest.
 
 ## Core
 - **Pillars**: two or three statements that can reject a feature. "Every drop matters" can; "fun and polished" can't.
-- **Audience and session**: who, where they play, and how long. Mobile often means 1 to 5 minutes, interrupted
-  at any time, often silent and one-handed.
+- **Audience and session**: who, where they play, and how long. On a phone often 1 to 5 minutes, interrupted
+  at any time, silent and one-handed. On a PC longer, seated, with sound, and next to other windows.
 - **Loop**: act, see the result, read the new state, decide. State how many seconds one pass takes.
 - **Rules**: exact enough to implement: triggers, order of resolution, ties, edges, what happens when two
   rules fire at once. Work through one concrete example on a small board or scene.
@@ -26,11 +26,11 @@ give a rest after each peak. Progression should add options, not only bigger num
 
 ## Onboarding and controls
 Teach by doing: a first situation where the right move is the natural one, then one new idea at a time. State
-each gesture, what happens on a mistake, and how to cancel. Specify behaviour for a finger sliding off a target.
+each input, what happens on a mistake, and how to cancel. Touch: what a finger sliding off a target does. Mouse, keyboard and controller: how each action is done with each of them, or that it isn't.
 
 ## Accessibility
 Never carry meaning by colour alone. Allow play without sound, without fast reactions where the design permits,
-with reduced motion, and with either hand.
+with reduced motion, and with either hand or remapped keys.
 
 ## Weakness pass
 Before finishing, look for: a dominant strategy, a stalling strategy, an unrecoverable state that takes long to

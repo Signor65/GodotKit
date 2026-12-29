@@ -11,7 +11,7 @@ Look at `sprite_preview.png`: the picture on light and on dark, and below it at 
 
 **Placing it.** The summary gives the pixel where the model's origin lands and the matching `offset` for a centred `Sprite2D`. With it, the node's position is the point on the ground.
 
-**Size.** Render at the largest size it is shown at on the phone, not far above: below half its size a 2D texture flickers and gets jagged edges, unless Mipmaps is on
+**Size.** Render at the largest size it is shown at on the target screen (a 4K monitor or a phone), not far above: below half its size a 2D texture flickers and gets jagged edges, unless Mipmaps is on
 in the Import dock and the node's filter uses them. Pixel art needs its own drawing; a shrunken render isn't pixel art.
 
 **Replacing one.** The rules in `export.md` hold for pictures too: another source, or a picture that someone retouched, is refused without `-Replace`.

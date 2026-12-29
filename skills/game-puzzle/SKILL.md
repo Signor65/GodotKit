@@ -6,16 +6,16 @@ argument-hint: "[model|solve|prove|generate|analyse|validate] [level, rules or q
 
 # Game puzzle
 
-Request: $ARGUMENTS
+Paths: `references/` is beside this file, and `<kit>` is the folder two levels above it, with `scripts/`, `templates/` and the other skills. `<godot>` is the console build that the game's `AGENTS.md` or `CLAUDE.md` names. `<gk> verify -Mode Quick` is `pwsh -NoProfile -File godotkit.ps1 verify -Mode Quick` in the game's folder: that picks the copy of GodotKit that the game works with. Only where there is no `godotkit.ps1`: `pwsh -NoProfile -File "<kit>/scripts/verify.ps1" -Project <dir> -Mode Quick`.
 
 Optional: most games need none of this. Infer the mode if none is named, and read only its reference.
 
 | Mode | Use for | Read |
 | :- | :- | :- |
-| model | Writing the rules down so that they can be searched | `${CLAUDE_SKILL_DIR}/references/model.md` |
-| solve, prove | A solution, the lowest cost, "impossible", "the only one" | `${CLAUDE_SKILL_DIR}/references/solve.md` |
-| generate, analyse, balance | Levels that meet a condition; traps, choices, slack | `${CLAUDE_SKILL_DIR}/references/generate.md` |
-| validate, regression | Replaying solutions and refused actions in the game's own rules | `${CLAUDE_SKILL_DIR}/references/validate.md` |
+| model | Writing the rules down so that they can be searched | `references/model.md` |
+| solve, prove | A solution, the lowest cost, "impossible", "the only one" | `references/solve.md` |
+| generate, analyse, balance | Levels that meet a condition; traps, choices, slack | `references/generate.md` |
+| validate, regression | Replaying solutions and refused actions in the game's own rules | `references/validate.md` |
 
 A shape puzzle, or any other where the order of the actions doesn't matter: "Orders, layouts, shapes" in `model.md`.
 
@@ -35,7 +35,7 @@ A shape puzzle, or any other where the order of the actions doesn't matter: "Ord
 - Keep each run to about a minute, unless the user agreed to more.
 - The example needs Python 3.9 or newer; nothing else in GodotKit does. If Python is missing, say that the example was skipped, don't install it, and write the search in GDScript as a test instead, or reason it out.
 
-Other skills: `/godotkit:game-design` decides what the rules should be, `/godotkit:game-build` changes the game, `/godotkit:game-verify` runs the engine, captures and tests.
+Other skills: `godotkit:game-design` decides what the rules should be, `godotkit:game-build` changes the game, `godotkit:game-verify` runs the engine, captures and tests.
 
 ## Done when
-The question has one answer: proved, refuted or unknown, with its scope and limits, and every solution shown was replayed. What wasn't checked, such as the real game or a phone, is named.
+The question has one answer: proved, refuted or unknown, with its scope and limits, and every solution shown was replayed. What wasn't checked, such as the real game or the device, is named.

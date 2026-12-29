@@ -12,31 +12,7 @@
 - Debug keystore: Godot makes one itself.
 
 ## Preset
-Easiest from the editor: Project > Export > Add > Android. If writing `export_presets.cfg` by hand, start small, let Godot fill in defaults, and leave out keystore fields:
-
-```ini
-[preset.0]
-
-name="Android"
-platform="Android"
-runnable=true
-export_filter="all_resources"
-include_filter=""
-exclude_filter="test/*, tests/*, addons/gut/*, addons/gdUnit4/*, addons/godot_ai/*, prototypes/*"
-export_path="builds/game-debug.apk"
-
-[preset.0.options]
-
-gradle_build/use_gradle_build=false
-architectures/armeabi-v7a=false
-architectures/arm64-v8a=true
-architectures/x86_64=false
-version/code=1
-version/name="0.1.0"
-package/unique_name="com.example.game"
-package/signed=true
-screen/immersive_mode=true
-```
+A new game has one named `Android`. For another, copy `<kit>/templates/platforms/android/export_preset.cfg` into `export_presets.cfg` (the next free number instead of 0) and set the package name, or use the editor: Project > Export > Add > Android. Let Godot fill in defaults, and leave out keystore fields.
 
 - Ask for the package name before a first public build; it can't change after publishing. A placeholder is fine for a debug build.
 - `project.godot` needs `rendering/textures/vram_compression/import_etc2_astc=true`.
@@ -44,10 +20,10 @@ screen/immersive_mode=true
 - Without a project icon (`config/icon`) the export logs an error.
 - Permissions: only what the game uses. Offline games don't need `INTERNET`. Haptics need `VIBRATE`.
 
-- Development addons: the godot-ai addon removes its `_mcp_game_helper` autoload from every export by itself, but its 342 files (1.6 MB) ship unless `addons/godot_ai/*` is excluded, as above. Excluding
+- Development addons: the godot-ai addon removes its `_mcp_game_helper` autoload from every export by itself, but its 342 files (1.6 MB) ship unless `addons/godot_ai/*` is excluded, as in that preset. Excluding
   the folder is safe: the game starts without errors. The addon must be present while exporting, or the autoload stays in and fails at start.
 
-- GodotKit's in-game tools (`addons/godotkit_devtools`) leave themselves and `res://devtools/` out of release exports; no filter is needed. Check the file: `pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/devtools.ps1" -Project <dir> -CheckPackage <file>`
+- GodotKit's in-game tools (`addons/godotkit_devtools`) leave themselves and `res://devtools/` out of release exports; no filter is needed. Check the file: `<gk> devtools -CheckPackage <file>`
   has to exit 0. For a debug build without them, give its preset the custom feature `no_devtools`.
 
 ## What is in the build
@@ -55,7 +31,7 @@ screen/immersive_mode=true
 `print` spam that aren't behind `OS.is_debug_build()`.
 
 ## Debug APK
-`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/android-test.ps1" -Project <dir> -Steps export` does the export and judges the result. Add `install,start` with `-Avd <name>` or `-Serial <serial>` to try it. By hand:
+`<gk> android-test -Steps export` does the export and judges the result. Add `install,start` with `-Avd <name>` or `-Serial <serial>` to try it. By hand:
 
 ```
 mkdir builds

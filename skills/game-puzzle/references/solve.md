@@ -49,7 +49,7 @@ State the **scope** (which levels, which rules, which budget) and **why the sear
 From any folder, in PowerShell. It needs Python 3.9 or newer, and nothing else. `py list` or `python --version` shows whether it is there. If `py list` shows none, don't start `python`: Windows' install manager may then download one.
 
 ```powershell
-$puzzle = "${CLAUDE_SKILL_DIR}/examples"     # without Claude: "$HOME/.claude/plugins/marketplaces/godotkit/skills/game-puzzle/examples"
+$puzzle = "<kit>/skills/game-puzzle/examples"
 python "$puzzle/staged_sockets.py" solve "$puzzle/fixtures/reference.json" --claim unique-optimum
 python "$puzzle/staged_sockets.py" solve "$puzzle/fixtures/reference.json" --claim unique-optimum --method enumerate     # the slow check
 python "$puzzle/staged_sockets.py" solve "$puzzle/fixtures/reference.json" --claim unique-within-budget --method enumerate --max-routes 1     # unknown

@@ -12,7 +12,7 @@ Choose two or three per session:
 - When does it get repetitive? Do they restart without being asked?
 
 ## Session
-Three to five people find most big problems. Ten minutes each, on a phone, in the hand they'd use. Give this and nothing else:
+Three to five people find most big problems. Ten minutes each, on the hardware it is made for: a phone in the hand they'd use, or a PC with the mouse, keyboard or controller they'd choose. Give this and nothing else:
 
 > "This is an early version. I'm testing the game, not you. Please play as you would at home and say what you're thinking. I can't answer questions until the end."
 
@@ -31,4 +31,4 @@ developers are kinder and more skilled than strangers.
 
 If the game has `addons/godotkit_devtools`, `play.ps1 -Scenario <id> -Seed <n> -Preset <name>` gives each player the same start, and F2 keeps what led to a strange moment. Close the panel before handing it over.
 
-For the user testing alone: play it cold the next day, one-handed, sound off, and write the first three annoyances before fixing anything.
+For the user testing alone: play it cold the next day, as a player would (a phone one-handed with the sound off, a PC game with the input you use least), and write the first three annoyances before fixing anything.

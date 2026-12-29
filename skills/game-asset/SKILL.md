@@ -6,22 +6,24 @@ argument-hint: "[doctor|create|inspect|export|verify|sprite|promote] [asset, fil
 
 # Game asset
 
-Request: $ARGUMENTS
+Paths: `references/` is beside this file, and `<kit>` is the folder two levels above it, with `scripts/`, `templates/` and the other skills. `<godot>` is the console build that the game's `AGENTS.md` or `CLAUDE.md` names. `<gk> verify -Mode Quick` is `pwsh -NoProfile -File godotkit.ps1 verify -Mode Quick` in the game's folder: that picks the copy of GodotKit that the game works with. Only where there is no `godotkit.ps1`: `pwsh -NoProfile -File "<kit>/scripts/verify.ps1" -Project <dir> -Mode Quick`.
 
-Optional: a game needs none of this, and drawn or procedural 2D art belongs in `/godotkit:game-polish art`. Blender runs in the
+**Platform first.** What the game is made for is in its `.gamekit.json`: the platforms, which one comes first, and the `input` of each. It counts over what `AGENTS.md` says, and the player has only the inputs listed there. No such file: `AGENTS.md`, else `<gk> doctor`. Still unclear: ask, never assume. Read only that platform's reference. With several platforms the first sets the design, and the others get only what they need; work that the user wants for one of the others is built and checked for that one, and changes nothing about the first.
+
+Optional: a game needs none of this, and drawn or procedural 2D art belongs in `godotkit:game-polish` (art). Blender runs in the
 background through one script, in batches: it builds, checks, measures and draws, and prints a summary with paths.
 
-`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/asset.ps1" -Mode <mode> ...`
+`<gk> asset -Mode <mode> ...`
 
 | Mode | Use for | Script | Read first |
 | :- | :- | :- | :- |
 | doctor | Is Blender there, and does it work? | `-Mode doctor` | |
-| create | A new model or variant | write a generator, then `-Mode inspect -Source x.py` | `${CLAUDE_SKILL_DIR}/references/create.md` |
-| inspect | Shape, shading, scale, Android cost of a .py, .blend or .glb | `-Mode inspect -Source <file>` | `${CLAUDE_SKILL_DIR}/references/inspect.md` |
-| export | Put a GLB in the game, or update one | `-Mode export -Source <file> -To <game>/assets/x.glb` | `${CLAUDE_SKILL_DIR}/references/export.md` |
-| verify | Did it arrive right, and how does it look in the game's camera? | `-Mode verify -Project <game> -Asset res://assets/x.glb` | `${CLAUDE_SKILL_DIR}/references/verify.md` |
-| sprite | A transparent PNG of a model | `-Mode sprite -Source <file>` | `${CLAUDE_SKILL_DIR}/references/sprite.md` |
-| promote | Finish a generated model by hand | `-Mode promote -Source <run>/model.blend -To <art>/x.blend` | "Whose file is it" in `${CLAUDE_SKILL_DIR}/references/export.md` |
+| create | A new model or variant | write a generator, then `-Mode inspect -Source x.py` | `references/create.md` |
+| inspect | Shape, shading, scale, cost of a .py, .blend or .glb | `-Mode inspect -Source <file>` | `references/inspect.md` |
+| export | Put a GLB in the game, or update one | `-Mode export -Source <file> -To <game>/assets/x.glb` | `references/export.md` |
+| verify | Did it arrive right, and how does it look in the game's camera? | `-Mode verify -Project <game> -Asset res://assets/x.glb` | `references/verify.md` |
+| sprite | A transparent PNG of a model | `-Mode sprite -Source <file>` | `references/sprite.md` |
+| promote | Finish a generated model by hand | `-Mode promote -Source <run>/model.blend -To <art>/x.blend` | "Whose file is it" in `references/export.md` |
 
 Without a mode, infer it. "Make me an X for the game" is create, export and verify. All options: the comment at the top of the script.
 Everything but verify needs Blender. If it is missing, say so, and still offer verify: that needs only Godot and the GLB in the game.
@@ -42,4 +44,4 @@ Don't install, update or download Blender, or `pip install bpy`. If several are 
 
 ## Done when
 The asset passed its checks, you looked at it (in the game's camera for anything that is in the game), and you gave the paths, the measured numbers,
-what is only estimated, and what you didn't check, such as a real phone.
+what is only estimated, and what you didn't check, such as the target hardware.

@@ -4,9 +4,9 @@ An optional addon, `res://addons/godotkit_devtools`: a panel in the running game
 templates, and left out of release exports. Worth it for a game with a simulation, or values that need tuning by feel. For one value, edit the source.
 
 ```
-pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/devtools.ps1" -Project <dir> [-Status|-Install|-Update|-Remove]      # install only when asked; editor closed
-pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/play.ps1" -Project <dir> -ListScenarios | -Scenario <id> [-Seed n] [-Preset <name>] [-Headless -Ticks n -Until <condition>]
-pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/capture.ps1" -Project <dir> -List | -Latest | -Id <id> [-Replay [-StopAtTick n] [-Show]] | -Pull [-Preset <name>] [-Serial <device>]
+<gk> devtools [-Status|-Install|-Update|-Remove]      # install only when asked; editor closed
+<gk> play -ListScenarios | -Scenario <id> [-Seed n] [-Preset <name>] [-Headless -Ticks n -Until <condition>]
+<gk> capture -List | -Latest | -Id <id> [-Replay [-StopAtTick n] [-Show]] | -Pull [-Preset <name>] [-Serial <device>]
 ```
 Options and exit codes are at the top of each script. In the game: F3 panel, F2 capture, F4 metrics, F9 pause, F10 one tick; on a phone, the tab at the left edge. `Shift+F3` lets the keyboard into the panel.
 
@@ -80,7 +80,7 @@ open), `shortcuts`.
 Presets are in `user://devtools/presets`, only the differences from the defaults, and the source stays as it is. `play.ps1 -ListPresets` and `-ComparePresets 'a,b'` show them, and `capture.ps1 -Pull -Preset <name>` fetches one from a phone. **Put values into the source only when asked**, then only the ones named: `source` says where,
 edit the default there, and run the tests of that rule. Afterwards that preset has nothing left to change.
 
-## From Claude into the running game
+## From you into the running game
 In this order: the scripts above; then, if the game already runs from the open editor (`runtime.md`: `session_id` on every call), the same operations through `editor_manage(op="game_eval")`:
 
 ```gdscript

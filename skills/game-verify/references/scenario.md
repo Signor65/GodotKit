@@ -21,7 +21,7 @@ func test_same_seed_same_game() -> void:
 	equal(play(7, 600), play(7, 600), "state hash after 600 ticks")   # hash(cells) at the end
 ```
 
-With GUT or gdUnit4, write the same loop with their assertions. `harness.gd` is in `${CLAUDE_PLUGIN_ROOT}/templates/tests`.
+With GUT or gdUnit4, write the same loop with their assertions. `harness.gd` is in `<kit>/templates/tests`.
 
 ## Rules
 - Print a one-line summary on failure (tick, seed, counts, pending clears, score), never the grid.

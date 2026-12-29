@@ -1,4 +1,7 @@
-# Mobile behaviour
+# Android behaviour
+
+How a phone game takes touch, fits the screen and survives being interrupted. How it should look and read: `<kit>/skills/game-polish/references/ui-mobile.md`.
+**Only the devices in this target's `input` count** (`.gamekit.json`). With `gamepad` or `keyboard-mouse` beside `touch` or instead of it: also "Mouse, keyboard and controller" and "Menus without a mouse" in `desktop.md`, for that device. Without `touch`: no gestures or on-screen controls; the screen and lifecycle below still hold.
 
 ## Touch
 - Handle either touch events or mouse events for the same action. `emulate_mouse_from_touch` is on by default, so handling both fires twice on a phone.
@@ -31,27 +34,12 @@ func safe_margins() -> Vector4:
 - Pause gameplay on `NOTIFICATION_APPLICATION_PAUSED` or `NOTIFICATION_APPLICATION_FOCUS_OUT`, and come back to a pause screen, not live action.
 - Back button: set `application/config/quit_on_go_back=false` and handle `NOTIFICATION_WM_GO_BACK_REQUEST`: close a dialog, then pause, then quit from the main menu.
 - Don't use real time for countdowns that shouldn't run while the app is away.
+- What to write and how: `saves.md`.
 
-## Saves
-Write to a temporary file, then rename, so a kill halfway leaves the old save intact:
-
-```gdscript
-const SAVE_PATH := "user://save.json"
-
-func save_game(data: Dictionary) -> bool:
-	var tmp := SAVE_PATH + ".tmp"
-	var file := FileAccess.open(tmp, FileAccess.WRITE)
-	if file == null:
-		return false
-	var ok := file.store_string(JSON.stringify(data))
-	file.close()
-	return ok and DirAccess.rename_absolute(tmp, SAVE_PATH) == OK
-```
-
-- Put a `version` number in from the first release, migrate one version at a time, and keep a copy of the old file before migrating.
-- On load, treat missing, corrupt and out-of-range data as normal: check types, clamp, fall back to defaults, and never crash. Keep an unreadable file
-  under another name; don't overwrite it.
-- JSON turns integers into floats and can't hold `Vector2`. Convert explicitly. Integers above 2^53 lose precision.
+## Memory, heat and battery
+- Phones slow down after minutes under load. Leave room (`<kit>/skills/game-verify/references/performance.md`), cap still menus at 30 fps, and stop simulating what has settled.
+- A large texture costs its full size in memory, however small it is shown. Load a level's assets with the level and let them go after it.
+- An app that holds much memory is the first to be killed in the background.
 
 ## Haptics
 `Input.vibrate_handheld(duration_ms, amplitude)` needs the VIBRATE permission in the export preset. Always offer a switch to turn it off.

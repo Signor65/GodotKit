@@ -12,9 +12,9 @@ GUT: tests in `res://test/test_*.gd`, `extends GutTest`, functions named `test_*
 
 ## Run
 ```
-pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Test -Target test_scoring
-pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Test -Target test_scoring:test_empty_board
-pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/verify.ps1" -Project <dir> -Mode Full
+<gk> verify -Mode Test -Target test_scoring
+<gk> verify -Mode Test -Target test_scoring:test_empty_board
+<gk> verify -Mode Full
 ```
 It imports if files changed, and runs GUT, gdUnit4 and plain test scripts from `test/` or `tests/`. It also fails when a test file ran nothing, doesn't parse, stops early or hangs, when everything was skipped, and on engine
 errors no test expected, which the frameworks alone can miss. `NONE` means there are no tests: that isn't a pass. Run only the relevant file while working.
@@ -26,7 +26,7 @@ errors no test expected, which the frameworks alone can miss. `NONE` means there
 - **Special needs**: `test/run.ps1` replaces all of this. It gets `-Target`, its exit code decides, and it is stopped with its children after `-TimeoutSec` (120). Have it print `TESTS <n> passed, <n> failed` as proof for `-RequireTests`.
 
 ## Without a framework
-Copy `${CLAUDE_PLUGIN_ROOT}/templates/tests/harness.gd` to `res://test/`. Its first lines show a test file. It has `check`, `equal`, `near`, `run_ticks` for simulations and `expect_error` for errors
+Copy `<kit>/templates/tests/harness.gd` to `res://test/`. Its first lines show a test file. It has `check`, `equal`, `near`, `run_ticks` for simulations and `expect_error` for errors
 provoked on purpose. Don't use `assert()`: it is stripped from release builds and doesn't set the exit code.
 
 ## What is worth testing

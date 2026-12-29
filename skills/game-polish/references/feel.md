@@ -3,8 +3,9 @@
 ## Order of work
 Response, then motion, then impact, then decoration. Effects on top of laggy input make it worse.
 
-**Response**: something must change on the frame the finger lands. Look for work hidden behind a tween, input read in the wrong callback, or a drag
+**Response**: something must change on the frame the button, key or finger goes down. Look for work hidden behind a tween, input read in the wrong callback, or a drag
 threshold that is too large. `input_devices/buffering/agile_event_flushing` can help on Android when several physics steps run per frame.
+On a PC, V-Sync and an uncapped frame rate decide much of the delay, and mouse movement has to arrive unsmoothed.
 **Forgiveness**: remember an early input for about 100 ms (buffer), allow about 80 to 100 ms of coyote time, and make hit areas slightly generous in the player's favour.
 
 ## Shape of an action
@@ -21,7 +22,8 @@ interruptible.
 | Screen shake | 4 to 8 px at a 720 base, decay in 150 to 250 ms | Can't read the board |
 | Particles | 8 to 20 per small event, 0.3 to 0.6 s | Hides the next decision |
 | Score pop | Rise 40 px, 500 ms, near the cause | Numbers pile up |
-| Haptic tick | 10 to 20 ms; big event 30 to 50 ms | Constant buzzing |
+| Haptic tick, phone | 10 to 20 ms; big event 30 to 50 ms | Constant buzzing |
+| Controller rumble | Weak 0.2 to 0.4 for 80 ms; big event strong 0.6 for 150 to 250 ms (`Input.start_joy_vibration`) | A numb hand |
 | Fail to retry | Under 1 s, one tap | The player leaves |
 
 Scale strength by importance: if a normal match gets shake, a huge chain has nowhere to go. Grow combos through pitch, size and colour before count.
@@ -37,15 +39,15 @@ Scale strength by importance: if a normal match gets shake, a huge chain has now
 - Layer an impact: a short transient, a body, and a quiet tail. Match length to the animation.
 - Vary pitch by about 5% and rotate two or three samples for frequent sounds (`AudioStreamRandomizer`). Raise the pitch a semitone per combo step, and cap it.
 - Limit how many copies of one sound play at once (`max_polyphony`). Buses: Music, SFX, UI. Duck music by 3 to 6 dB under big moments.
-- The game must work muted. Phone speakers lose anything below about 200 Hz.
+- The game must work muted. Phone speakers lose anything below about 200 Hz; on a PC there are headphones, so bass and stereo place count, and separate volume settings are expected.
 
 ## Comfort and cost
 - Reduced motion: turn off shake, flashes and zooms, and keep fades and colour. No more than three flashes a second.
 - Haptics: a separate switch, off respected everywhere. Don't vibrate continuously.
-- Cap concurrent effects, and stop animating when idle. Constant full-rate motion on a static menu drains the battery.
+- Cap concurrent effects, and stop animating when idle. Constant full-rate motion on a static menu drains a battery and spins up fans.
 
 ## Playtest the change
-With `addons/godotkit_devtools` in the game, keep the old and new values as two presets and switch between them while it runs (`${CLAUDE_PLUGIN_ROOT}/skills/game-verify/references/devtools.md`). Values go into the source when the user asks for it.
+With `addons/godotkit_devtools` in the game, keep the old and new values as two presets and switch between them while it runs (`<kit>/skills/game-verify/references/devtools.md`). Values go into the source when the user asks for it.
 
 Have the user do the action 20 times with the old and new values, not told which is which if possible. Ask which felt more responsive, not
 which looked nicer. If they can't tell, keep the cheaper one.

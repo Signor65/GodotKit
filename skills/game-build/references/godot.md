@@ -29,7 +29,7 @@ If the LSP tool serves `.gd` files here, ask it for definitions, references and 
 - It isn't there, or fails: work without it. `scripts/intelligence.ps1 -Mode Doctor -Project <dir>` says why; run Setup only when asked.
 
 ## Looking up the API
-`pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/api.ps1"` answers from the installed Godot in about half a second. Use it for a signature you don't know well, for what may differ between
+`<gk> api` answers from the installed Godot in about half a second. Use it for a signature you don't know well, for what may differ between
 versions, and after an error that names a member. Not for calls you know. It is a reference: whether the code works, the check script shows.
 
 | Question | Arguments |

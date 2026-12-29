@@ -33,4 +33,4 @@
 ## Going faster, in this order
 1. A better algorithm or less work. 2. Typed code, packed arrays, no allocation in the inner loop, local variables instead of members.
 3. A lower simulation rate or resolution. 4. `WorkerThreadPool` on independent chunks, never touching the scene tree. 5. GDExtension C++ or a compute shader.
-Steps 4 and 5 need a profile showing the cost, and a benchmark on a phone.
+Steps 4 and 5 need a profile showing the cost, and a benchmark on the target hardware.

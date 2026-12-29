@@ -26,7 +26,7 @@ Two to four frames often suffice when the timing is good.
 
 ## Procedural and shaders
 - Good for solo work: gradients, noise, signed-distance shapes, palette mapping, dissolve, outline, wobble by vertex offset.
-- On phones, cost is pixels covered times texture reads. Avoid full-screen passes that read the screen texture (blur, distortion), and stacked transparent layers.
+- Cost is pixels covered times texture reads. On phones avoid full-screen passes that read the screen texture (blur, distortion), and stacked transparent layers. On a PC a few are fine: measure them at 1440p or 4K, and give them a switch.
 - Expose uniforms with ranges. Add per-object variation from position or an instance uniform, not a new material each.
 
 ## Assets and image prompts

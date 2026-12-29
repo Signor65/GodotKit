@@ -47,7 +47,7 @@ Unique solutions, exact numbers, tests and a beautiful picture say nothing about
 A prompt or plan that has no moment for a person to play is a flaw too.
 
 ## 9. Can it be made?
-For one person: content that has to be authored by hand, players who have to be online, a simulation that a phone has to carry. Say what is likely to be the bottleneck. This can change what to build, but don't pass it off as a flaw in the idea.
+For one person: content that has to be authored by hand, players who have to be online, a simulation that the target hardware has to carry. Say what is likely to be the bottleneck. This can change what to build, but don't pass it off as a flaw in the idea.
 
 ## Traps for you
 - Fluent, detailed documents seem better than they are. Judge what the player does, not the prose.

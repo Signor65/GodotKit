@@ -4,15 +4,15 @@ For what files and headless runs can't show: the state of a running game, input,
 Reading or editing code, tests and simple screenshots are cheaper without it. No connection is no blocker: say so once and use the scripts.
 
 ## Connect
-The tools are deferred. Load only what you need, for example `select:mcp__godot-ai__session_manage,mcp__godot-ai__project_run,mcp__godot-ai__game_manage`. For grouped
+If your tools are loaded on demand, load only what you need: `session_manage`, `project_run` and `game_manage` of the server `godot-ai`. For grouped
 tools, pass `op` and `params`; the loaded description lists every op.
 
 1. `session_manage(op="list")`. Pick the session whose `project_path` is this project folder (in a worktree, that worktree's folder).
 2. Pass its `session_id` on **every** call. Without it a call goes silently to whichever editor is the default, even with several open. Don't use `session_activate`: it changes the default
-   for every other Claude session too.
-3. No session, or none for this folder: the editor isn't open on it. Use the scripts, or ask the user to open it. Don't open or close editors unasked.
+   for every other session too.
+3. No session, or none for this folder: change nothing through MCP, since another game would be hit. the editor isn't open on it. Use the scripts, or ask the user to open it. Don't open or close editors unasked.
 
-Tools missing altogether: `pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-setup.ps1" -Project <dir> -Status`.
+Tools missing altogether: `<gk> mcp-setup -Status`.
 
 ## Unsaved work belongs to the user
 - `project_run` saves every open scene by default. Pass `autosave=false`. The game then runs what is on disk.

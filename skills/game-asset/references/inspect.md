@@ -21,12 +21,12 @@ Don't "fix" scale and rotation with Apply on rigged, animated or parented object
 
 Not checked: overlapping UVs, texel density, stretched textures, rig weights, animation quality. Look, or say so.
 
-## What it costs on Android
+## What it costs
 Weigh numbers by use: how many are on screen, how much of the screen they cover, what else is drawn. For most small games draw calls, transparent layers and
-shadow casters hurt before triangles do.
+shadow casters hurt before triangles do, on a phone much sooner than on a PC. A PC game can spend more on what is seen up close; the tight list below is for phones and for anything that appears many times.
 - Many copies: share one mesh and material, use `MultiMeshInstance3D`, or merge parts that never move separately.
 - Several materials that differ only in colour: one material with a small palette texture or vertex colours.
 - Seen from near and far: Godot makes LODs at import, on by default. Look at the far one before building your own.
 - Transparent or double-sided materials: only where the look needs them.
 
-These are reasons to measure, not verdicts. `/godotkit:game-verify perf` measures, and only a phone settles it.
+These are reasons to measure, not verdicts. `godotkit:game-verify` (perf) measures, and only the target hardware settles it.

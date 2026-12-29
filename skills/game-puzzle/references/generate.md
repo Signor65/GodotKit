@@ -11,7 +11,7 @@
 6. **Stop honestly.** If the attempts run out, return the levels found, marked `partial`. That doesn't show that no others exist; for that, search all levels or give an argument.
 
 ```powershell
-$puzzle = "${CLAUDE_SKILL_DIR}/examples"
+$puzzle = "<kit>/skills/game-puzzle/examples"
 python "$puzzle/staged_sockets.py" generate --seed 7 --count 5 --attempts 500 --budget 3 --min-cost 2      # complete, exit 0
 python "$puzzle/staged_sockets.py" generate --seed 7 --count 1 --attempts 500 --budget 4 --min-cost 5      # partial, exit 1: five stages have only four changes
 ```
@@ -34,4 +34,4 @@ Say whether states or routes are counted: a trap that many routes pass is still 
 
 The reference level with budget 2 has slack 0 and two traps: starting at 0, and going from 1 to 2. In both, the player goes on for some stages before the loss shows. With budget 3 it has no trap and three recoverable mistakes. So the budget changes its character, not only how hard it is.
 
-These describe the rules. "Harder" is a guess from them until people play: say "estimate", and use `/godotkit:game-verify playtest` for the rest. What to do about it is for `/godotkit:game-design balance`. Tune with one change at a time, and analyse again.
+These describe the rules. "Harder" is a guess from them until people play: say "estimate", and use `godotkit:game-verify` (playtest) for the rest. What to do about it is for `godotkit:game-design` (balance). Tune with one change at a time, and analyse again.

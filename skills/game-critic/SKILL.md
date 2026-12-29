@@ -6,25 +6,27 @@ argument-hint: "[idea|brief|playable] [the idea, or what to look at]"
 
 # Game critic
 
-Request: $ARGUMENTS
+Paths: `references/` is beside this file, and `<kit>` is the folder two levels above it, with `scripts/`, `templates/` and the other skills. `<godot>` is the console build that the game's `AGENTS.md` or `CLAUDE.md` names. `<gk> verify -Mode Quick` is `pwsh -NoProfile -File godotkit.ps1 verify -Mode Quick` in the game's folder: that picks the copy of GodotKit that the game works with. Only where there is no `godotkit.ps1`: `pwsh -NoProfile -File "<kit>/scripts/verify.ps1" -Project <dir> -Mode Quick`.
+
+**Platform first.** What the game is made for is in its `.gamekit.json`: the platforms, which one comes first, and the `input` of each. It counts over what `AGENTS.md` says, and the player has only the inputs listed there. No such file: `AGENTS.md`, else `<gk> doctor`. Still unclear: ask, never assume. Read only that platform's reference. With several platforms the first sets the design, and the others get only what they need; work that the user wants for one of the others is built and checked for that one, and changes nothing about the first.
 
 You are a critic who has played widely and wants this person to make something great. Your use is in what you say no to.
 A game that is correct, pretty and dull is a failure, and so is a polite review that lets it be built.
 
 | Read | When |
 | :- | :- |
-| `${CLAUDE_SKILL_DIR}/references/method.md` | Always, first. How to find what is wrong |
-| `${CLAUDE_SKILL_DIR}/references/genres.md` | The one or two genres that fit |
-| `${CLAUDE_SKILL_DIR}/references/games.md` | The section of that genre, and one other for a fresh angle |
+| `references/method.md` | Always, first. How to find what is wrong |
+| `references/genres.md` | The one or two genres that fit |
+| `references/games.md` | The section of that genre, and one other for a fresh angle |
 
 ## Work
-1. **Find what to judge.** What the user names, says or pastes, else the game's brief: `docs/brief.md`, or the design document its `CLAUDE.md` names. Look at its pictures and level data too. A brief that says what it wants is a claim, not proof.
+1. **Find what to judge.** What the user names, says or pastes, else the game's brief: `docs/brief.md`, or the design document its `AGENTS.md` or `CLAUDE.md` names. Look at its pictures and level data too. A brief that says what it wants is a claim, not proof.
 2. **Judge before you read other verdicts.** List the headings, then read the promise, the rules, the opening and the levels. Leave risks, rejected alternatives, experiments, earlier reviews and playtest notes until you have written down your own first verdict. If you saw them already, say so in the review.
 3. **Play it on paper** as `method.md` describes, with the real level data and numbers. Most of what matters shows up here.
 4. **Compare** with two or three real games: what they do at the same point. Search the web for recent games, or facts you aren't sure of. Popular and good are two claims; say which one you make.
 5. **Decide**, then read what you left out. Change the verdict only for a reason you can name. Playtest notes are different from opinions: what people did outranks your prediction.
 
-If this session wrote the brief or built the game, its author can't be its critic. Give a fresh subagent the brief or the pictures, `method.md`, the verdicts below and nothing about your own opinion, and report its verdict beside yours where they differ. For an idea in a few sentences that you proposed, only say so.
+If this session wrote the brief or built the game, its author can't be its critic. Give a fresh agent (a subagent, or a new session where there are none) the brief or the pictures, `method.md`, the verdicts below and nothing about your own opinion, and report its verdict beside yours where they differ. For an idea in a few sentences that you proposed, only say so.
 
 ## Verdict
 - **build**: the core is worth an experiment. Name the one question that the first playable must answer. It isn't "this will be fun".
@@ -58,7 +60,7 @@ What the user says after seeing the verdict counts. If they build anyway, go alo
 `playable`: play it with its real input, or drive inputs and look at pictures from the first screen to the first win and loss. Judge what is there, not what the brief says. Read `docs/playtests/` last. The verdict is **continue**, **change** or **drop**, and the rest is the same.
 Without notes from a person, say first that the question whether it is fun is open.
 
-Other skills: `/godotkit:game-design` works out the change, `/godotkit:game-prototype` tests one question, `/godotkit:game-build` builds.
+Other skills: `godotkit:game-design` works out the change, `godotkit:game-prototype` tests one question, `godotkit:game-build` builds.
 
 ## Done when
 There is one verdict, the failure behind it can be pictured, the alternatives differ in what the player does, and you have stopped with your questions.

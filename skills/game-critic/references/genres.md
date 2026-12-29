@@ -26,4 +26,5 @@ Read the one that fits, or two for a mixture. These are questions, not laws: a g
 - **Clear beats clever.** Players forgive hard, not unclear.
 - **One strong idea, seen from many sides,** beats five that meet once.
 - **Hook, first session, long run** are three different problems. Say which one is weak.
-- On a phone: a hot device and dropped frames ruin the feel of anything with timing.
+- Dropped frames ruin the feel of anything with timing: on a phone from heat, on a PC on weaker machines than the developer's.
+- **The platform is part of the idea.** On a phone it is stopped at any moment and played with a finger that hides things; on a PC it competes with games that use a mouse, a keyboard and a long evening. Ask why it belongs there.
