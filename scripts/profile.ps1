@@ -175,7 +175,7 @@ function Format-GameProfile($Game) {
 function Get-TargetRefusal($Game, [string]$Platform) {
 	if ($Game.source -ne 'file') { return }
 	if ($Game.problems) { return "$($Game.problems[0]). Correct $($Game.file) first; doctor.ps1 -Project <dir> shows everything that is wrong with it." }
-	if ($Platform -notin $Game.targets.Keys) { return "this is a $($script:platforms[$Game.primary].label) game: $($script:profileFile) has no $Platform in targets, only $($Game.targets.Keys -join ', '). To make it a target, add `"$Platform`": {} there and an export preset." }
+	if ($Platform -notin $Game.targets.Keys) { return "this is a game for $($script:platforms[$Game.primary].label): $($script:profileFile) has no $Platform in targets, only $($Game.targets.Keys -join ', '). To make it a target, add `"$Platform`": {} there and an export preset." }
 }
 # One line for a target that isn't the first one, so that nobody takes its result for the main platform's. Nothing otherwise.
 function Get-SecondTargetNote($Game, [string]$Platform) {

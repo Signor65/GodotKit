@@ -104,8 +104,10 @@ if (Test-Path -LiteralPath $adb) {
 	Start-AdbServer
 	[void](Invoke-Tool $adb @('devices', '-l'))
 	$devices = @($script:lastTool.out -split '\r?\n' | Select-Object -Skip 1 | Where-Object { $_.Trim() -and $_ -notmatch '^\* ' })
+	$wrong = if ($null -eq $script:lastTool.code -or $script:lastTool.code) { "adb can't list the devices: $("$($script:lastTool.err)".Trim() -replace '\s*[\r\n]+\s*', '; ')" }
 	if (-not $wasRunning) { Stop-AdbServer }
-	if ($devices) { $devices | ForEach-Object { Write-Check $(if ($_ -match '\sdevice\s') { 'OK' } else { 'WARN' }) 'Device' $_.Trim() } }
+	if ($wrong) { Write-Check WARN 'Device' $wrong }
+	elseif ($devices) { $devices | ForEach-Object { Write-Check $(if ($_ -match '\sdevice\s') { 'OK' } else { 'WARN' }) 'Device' $_.Trim() } }
 	else { Write-Check WARN 'Device' 'none connected; needed only to install and test' }
 }
 

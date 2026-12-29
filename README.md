@@ -493,7 +493,7 @@ Start with `pwsh -File godotkit.ps1 doctor` in the game's folder. It names what 
 | `two copies call themselves ...` | Same number, other scripts | [Update](#updates) both, or set `GODOTKIT_HOME` |
 | `config.toml is not valid TOML, line ...` | Codex can't start with that file either | Correct that line. GodotKit never writes over it |
 | `NOTE Instructions: AGENTS.md no longer says ...` | The profile was changed | `pwsh -File godotkit.ps1 adopt -Sync` |
-| `this is a Windows game: .gamekit.json has no android in targets` | The script is for another platform | Use that of the game's platform, or [add the target](#what-a-game-has-from-godotkit) |
+| `this is a game for Windows: .gamekit.json has no android in targets` | The script is for another platform | Use that of the game's platform, or [add the target](#what-a-game-has-from-godotkit) |
 | Claude Code: no `/godotkit:` | The plugin isn't in this game | `claude plugin install godotkit@godotkit --scope project`, then a new session |
 | Codex: no skills | Not installed, not on in this game, or the folder isn't trusted (trusting a folder above it isn't enough without Git) | `doctor` says which. `doctor -AskCodex` asks Codex itself |
 | Codex asks before every script, or doesn't find `pwsh` | Its Windows sandbox runs as another user, who can't start a PowerShell from the Microsoft Store | Say yes, or install one as MSI beside it: `winget install --id Microsoft.PowerShell --version 7.6.11.0 --installer-type wix`. From 7.7 on there is no MSI |

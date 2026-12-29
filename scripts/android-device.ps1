@@ -8,18 +8,18 @@ function Invoke-Tool([string]$File, [string[]]$ToolArgs, [int]$Seconds = 30, [st
 	$psi.RedirectStandardOutput = $psi.RedirectStandardError = $true
 	$psi.UseShellExecute = $false
 	$psi.CreateNoWindow = $true
-	$psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
 	$proc = [System.Diagnostics.Process]::Start($psi)
-	$err = $proc.StandardError.ReadToEndAsync()
-	$stream = if ($OutFile) { [IO.File]::Create($OutFile) }
-	$out = if ($OutFile) { $proc.StandardOutput.BaseStream.CopyToAsync($stream) } else { $proc.StandardOutput.ReadToEndAsync() }
+	$words = [IO.MemoryStream]::new()
+	$stream = if ($OutFile) { [IO.File]::Create($OutFile) } else { [IO.MemoryStream]::new() }
+	$copies = [System.Threading.Tasks.Task[]]@($proc.StandardOutput.BaseStream.CopyToAsync($stream), $proc.StandardError.BaseStream.CopyToAsync($words))
 	$script:lastTool = [pscustomobject]@{ code = $null; out = ''; err = "timed out after ${Seconds}s" }
-	if (-not $proc.WaitForExit($Seconds * 1000)) { $proc.Kill(); if ($stream) { $stream.Dispose() }; return $script:lastTool.err }
-	# A server that adb started by itself, because the old one was stopped a moment ago, keeps the output open for as long as it runs
-	if (-not [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($out, $err), 5000)) { $script:lastTool.err = "a program that $(Split-Path $File -Leaf) started keeps its output open, so the answer is lost"; if ($stream) { $stream.Dispose() }; return $script:lastTool.err }
-	$script:lastTool = [pscustomobject]@{ code = $proc.ExitCode; out = $(if ($OutFile) { '' } else { $out.Result }); err = $err.Result }
-	if ($OutFile) { $out.Wait(); $stream.Dispose(); return $err.Result }
-	return ($out.Result + $err.Result).Trim()
+	if (-not $proc.WaitForExit($Seconds * 1000)) { $proc.Kill(); if ($OutFile) { $stream.Dispose() }; return $script:lastTool.err }
+	# A server that adb started by itself, because the old one was stopped a moment ago, keeps the output open for as long as it runs. What adb said is there by then.
+	[void][System.Threading.Tasks.Task]::WaitAll($copies, 3000)
+	$read = { param($From) [System.Text.Encoding]::UTF8.GetString($From.ToArray()) }
+	$script:lastTool = [pscustomobject]@{ code = $proc.ExitCode; out = $(if ($OutFile) { '' } else { & $read $stream }); err = (& $read $words) }
+	if ($OutFile) { $stream.Dispose(); return $script:lastTool.err }
+	return ($script:lastTool.out + $script:lastTool.err).Trim()
 }
 function Invoke-Adb([string[]]$AdbArgs, [int]$Seconds = 30, [string]$OutFile = '') { Start-AdbServer; return Invoke-Tool $adb (@('-s', $script:Serial) + $AdbArgs) $Seconds $OutFile }
 function Invoke-Shell([string]$Command) { return Invoke-Adb @('shell', $Command) }
@@ -108,8 +108,8 @@ function Install-Apk([string]$File) {
 			return [pscustomobject]@{ ok = $false; error = $(if ($lost) { Format-DeviceError } else { "failed to install $(Split-Path $File -Leaf): $why" }); lost = $lost; again = $true }
 		}
 		$trouble = Get-DeviceTrouble
-		# The shell answers before Android is up, or while it restarts. The second try only counts with the service that installs
-		for ($wait = 0; -not $trouble -and (Invoke-Adb @('shell', 'pm path android') 10) -notmatch '(?m)^package:'; $wait++) { if ($wait -ge 20) { $trouble = "Android isn't up on $($script:Serial): $(Format-DeviceError)" } else { Start-Sleep 1 } }
+		# The shell answers before Android is up, or while it restarts. The second try only counts with the services that install
+		for ($wait = 0; -not $trouble -and (Invoke-Adb @('shell', 'pm path android; service check mount; getprop sys.boot_completed') 10) -notmatch '(?s)package:.*mount: found.*\n1\b'; $wait++) { if ($wait -ge 20) { $trouble = "Android isn't up on $($script:Serial): $(Format-DeviceError)" } else { Start-Sleep 1 } }
 		if ($trouble) { return [pscustomobject]@{ ok = $false; error = $trouble; lost = $true; again = $false } }
 	}
 }
