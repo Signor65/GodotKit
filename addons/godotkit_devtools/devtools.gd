@@ -306,7 +306,7 @@ func open_scene(path: String) -> String:
 	return ""
 
 
-## Options: seed, preset
+## Options: seed, preset, set ({id: value}, as in a preset, on top of it)
 func start(id: String, options := {}) -> Dictionary:
 	if not scenarios.has(id):
 		return {"error": "there is no scenario '%s'. There are: %s" % [id, ", ".join(scenarios.keys())]}
@@ -327,6 +327,18 @@ func start(id: String, options := {}) -> Dictionary:
 		loaded = presets.load_preset(run.preset)
 		if loaded.has("error"):
 			return loaded
+	if options.get("set"):
+		var wanted := {}
+		for key: String in options.set:
+			if not values.has(key):
+				return {"error": "there is no setting " + key}
+			var read := values.from_json(key, options.set[key])
+			if read[1]:
+				return {"error": "%s: %s" % [key, read[1]]}
+			wanted[key] = read[0]
+		var refused := values.apply_all(wanted)
+		if refused:
+			return {"error": "%s: %s" % [refused.keys()[0], refused.values()[0]]}
 	if about.has("start"):
 		var answer: Variant = about.start.call(_scene, run)
 		if answer is String and answer:

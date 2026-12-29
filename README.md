@@ -99,6 +99,7 @@ Ask in plain words: Claude loads the skill that fits, and verifies finished chan
 | Make a 3D model or an icon | `game-asset create <what, seen from where>`, if Blender is installed | Look at the contact sheet, then at the game |
 | Look inside the running game | Open the project in Godot, `game-verify runtime <question>` | Save your scenes first |
 | Fix slowness | `game-verify perf <when it is slow>` | Measure before and after, finally on a phone |
+| See what the phone can take | `game-verify perf on my phone: which sand resolution holds 60 fps?`, with the phone on USB and the in-game tools in the game | Then play for ten minutes yourself |
 | Try it on Android | "Test it on the emulator", or `game-release debug` | A real phone for touch, speed and haptics |
 | Release | `game-release doctor`, `readiness`, `release` | You enter passwords and upload |
 

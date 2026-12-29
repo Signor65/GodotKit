@@ -1,6 +1,6 @@
 extends SceneTree
 ## The rules of the development tools, checked inside a running copy of the fixture game: --script checks.gd -- --part=<name>
-## Parts: values, presets, metrics, scenarios, recording, payloads, replay, evidence, captures, retention. tests/devtools.ps1 runs them side by side, each with a user folder of its own.
+## Parts: values, presets, metrics, bench, scenarios, recording, payloads, replay, evidence, captures, retention. tests/devtools.ps1 runs them side by side, each with a user folder of its own.
 
 const FILES := "res://addons/godotkit_devtools/files.gd"
 
@@ -170,8 +170,101 @@ func check_presets() -> void:
 
 # --- Metrics
 
+func _same_frames(time: float, count: int) -> Array:
+	var all := []
+	all.resize(count)
+	all.fill(time)
+	return all
+
+
+func seen_slow(bench: GDScript) -> void:
+	var fine := {"target_fps": 60.0, "refresh_hz": [60.0, 60.0], "seconds": 10.0, "worst_second_fps": 60.0, "late_percent": 0.0, "hitches": 0, "simulated": true, "ticks": 600, "speed_percent": 100.0}
+	for one: Array in [["speed_percent", 96.0, "CLOSE"], ["speed_percent", 80.0, "MISSES"], ["ticks", 0, "UNMEASURED"], ["hitches", 1, "CLOSE"], ["hitches", 2, "MISSES"]]:
+		var other := fine.duplicate()
+		other[one[0]] = one[1]
+		same(bench.judge(other).verdict, one[2], "%s %s" % [one[0], one[1]])
+
+
+## Runs in real time, so that it takes a while. What happens to a game while it is measured.
+func check_bench() -> void:
+	var bench: GDScript = load("res://addons/godotkit_devtools/bench.gd")
+	Engine.max_fps = 120
+	var go := func(after: float, what: Callable, ticks: int, seconds: float) -> Dictionary:
+		paused = false
+		await tools.start("almost_full")
+		var watch := create_timer(after)
+		watch.timeout.connect(what)
+		var result: Dictionary = await bench.run(tools, ticks, seconds, 60.0)
+		if watch.timeout.is_connected(what):
+			watch.timeout.disconnect(what)
+		paused = false
+		return result
+	var nothing := func() -> void: pass
+	var halt := func() -> void: paused = true
+	ok(tools.recorder.on, "the fixture records")
+	var one: Dictionary = await go.call(9.0, nothing, 240, 9.0)
+	ok(one.stopped == "ticks" and one.verdict != "UNMEASURED" and one.parts_ms.has("sim.step_ms") and not one.parts_ms.has("frame_ms") and absf(one.speed_percent - 100.0) < 3.0, "a run ends with its ticks and has the game's own times", one)
+	ok(not tools.recorder.on and tools.recording_wanted, "nothing was recorded meanwhile, and the next game records again")
+	one = await go.call(1.0, halt, 0, 9.0)
+	ok(one.stopped == "game" and one.verdict == "UNMEASURED" and one.seconds < 1.0, "a game that is over after a second says nothing", one)
+	one = await go.call(1.8, halt, 0, 2.0)
+	ok(one.seconds < 1.6 and one.speed_percent > 95.0, "over just before the limit: its end screen isn't slow motion", one)
+	one = await go.call(1.5, func() -> void:
+		paused = true
+		create_timer(1.3).timeout.connect(func() -> void: paused = false), 0, 4.0)
+	ok(one.stopped == "seconds" and one.speed_percent > 95.0 and one.paused_seconds > 1.0, "a pause isn't the end, and not slow motion", one)
+	one = await go.call(1.5, func() -> void: current_scene.sim.start(5, 0), 0, 3.5)
+	ok(one.speed_percent > 95.0, "a game that starts again", one)
+	one = await go.call(1.5, func() -> void: reload_current_scene(), 0, 3.5)
+	ok(one.speed_percent > 90.0 and not tools.recorder.on, "a scene loaded again isn't recorded either", one)
+	Engine.max_physics_steps_per_frame = 1
+	Engine.max_fps = 30
+	one = await go.call(9.0, nothing, 0, 3.5)
+	ok(one.verdict == "MISSES" and one.speed_percent < 60.0, "half the speed misses", one)
+	Engine.max_physics_steps_per_frame = 8
+	Engine.max_fps = 120
+
+
 func check_metrics() -> void:
 	var metrics: RefCounted = tools.metrics
+	var bench: GDScript = load("res://addons/godotkit_devtools/bench.gd")
+	var even := PackedFloat64Array()
+	even.resize(180)
+	even.fill(10.0)
+	same(bench.worst_second(even), 100.0, "an even 10 ms is 100 frames in the worst second")
+	var dip := even.duplicate()
+	for i in range(100, 120):
+		dip[i] = 50.0
+	same(bench.worst_second(dip), 20.0, "a second at 20 fps isn't hidden by the rest")
+	same(bench.worst_second(even.slice(0, 50)), null, "less than a second has no worst second")
+	same(bench.stats(dip), {"max": 50.0, "p50": 10.0, "p95": 50.0, "p99": 50.0}, "percentiles")
+	for one: Array in [[60, 60, 18.33], [60, 120, 18.33], [60, 80, 27.5], [60, 90, 24.44], [60, 59.9, 18.36], [30, 60, 36.67], [60, -1, 18.33]]:
+		ok(absf(bench.allowed(one[0], one[1]) - one[2]) < 0.01, "at %s Hz a frame for %s fps may take %s ms" % [one[1], one[0], one[2]], bench.allowed(one[0], one[1]))
+	# One stretch of frames in ms, how often, the screen, what comes out
+	for one: Array in [
+		[_same_frames(8.333, 120), 10, 120, "HOLDS", "a steady 120 fps"], [[16.667], 600, 60, "HOLDS", "a steady 60 fps"], [[12.5, 12.5, 25.0], 200, 80, "HOLDS", "60 fps at 80 Hz"],
+		[_same_frames(12.5, 11) + [25.0], 60, 80, "HOLDS", "74 fps at 80 Hz"], [_same_frames(11.111, 5) + [22.222], 60, 90, "HOLDS", "77 fps at 90 Hz"],
+		[_same_frames(16.667, 57) + [33.333], 10, 60, "CLOSE", "one frame in 58 late"], [[25.0], 400, 80, "MISSES", "a steady 40 fps at 80 Hz"], [[33.333], 300, 60, "MISSES", "a steady 30 fps"],
+		[_same_frames(8.333, 104) + [130.0], 10, 120, "MISSES", "a freeze every second at 120 Hz"], [_same_frames(16.667, 54) + [100.0], 10, 60, "MISSES", "a freeze every second at 60 Hz"],
+		[_same_frames(8.333, 100), 1, 120, "UNMEASURED", "under a second"], [_same_frames(8.333, 240), 1, 120, "UNMEASURED", "two seconds"], [[33.333], 300, 30, "UNMEASURED", "a screen of 30 Hz"]]:
+		var times := PackedFloat64Array()
+		for i: int in one[1]:
+			times.append_array(PackedFloat64Array(one[0]))
+		var screen := PackedFloat64Array()
+		screen.resize(times.size())
+		screen.fill(one[2])
+		var seen: Dictionary = bench.frames(times, screen, 60.0)
+		seen.seconds = Array(times).reduce(func(sum: float, time: float) -> float: return sum + time, 0.0) / 1000.0
+		var found: Dictionary = bench.judge(seen)
+		ok(found.verdict == one[3] and (found.verdict == "HOLDS") == found.why.is_empty(), "%s: %s" % [one[4], one[3]], [found, seen])
+	seen_slow(bench)
+	same(load("res://addons/godotkit_devtools/command_line.gd").read_settings("a.b:3+c:round+d:true+e:Clear tint"), {"a.b": 3.0, "c": "round", "d": true, "e": "Clear tint"}, "settings given as text")
+	var wrong: Dictionary = await tools.start("almost_full", {"set": {"sim.clear_at": 9}})
+	has_text(wrong.get("error", ""), "refuses 9", "a scenario doesn't start with a setting that the game refuses")
+	await tools.start("almost_full", {"set": {"sim.clear_at": 5}})
+	same(sim().clear_at, 5, "and it starts with one that fits")
+	tools.values.apply("sim.clear_at", tools.values.about("sim.clear_at").default)
+	await tools.start("empty")
 	var mine := func() -> Array: return Array(Performance.get_custom_monitor_names()).map(str).filter(func(name: String) -> bool: return name.begins_with("sim/"))
 	same(mine.call(), ["sim/grains", "sim/step_ms"], "the game's numbers are monitors of Godot")
 	for i in 3:

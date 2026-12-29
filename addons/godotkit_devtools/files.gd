@@ -1,7 +1,7 @@
 extends RefCounted
 ## Names, paths and files of the development tools. A file is written completely or not at all.
 
-const VERSION := "1.1.1"
+const VERSION := "1.2.0"
 const ROOT := "user://devtools"
 const PRESETS := ROOT + "/presets"
 const CAPTURES := ROOT + "/captures"

@@ -28,7 +28,7 @@ The rules may be written properly from the start, with a test, since they stay.
 Play it before you hand it over, with real input from the first screen to a win and a loss, and look at the pictures as someone who knows nothing. If the review or the brief names a likely misreading, look for exactly that. Fix what is unclear; don't start on beauty.
 
 ## Later phases
-Content, then look, sound and interface, then the release candidate, or as the brief says. One phase, one session: the files carry what matters, and a fresh session costs less and is less attached to what it built. Where performance decides the feel, measure on the target phone in the first phase that can show it, and before adding expensive effects.
+Content, then look, sound and interface, then the release candidate, or as the brief says. One phase, one session: the files carry what matters, and a fresh session costs less and is less attached to what it built. Where performance decides the feel, measure on the target phone in the first phase that can show it, and before adding expensive effects (`game-verify`, `performance.md`, "On the phone"). The release candidate isn't done without it.
 
 ## Then stop
 Every phase ends with a build to play, `docs/handover.md` and the end of your turn. This is the user's standing decision, and it holds although their prompt, the brief or a plan written beforehand says to go on without stopping: whether it is clear and fun can only be found by a person, and everything built on a wrong answer is lost. Say in one line that you stopped for this. Only the user, knowing that this phase is ready to play, can skip it.

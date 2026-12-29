@@ -13,7 +13,7 @@ Request: $ARGUMENTS
 | test, regression | Unit, integration, save and simulation tests; pinning a bug so it can't return | `${CLAUDE_SKILL_DIR}/references/testing.md` |
 | scenario | Seeded, tick-by-tick reproduction, invariants, determinism | `${CLAUDE_SKILL_DIR}/references/scenario.md` |
 | runtime | Live state, input, stepping or profiling in the open editor (MCP) | `${CLAUDE_SKILL_DIR}/references/runtime.md` |
-| perf, compare | Frame time, memory, slow simulation, choosing between algorithms | `${CLAUDE_SKILL_DIR}/references/performance.md` |
+| perf, compare | Frame time, memory, slow simulation, what a phone can take, choosing between algorithms | `${CLAUDE_SKILL_DIR}/references/performance.md` |
 | device | Android install, lifecycle, logs and on-device measurements | `${CLAUDE_SKILL_DIR}/references/device.md` |
 | any, with a capture or the in-game tools | "Investigate the latest capture", replays, tuning panel, presets, and games with `addons/godotkit_devtools` | `${CLAUDE_SKILL_DIR}/references/devtools.md` |
 | playtest | Balance, clarity and human playtest plans | `${CLAUDE_SKILL_DIR}/references/playtest.md` |

@@ -32,6 +32,7 @@ By hand: `adb -s <serial> shell getprop ro.product.model`, `adb -s <serial> logc
 
 ## Measuring
 - Use a release-template build with the game in its worst case. A debug APK is fine for finding the bottleneck.
+- With the in-game tools: `perf-phone.ps1`, in `performance.md`, "On the phone". What follows is for a game without them, or a release build.
 - `adb shell dumpsys gfxinfo` doesn't see a Godot game's frames, because the game draws to its own surface. Log percentiles from inside the
   game with the same method as `bench.gd`, and read them with logcat. Perfetto or Android GPU Inspector go deeper.
 - Memory: `adb shell dumpsys meminfo <package>`, at the start and after ten minutes.

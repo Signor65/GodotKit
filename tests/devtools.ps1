@@ -94,7 +94,7 @@ try {
 			Add-PlainNames $project
 			$import = Start-Godot @('--headless', '--path', $project, '--import') "$root\import.log"; $import.WaitForExit()
 			Assert 'the addon imports without errors or warnings' ((Get-Content "$root\import.log", "$root\import.log.err" -Raw) -join '' -cnotmatch '(^|\W)(ERROR|WARNING):') ((Get-Content "$root\import.log", "$root\import.log.err" -Raw) -join '')
-			$parts = 'values', 'presets', 'metrics', 'scenarios', 'recording', 'payloads', 'replay', 'evidence', 'captures', 'retention'
+			$parts = 'values', 'presets', 'metrics', 'bench', 'scenarios', 'recording', 'payloads', 'replay', 'evidence', 'captures', 'retention'
 			$running = foreach ($part in $parts) { Use-UserFolder $part; Start-Godot @('--headless', '--no-header', '--path', $project, '--script', "$kit\tests\devtools\checks.gd", '--', "--part=$part") "$root\$part.log" }
 			for ($i = 0; $i -lt $parts.Count; $i++) { Read-Checks $parts[$i] $running[$i] "$root\$($parts[$i]).log" }
 		}

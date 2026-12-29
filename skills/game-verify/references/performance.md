@@ -20,6 +20,26 @@ speeds after a few minutes. Default target: steady 60 FPS on a mainstream Androi
 Name what was measured: headless throughput (simulation cost only), desktop frame time, GPU time (only from `gpu_ms` or the visual profiler, never derived from CPU time), or a real phone.
 How fast a `--fixed-fps` run finishes isn't a frame rate.
 
+## On the phone
+A phone decides, and early: in the first phase that can show the worst case, and before expensive effects, finer simulation or more of anything are added. With the in-game tools in the game (`devtools.md`) and a scenario for its worst moment:
+
+```
+pwsh -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/perf-phone.ps1" -Project <dir> -Serial <serial> -Install -Scenario <worst>,<ordinary> -Vary 'sand.columns=108,120,144' -Repeat 2
+```
+
+It plays each scenario in real time for each value and says HOLDS, CLOSE, MISSES or UNMEASURED and why (the rules are at the top of the script), with the renderer's time, the GPU's and every metric of the game in ms. Only with a phone that the user offered: it installs over the game that is there and keeps its data.
+- **The player's own progress**: a scenario plays in the installed game. First read what the game saves on a timer, at game over and in the background, and whether a scenario writes elsewhere. If it doesn't, say so and ask before the first run, or change the adapter to use a test folder. The script copies the game's files to this computer first and lists what changed.
+- Before: battery above about 50%, no power saving, unlocked, Stay awake on, nobody touching it. Charging warms it, so say when it was plugged in.
+- Which is it? The game's step near or over a tick, and speed below 100%: simulation. `gpu` near the budget: rendering; compare a cheaper look with `-Set`. Neither, but late frames: something in between, such as uploads, saving or loading.
+- Frames wait for the screen, and phones change its refresh rate as they like, so p50 says little. Look at the worst second, the late frames and the speed.
+- The game's own times are read once a frame: at 120 Hz most ticks count twice, and of several in one frame only the last. They point to a cause; the verdict doesn't use them.
+- A value whose game ends sooner is measured for less long. The line says so; compare such values with care.
+- The build is a debug build. A release is somewhat faster, so a near miss there may hold. And a run of seconds on a cool phone doesn't show what ten minutes do. Say both.
+- The script switches the tools' rolling recording off. In ordinary play of a debug build it is on, and its checkpoint each second can cost a large game a frame. So for judging smoothness by hand, set `"record": false` in `devtools/devtools.json` of the test build.
+- Then a person plays for five to ten minutes, for touch, stutter and heat in the hand. No script shows that.
+
+**A miss** isn't fixed in passing. Report the highest value that holds and what costs the time, and offer an optimisation round of its own: same scenarios before and after, the rules unchanged (state hash). Until then use the highest value that holds as the default.
+
 ## Traps
 - A `--script` run that hits an error before `quit()` never exits. Give your own scripts `--quit-after <frames>` and a command timeout. A long loop inside one
   frame isn't stopped by `--quit-after`, so also check the clock in the loop.

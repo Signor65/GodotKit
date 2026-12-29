@@ -1,17 +1,49 @@
 extends RefCounted
 ## What play.ps1 and capture.ps1 ask for, as arguments behind "--". Only names that the game registered and numbers are accepted: no paths, code or method names.
 ## The answer is one line on the output: DEVTOOLS {json}
+## A phone hands no arguments to a game. There perf-phone.ps1 leaves them in user://devtools/request.json, which counts for one start, and reads answer.json.
 
 const DevFiles := preload("files.gd")
+const DevBench := preload("bench.gd")
+const REQUEST := DevFiles.ROOT + "/request.json"
+const ANSWER := DevFiles.ROOT + "/answer.json"
 const PREFIX := "--devtools-"
-const KNOWN: Array[String] = ["list", "scenario", "seed", "preset", "ticks", "until", "timeout", "run", "replay", "stop-at", "pace", "capture"]
+const KNOWN: Array[String] = ["list", "scenario", "seed", "preset", "ticks", "until", "timeout", "run", "replay", "stop-at", "pace", "capture", "bench", "set", "fps"]
 ## The verdicts of a replay that a caller may take for "all is well"
 const GOOD: Array[String] = ["same", "fixed", "same_so_far"]
 
 
+static var _given: Variant = null
+static var _by_file := false
+
+
+## The arguments, and on a phone those of a request that waits. It is removed as soon as it is read, so the next start is an ordinary one.
+static func _arguments() -> PackedStringArray:
+	if _given == null:
+		_given = OS.get_cmdline_user_args()
+		if OS.has_feature("android") and FileAccess.file_exists(REQUEST):
+			var asked := DevFiles.read_json(REQUEST)
+			DirAccess.remove_absolute(REQUEST)
+			# One that was left behind, by a cable that came loose, mustn't change a start of days later
+			if asked.has("data") and asked.data.get("arguments") is Array and absf(Time.get_unix_time_from_system() - float(asked.data.get("at", 0))) < 60.0:
+				_given = PackedStringArray(asked.data.arguments.map(str))
+				_by_file = true
+	return _given
+
+
+## "sand.columns:144+glass.finish:Clear tint" as {id: value}. A value is JSON, or else text.
+static func read_settings(text: String) -> Dictionary:
+	var found := {}
+	for part in text.split("+", false):
+		var json := JSON.new()
+		var value := part.get_slice(":", 1) if ":" in part else ""
+		found[part.get_slice(":", 0).strip_edges()] = json.data if json.parse(value) == OK else value
+	return found
+
+
 static func read() -> Dictionary:
 	var found := {}
-	for argument in OS.get_cmdline_user_args():
+	for argument in _arguments():
 		if argument.begins_with(PREFIX):
 			var name := argument.trim_prefix(PREFIX).get_slice("=", 0)
 			found[name] = argument.get_slice("=", 1) if "=" in argument else "true"
@@ -54,15 +86,24 @@ static func run(tools: Node) -> void:
 		for name: String in ["seed", "preset"]:
 			if asked.has(name):
 				options[name] = asked[name]
+		if asked.has("set"):
+			options.set = read_settings(asked.set)
 		result = await tools.start(asked.scenario, options)
 	elif asked.has("preset"):
 		result = tools.presets.load_preset(asked.preset)
 	if result.has("error"):
 		push_error("GodotKit devtools: " + result.error)
-	if not asked.has("run"):
+	if not asked.has("run") and not asked.has("bench"):
 		return
 	if result.has("error"):
 		_finish(tools, result, 2)
+		return
+	if asked.has("bench"):
+		var known: Dictionary = tools.scenarios.get(asked.get("scenario", ""), {})
+		result.merge(await DevBench.run(tools, int(asked.get("ticks", known.get("ticks", 0))), float(asked.bench), float(asked.get("fps", "60"))), true)
+		result.settings = tools.values.snapshot()
+		result.errors = tools.errors.recent().filter(func(item: Dictionary) -> bool: return item.kind != "warning")
+		_finish(tools, result, {"HOLDS": 0, "UNMEASURED": 2}.get(result.verdict, 1))
 		return
 	var about: Dictionary = tools.scenarios.get(asked.get("scenario", ""), {})
 	var ran: Dictionary = await tools.player.run(int(asked.get("ticks", about.get("ticks", 600))), asked.get("until", str(about.get("until", ""))), timeout, pace)
@@ -78,6 +119,8 @@ static func run(tools: Node) -> void:
 static func _finish(tools: Node, result: Dictionary, code: int) -> void:
 	result.exit = code
 	print("DEVTOOLS " + JSON.stringify(result, "", false, true))
+	if _by_file:
+		DevFiles.write_json(ANSWER, result)
 	tools.get_tree().quit(code)
 
 

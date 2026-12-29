@@ -102,6 +102,21 @@ try {
 	Assert 'killed in the background and started again: no errors' ((Invoke-Kit 'android-test.ps1' '-Project', $project, '-Serial', $Serial, '-Steps', 'kill') -eq 0) $out
 	Assert '  preset and captures are still there' ((Get-Remote 'presets/phone.json') -eq $preset -and (Invoke-Capture '-List', '-Serial', $Serial) -eq 0 -and [regex]::Matches($out, '(?m)^\d{8}-').Count -eq $had + 2) $out
 
+	# Measured by perf-phone.ps1. How fast an emulator is doesn't matter here, only that the right thing runs and the answer comes back.
+	Assert 'perf-phone: refused while the game is open' ((Invoke-Kit 'perf-phone.ps1' '-Project', $project, '-Serial', $Serial, '-Scenario', 'almost_full') -eq 2 -and $out -match 'is open on the phone') $out
+	[void](Invoke-Shell "input keyevent KEYCODE_HOME"); [void](Invoke-Shell "run-as $package sh -c 'mkdir -p files/save && echo mine > files/save/progress'"); Start-Sleep 2
+	$code = Invoke-Kit 'perf-phone.ps1' '-Project', $project, '-Serial', $Serial, '-Scenario', 'almost_full', '-Vary', 'sim.fall_every=3,12', '-Set', 'look.shape=round', '-Seconds', '8', '-Json'
+	$runs = @(($out | ConvertFrom-Json -AsHashtable -ErrorAction Ignore).runs)
+	Assert 'perf-phone: both values measured, with frames, ticks and the game''s own times' ($code -in 0, 1, 2 -and $out -notmatch 'BROKE OFF' -and $runs.Count -eq 2 -and $runs[0].value -eq '3' -and $runs[1].value -eq '12' -and -not ($runs | Where-Object { $_.result.frames -lt 1 -or $_.result.ticks -lt 1 -or -not $_.result.parts_ms['sim.step_ms'].Count })) $out
+	Assert '  a value that the game refuses ends it, with the reason' ((Invoke-Kit 'perf-phone.ps1' '-Project', $project, '-Serial', $Serial, '-Scenario', 'almost_full', '-Vary', 'sim.clear_at=9', '-Seconds', '5') -eq 2 -and $out -match 'BROKE OFF.*the fixture refuses 9') $out
+	# The game quit while its window was still opening. A start right after that crashed the emulator itself ("Failed to find ColorBuffer" in its log).
+	Start-Sleep 10
+	$tar = Get-ChildItem "$project\.godot\godotkit" -Recurse -Filter player-files.tar | Select-Object -Last 1
+	Assert '  the player''s files were copied here first, and are as they were' ("$(& "$env:SystemRoot\System32\tar.exe" -xOf $tar.FullName files/save/progress)" -eq 'mine' -and (Invoke-Shell "run-as $package cat files/save/progress") -eq 'mine' -and $runs.Count -and -not ($out -match 'changed files of its own'))
+	$old = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('{"arguments":["--devtools-scenario=empty","--devtools-bench=4"],"at":1000}'))
+	[void](Invoke-Shell "run-as $package sh -c 'echo $old | base64 -d > files/devtools/request.json'")
+	Assert '  a request that was left behind long ago is thrown away, and the game starts as always' ((Invoke-Kit 'android-test.ps1' '-Project', $project, '-Serial', $Serial, '-Steps', 'start', '-Wait', '12') -eq 0 -and (Invoke-Shell "run-as $package ls files/devtools") -notmatch 'request|answer') $out
+
 	# To this computer
 	$before = Invoke-Shell "run-as $package ls -lR files/devtools"
 	Assert 'pulled' ((Invoke-Capture '-Pull', '-Id', $first, '-Serial', $Serial) -eq 0 -and $out -match 'copied from') $out
