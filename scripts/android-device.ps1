@@ -93,13 +93,14 @@ function Get-AbiMismatch([string[]]$Has, [string[]]$Device) {
 	return "the APK has $($Has -join ', '), the device takes $($Device -join ' or '). Turn on architectures/$($Device[0]) in the preset$(if ($Device[0] -like 'x86*') { ', which a PC emulator needs' })."
 }
 # adb install -r, which keeps the app's data. ok, or error; lost says that it is the connection's and not the APK's, again that it took a second try.
-# Only an install that was cut off, without a reason from the device ('Failure [...]'), is repeated, once.
+# Only an install that was cut off is repeated, once: adb gives no reason then, or one about the connection. Every other reason is the device's.
 function Install-Apk([string]$File) {
 	for ($try = 1; ; $try++) {
 		$answer = Invoke-Adb @('install', '-r', $File) 120
 		$last = @($answer -split '\r?\n' | Where-Object { $_ })[-1]
 		if ($answer -match '(?m)^Success') { return [pscustomobject]@{ ok = $true; error = ''; lost = $false; again = $try -gt 1 } }
-		if ($answer -match 'Failure \[|INSTALL_') { return [pscustomobject]@{ ok = $false; error = $last; lost = $false; again = $try -gt 1 } }
+		$why = if ($answer -match '(?m)failed to install .*\.apk:[ \t]*(\S.*)$') { $Matches[1] }
+		if ($answer -match 'Failure \[|INSTALL_' -or ($why -and $why -notmatch "closed|device '.*' not found|no devices|offline|unauthori|daemon|protocol fault|connect")) { return [pscustomobject]@{ ok = $false; error = $last; lost = $false; again = $try -gt 1 } }
 		$cut = Format-DeviceError
 		if ($try -eq 2) { return [pscustomobject]@{ ok = $false; error = $cut; lost = $true; again = $true } }
 		$trouble = Get-DeviceTrouble

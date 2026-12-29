@@ -69,7 +69,8 @@ function Get-ClaudeState([string]$Project) {
 	if (-not $market) { return New-State 'unknown' 'on in this game, and not downloaded yet: Claude Code offers that when you open the folder' }
 	$from = if ($market.source.path) { $market.source.path } elseif ($market.source.repo) { "$($market.source.repo), $($market.source.ref)" }
 	# Each game has its own installed version, which can be behind the scripts
-	$installed = @((Read-AgentJson "$claudeDir\plugins\installed_plugins.json").plugins.'godotkit@godotkit' | Where-Object { $_.scope -eq 'user' -or "$($_.projectPath)".TrimEnd('\') -eq $Project })[-1]
+	$installed = @((Read-AgentJson "$claudeDir\plugins\installed_plugins.json" ([ref]$wrong)).plugins.'godotkit@godotkit' | Where-Object { $_.scope -eq 'user' -or "$($_.projectPath)".TrimEnd('\') -eq $Project })[-1]
+	if ($wrong) { return New-State 'unknown' "$wrong can't be read, so whether the skills are installed for this game isn't known. GodotKit doesn't touch that file" }
 	# Claude Code doesn't load a plugin that a game's settings only turn on
 	if (-not $installed) { return New-State 'off' 'turned on in this game, but not installed for it. In this folder: claude plugin install godotkit@godotkit --scope project' }
 	$old = if ($installed.installPath -and (Test-Path -LiteralPath $installed.installPath) -and (Read-KitCopy $installed.installPath).contract -lt (Read-KitCopy "$PSScriptRoot\..").contract) { "The skills that Claude Code has for this game, $($installed.version), are older than its files. In this folder: claude plugin marketplace update godotkit, then claude plugin update godotkit@godotkit --scope $($installed.scope)" }

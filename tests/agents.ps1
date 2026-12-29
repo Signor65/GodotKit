@@ -314,6 +314,9 @@ try {
 				Assert '  and downloaded, but never installed for this game: Claude Code doesn''t load it, so it is off, with the command' ((Get-ClaudeState $game).state -eq 'off' -and (Get-ClaudeState $game).detail -match 'claude plugin install godotkit@godotkit --scope project') (Get-ClaudeState $game).detail
 				ConvertTo-Json @{ plugins = @{ 'godotkit@godotkit' = @(@{ scope = 'project'; projectPath = $game; version = '2.10.0'; installPath = "$pc\none" }) } } -Depth 5 | Set-Content "$pc\claude\plugins\installed_plugins.json"
 				Assert '  and installed: on' ((Get-ClaudeState $game).state -eq 'on') (Get-ClaudeState $game).detail
+				$list = "$pc\claude\plugins\installed_plugins.json"; $whole = [IO.File]::ReadAllText($list); [IO.File]::WriteAllText($list, '{ "plugins": ')
+				Assert '  the list of installed plugins is damaged: not known, instead of not installed' ((Get-ClaudeState $game).state -eq 'unknown' -and (Get-ClaudeState $game).detail -match 'installed_plugins\.json') (Get-ClaudeState $game).detail
+				[IO.File]::WriteAllText($list, $whole)
 				[IO.File]::WriteAllText("$game\.claude\settings.local.json", '{"enabledPlugins": {"godotkit@godotkit": false}}')
 				Assert '  the local settings win' ((Get-ClaudeState $game).state -eq 'off') (Get-ClaudeState $game).detail
 				[IO.File]::WriteAllText("$game\.claude\settings.local.json", '{"enabledPlugins": ')

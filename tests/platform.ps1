@@ -230,6 +230,10 @@ try {
 			Set-Answers @($cut, $here, @('Success', '', 0)); $said = Install-Apk 'a.apk'; Assert '  the connection is cut meanwhile: once more, and that is said' ($said.ok -and $said.again) ($said | ConvertTo-Json)
 			Set-Answers @($cut, $here, $cut, $here); $said = Install-Apk 'a.apk'; Assert '  cut again: an error of the connection, not of the APK' (-not $said.ok -and $said.lost -and $said.error -match 'emulator-5584.*failed to install' -and (Get-Asked).Count -eq 3) "$($said | ConvertTo-Json) $((Get-Asked).Count)"
 			Set-Answers @(, @('', 'adb.exe: failed to install a.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]', 1)); $said = Install-Apk 'a.apk'; Assert '  refused by the device: its reason, and not tried again' (-not $said.ok -and -not $said.lost -and $said.error -match 'UPDATE_INCOMPATIBLE' -and (Get-Asked).Count -eq 1) ($said | ConvertTo-Json)
+			foreach ($why in "adb.exe: failed to install a.apk: Exception occurred while executing 'install': java.io.IOException: Requested internal only, but not enough space", "adb.exe: failed to install a.apk: cmd: Can't find service: package") {
+				Set-Answers @(@('', $why, 1), $here); $said = Install-Apk 'a.apk'; Assert "  a refusal in other words is the device's as well: '$($why.Substring(33, 24))...'" (-not $said.ok -and -not $said.lost -and $said.error -eq $why -and @(Get-Asked).Count -eq 1) ($said | ConvertTo-Json)
+			}
+			Set-Answers @(@('', "adb.exe: failed to install a.apk: device 'emulator-5584' not found", 1), $here, @('Success', '', 0)); $said = Install-Apk 'a.apk'; Assert '  but adb''s own words about the connection are not' ($said.ok -and $said.again) ($said | ConvertTo-Json)
 			# The app's log. One that can't be read must not look like one without errors
 			$Serial = 'emulator-5584'
 			Set-Answers @(@("package:com.a.b uid:10200`r`n", '', 0), @('fine', '', 0), @('--------- beginning of crash', '', 0)); $said = Read-AppLog 'com.a.b' '01-01 00:00:00.000' '77'
@@ -345,9 +349,10 @@ try {
 			$stays = & $make "Stubborn PC $PID" ($code0 + "`tget_tree().auto_accept_quit = false`n")
 			$ends = & $make "Short PC $PID" ($code0 + "`tget_tree().quit(3)`n")
 			$frozen = & $make "Frozen PC $PID" ($code0 + "`tawait get_tree().create_timer(0.3).timeout`n`twhile true: pass`n")
+			$loads = & $make "Loading PC $PID" ($code0 + "`tawait get_tree().create_timer(2.0).timeout`n`tOS.delay_msec(12000)`n")
 			$leaves = & $make "Leaving PC $PID" ($code0 + "func _process(_delta: float) -> void:`n`tif DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_MINIMIZED: get_tree().quit()`n")
 			$runs = @(
-				@{ dir = $frozen; with = @('-Wait', '1') }, @{ dir = $leaves; with = @('-Wait', '1', '-Json') },
+				@{ dir = $frozen; with = @('-Wait', '1') }, @{ dir = $loads; with = @('-Wait', '8') }, @{ dir = $leaves; with = @('-Wait', '1', '-Json') },
 				@{ dir = $fine; with = @('-Wait', '2', '-Json') }, @{ dir = $fails; with = @('-Wait', '2') }, @{ dir = $stays; with = @('-Wait', '1') }, @{ dir = $ends; with = @('-Wait', '1') }
 			) | ForEach-Object -ThrottleLimit 2 -Parallel { $_.out = @(& $using:shell -NoProfile -File "$using:kit\scripts\windows-test.ps1" -Project $_.dir @($_.with) 2>&1 | ForEach-Object { "$_" }) -join "`n"; $_.exit = $LASTEXITCODE; $_ }
 			$of = { param($Dir) $runs | Where-Object dir -eq $Dir }
@@ -363,6 +368,7 @@ try {
 			Assert 'a release build, in a size of choice' ($code -eq 0 -and $out -match '1000x400' -and (Get-ChildItem "$fine\builds\windows" -Filter '*.exe' | Where-Object Name -NotLike '*-debug*')) "$code $out"
 			Assert 'unknown steps and sizes: 2' ((Invoke-Kit 'windows-test' @('-Project', $fine, '-Steps', 'fly')) -eq 2 -and (Invoke-Kit 'windows-test' @('-Project', $fine, '-Size', 'big')) -eq 2) $out
 			$run = & $of $frozen; Assert 'a game that is frozen, with its window there and nothing in the log: 1, and it is stopped' ($run.exit -eq 1 -and $run.out -match 'FAIL start.*frozen' -and -not (Get-Process -Name 'frozenpc*' -ErrorAction Ignore)) $run.out
+			$run = & $of $loads; Assert '  one that only loads for 12 seconds: waited for, and all passes' ($run.exit -eq 0 -and $run.out -match 'PASS close') $run.out
 			$run = & $of $leaves; Assert 'a game that ends before its window is closed: the close step fails too, and isn''t left out' ($run.exit -eq 1 -and ($run.out | ConvertFrom-Json).stages[-1].name -eq 'close' -and $run.out -match 'had ended by itself before') $run.out
 			$own = "$fine\mine.exe"; Copy-Item (& $of $fine | ForEach-Object { ($_.out | ConvertFrom-Json).exe }) $own; $print = (Get-FileHash $own).Hash
 			$code = Invoke-Kit 'windows-test' @('-Project', $fine, '-Exe', $own, '-Wait', '1')
@@ -375,7 +381,7 @@ try {
 	}
 } finally {
 	# The export itself makes a user folder for each game
-	foreach ($name in 'Fine', 'Failing', 'Stubborn', 'Short', 'Locked', 'Frozen', 'Leaving') { Remove-Item -LiteralPath "$env:APPDATA\Godot\app_userdata\$name PC $PID" -Recurse -Force -ErrorAction Ignore }
+	foreach ($name in 'Fine', 'Failing', 'Stubborn', 'Short', 'Locked', 'Frozen', 'Leaving', 'Loading') { Remove-Item -LiteralPath "$env:APPDATA\Godot\app_userdata\$name PC $PID" -Recurse -Force -ErrorAction Ignore }
 	if (-not $Keep) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Ignore }
 }
 Write-Output "$(if ($bad) { "$bad check(s) FAILED" } else { 'All passed' }), $([math]::Round($clock.Elapsed.TotalSeconds))s$(if ($Keep) { ", games in $root" })"

@@ -169,11 +169,13 @@ try {
 	for ($answers = 0; $answers -lt 10 -and $window -ne [IntPtr]::Zero -and -not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 60; ) { if (Test-Answer 10000) { $answers++ }; Start-Sleep -Milliseconds 50 }
 	$up = [math]::Round($clock.Elapsed.TotalSeconds, 1)
 	if (-not $process.HasExited) { [void]$process.WaitForExit($Wait * 1000) }
-	# Frozen since the start or since then: the window is there, and nobody plays
-	$frozen = -not $process.HasExited -and $window -ne [IntPtr]::Zero -and -not (Test-Answer 5000) -and -not $process.HasExited
+	# Frozen: the window is there, and nobody plays. A game that loads something big doesn't answer for a while either, so it gets 30 seconds
+	$since = [System.Diagnostics.Stopwatch]::StartNew(); $frozen = $window -ne [IntPtr]::Zero
+	while ($frozen -and -not $process.HasExited -and $since.Elapsed.TotalSeconds -lt 30) { if (Test-Answer 5000) { $frozen = $false } else { Start-Sleep -Milliseconds 200 } }
+	if ($process.HasExited) { $frozen = $false }
 	$news = Read-News
 	$driver = @($news.lines | Where-Object { $_ -match '^(D3D12|Vulkan|OpenGL|OpenGL API)\b' })[0]
-	$state = if ($process.HasExited) { "the game ended by itself after $([math]::Round($clock.Elapsed.TotalSeconds, 1))s, exit code $($process.ExitCode)" } elseif ($window -eq [IntPtr]::Zero) { 'the game runs, but no window came up in 30 seconds' } elseif ($frozen) { "the game is frozen: its window doesn't answer, $([math]::Round($clock.Elapsed.TotalSeconds, 1))s after the start" } else { "running, up after ${up}s, window $(Get-WindowSize)$(if ($driver) { ", $($driver.Trim())" })" }
+	$state = if ($process.HasExited) { "the game ended by itself after $([math]::Round($clock.Elapsed.TotalSeconds, 1))s, exit code $($process.ExitCode)" } elseif ($window -eq [IntPtr]::Zero) { 'the game runs, but no window came up in 30 seconds' } elseif ($frozen) { "the game is frozen: its window gave no answer for 30 seconds" } else { "running, up after ${up}s, window $(Get-WindowSize)$(if ($driver) { ", $($driver.Trim())" })" }
 	$alive = -not $process.HasExited -and $window -ne [IntPtr]::Zero -and -not $frozen
 	if ('start' -in $Steps -or -not $alive -or $news.errors) { Add-Stage 'start' ($alive -and -not $news.errors) "$state$(if ($news.errors) { ', with errors in the log' })" $news.errors $logFile }
 	if (-not $alive) { Exit-Test }
