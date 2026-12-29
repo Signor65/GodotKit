@@ -1,0 +1,12 @@
+{
+  "name": "godotkit",
+  "version": "2.11.1",
+  "description": "Lightweight skills for solo Godot game development, for Windows and Android: critique, design, prototype, build, polish, verify, release, exact answers about puzzle rules, and optional in-game tuning, capture and replay tools and Blender assets.",
+  "author": { "name": "Darryl" },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "GodotKit",
+    "shortDescription": "Skills and scripts for making Godot games alone",
+    "category": "Productivity"
+  }
+}

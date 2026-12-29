@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GodotKit field guide</title>
-<meta name="claude:search" content="A practical guide to making Godot games for Android with Claude Code and the GodotKit skills. Covers ideas and prototypes, game mechanics, visuals, testing, bugs, performance, Android builds and the everyday tools, with prompts to copy. Teal and sand colours, with a small falling-sand toy at the top. Also a handbook, cheat sheet or workflow manual.">
+<meta name="claude:search" content="A practical guide to making Godot games for Windows and Android with Claude Code or Codex and the GodotKit skills. Covers ideas and prototypes, game mechanics, visuals, testing, bugs, performance, Windows and Android builds and the everyday tools, with prompts to copy. Teal and sand colours, with a small falling-sand toy at the top. Also a handbook, cheat sheet or workflow manual.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e1717);--ink:light-dark(#122222,#e6efec);--soft:light-dark(#4a5f5e,#a3b8b4);--teal:light-dark(#0b6464,#0a4646);--link:light-dark(#0b6464,#7fd6cc);--sand:light-dark(#ffe3a0,#3d3217);--tint:light-dark(#e3f1ee,#162626);--hot:light-dark(#c9341f,#ff8a78);--bar:light-dark(#0b6464,#17857e);--line:light-dark(#bcd2ce,#2c4342);--code:light-dark(#0e2b2b,#081010)}
@@ -71,12 +71,12 @@ small{font-size:14px;color:var(--soft)}
 
 <header class="band hero"><div>
 <div>
-<h1>Making Android games with GodotKit</h1>
+<h1>Making games with GodotKit</h1>
 <p>Ask for what you want in plain words. Claude makes the change, runs the cheapest check that could prove it wrong, and tells you what it couldn't check. Type a skill when you want a particular way of working.</p>
 <ul>
 <li><b>You decide</b> what is fun, how it feels in the hand, and when to stop.</li>
 <li><b>Claude decides</b> how to build it, and shows evidence that it works.</li>
-<li><b>A real phone decides</b> speed, touch, sound and vibration.</li>
+<li><b>The real hardware decides</b> speed and controls: a phone in the hand, or a PC that isn't yours.</li>
 </ul>
 </div>
 <div class="phone">
@@ -87,12 +87,14 @@ small{font-size:14px;color:var(--soft)}
 </div></header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#start">Start</a><a href="#ideas">Ideas</a><a href="#mechanics">Mechanics</a><a href="#visuals">Visuals</a><a href="#testing">Testing</a><a href="#bugs">Bugs</a><a href="#speed">Speed</a><a href="#android">Android</a><a href="#tools">Tools</a><a href="#trouble">Trouble</a>
+<a href="#start">Start</a><a href="#ideas">Ideas</a><a href="#mechanics">Mechanics</a><a href="#visuals">Visuals</a><a href="#testing">Testing</a><a href="#bugs">Bugs</a><a href="#speed">Speed</a><a href="#builds">Builds</a><a href="#tools">Tools</a><a href="#trouble">Trouble</a>
 </nav>
 
 <section class="band" id="start">
 <h2>Plain words are enough</h2>
-<p class="lead">Open the game in Godot, run <code>claude</code> in its folder, and ask. Claude loads the skill that fits. Type one when you want a certain skill or mode.</p>
+<p class="lead">Open the game in Godot, run <code>claude</code> or open Codex in its folder, and ask. The skill that fits loads by itself. Name one when you want a certain skill or mode.</p>
+<p>Both agents have the same skills and the same instructions, and you can switch between them in one game. This guide says "Claude" and shows prompts as Claude Code takes them. In Codex, pick the skill with <code>$</code> and write the rest.</p>
+<p>What the game is made for, Windows, Android or both, is written down in its <code>.gamekit.json</code>. "Improve the inventory" means mouse, focus and a monitor in a Windows game, and thumbs and a small screen in an Android one. You don't have to say it each time.</p>
 <table class="stack">
 <thead><tr><th>You want to</th><th>Skill</th><th>You get</th></tr></thead>
 <tbody>
@@ -103,13 +105,13 @@ small{font-size:14px;color:var(--soft)}
 <tr><td>Make it look and feel good</td><td><code>/godotkit:game-polish</code></td><td>Changes based on real screenshots, with values you can tune.</td></tr>
 <tr><td>Prove it, measure it, find out why</td><td><code>/godotkit:game-verify</code></td><td>Tests, repeatable bugs, benchmarks, a look inside the running game.</td></tr>
 <tr><td>Know if a level can be won, and how</td><td><code>/godotkit:game-puzzle</code></td><td>An answer with its limits: a solution to replay, a proof that there is none, or levels made to have exactly one.</td></tr>
-<tr><td>Get it onto a phone or the store</td><td><code>/godotkit:game-release</code></td><td>An APK or AAB, and a list of what still blocks release.</td></tr>
+<tr><td>Make a build to test or give away</td><td><code>/godotkit:game-release</code></td><td>An .exe, or an APK or AAB, and a list of what still blocks release.</td></tr>
 <tr><td>Make a 3D model or an icon</td><td><code>/godotkit:game-asset</code></td><td>Optional, needs Blender: a checked model or picture in the game. See the README.</td></tr>
 </tbody></table>
 <div class="two">
 <div><h3>No skill needed</h3>
 <div class="pr"><pre>Change gravity from 900 to 950.</pre></div>
-<div class="pr"><pre>The pause button overlaps the score on tall phones. Fix it and show me a picture.</pre></div></div>
+<div class="pr"><pre>The pause button overlaps the score in a narrow window. Fix it and show me a picture.</pre></div></div>
 <div><h3>A request that works first time</h3>
 <p>Say what the player should see, the edge case you care about, and what must not change. Leave the how to Claude, unless you have a reason.</p>
 <div class="pr"><pre>When a piece lands, it should crumble over about half a second. If the player drops the next piece early, that still works. Don't change scoring.</pre></div></div>
@@ -120,7 +122,7 @@ small{font-size:14px;color:var(--soft)}
 <h2>Ideas: build the riskiest question, not the plan</h2>
 <p class="lead">An idea costs minutes to judge on paper and an evening to feel in the hand. Go to a prototype as soon as the open question is "is this satisfying?"</p>
 <ol class="steps">
-<li><h3>Widen</h3><p>Give a constraint, not a genre. You get a few concepts that differ in what the thumb does, and one recommendation.</p>
+<li><h3>Widen</h3><p>Give a constraint, not a genre. You get a few concepts that differ in what the player does, and one recommendation.</p>
 <div class="pr"><pre>/godotkit:game-design ideate one-handed games about pouring, two-minute runs, no text</pre></div></li>
 <li><h3>Attack your favourite</h3><p>Ask for weaknesses before you get attached. Look for an answer to "what makes it boring, and when?"</p>
 <div class="pr"><pre>/godotkit:game-critic idea falling pieces that crumble into sand; a colour clears when it spans wall to wall</pre></div></li>
@@ -130,12 +132,12 @@ small{font-size:14px;color:var(--soft)}
 <div class="pr"><pre>/godotkit:game-prototype build</pre></div></li>
 <li><h3>Compare, don't argue</h3><p>Two versions in one build, one difference, the same seed, a key to switch.</p>
 <div class="pr"><pre>/godotkit:game-prototype compare crumbling on landing against crumbling in the air</pre></div></li>
-<li><h3>Decide</h3><p>Play cold the next day, one-handed, sound off. Then keep, change one thing, or drop it. Claude can't tell you it's fun.</p>
+<li><h3>Decide</h3><p>Play cold the next day, as a player would: a phone game one-handed with the sound off, a PC game with the controls you use least. Then keep, change one thing, or drop it. Claude can't tell you it's fun.</p>
 <div class="pr"><pre>/godotkit:game-prototype evaluate I restarted six times unprompted, but lost track of the colours when the board filled up</pre></div></li>
 </ol>
 <p style="margin-top:28px"><b>A whole game from a design document?</b> Put it in <code>docs/brief.md</code> and have it reviewed first. Then Claude builds one phase and stops for you to play, even if the document says to go on.</p>
 <div class="pr wide"><pre>Review docs/brief.md revision 1.</pre></div>
-<p><b>Keeping an idea?</b> Ask what to rewrite and what to keep, then move the rules into the real game with <code>game-build</code>. Prototypes are excluded from Android builds, so they can stay in the project.</p>
+<p><b>Keeping an idea?</b> Ask what to rewrite and what to keep, then move the rules into the real game with <code>game-build</code>. Prototypes are excluded from builds, so they can stay in the project.</p>
 </section>
 
 <section class="band" id="mechanics">
@@ -181,13 +183,13 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 </div>
 </div>
 <h3 style="margin-top:28px">Tune while you play</h3>
-<p>Once a game has numbers worth feeling out, add the in-game tools: close Godot and run <code>scripts\devtools.ps1 -Project . -Install</code>, then tell Claude what you want to adjust. F3 opens the panel, on a phone the tab at the left edge does. Save variants as presets and switch between them while the game runs. Your source stays as it is until you decide, and release builds leave the tools out.</p>
+<p>Once a game has numbers worth feeling out, add the in-game tools: close Godot and run <code>pwsh -File godotkit.ps1 devtools -Install</code>, then tell Claude what you want to adjust. F3 opens the panel, on a phone the tab at the left edge does. Save variants as presets and switch between them while the game runs. Your source stays as it is until you decide, and release builds leave the tools out.</p>
 <div class="pr wide"><pre>Register falling speed, spawn chance and the clear size with the in-game tools, plus a scenario with a nearly full board.</pre></div>
 <div class="pr wide"><pre>Put the falling speed from my preset "heavy" into the source, nothing else.</pre></div>
 <h3 style="margin-top:28px">Decide these early, because they are expensive to change</h3>
 <ul>
 <li><b>One seeded random generator per system.</b> Without it, a rare bug can't be replayed.</li>
-<li><b>Rules on the fixed physics tick</b>, visuals in between. Otherwise fast phones and slow phones play different games.</li>
+<li><b>Rules on the fixed physics tick</b>, visuals in between. Otherwise fast and slow machines play different games.</li>
 <li><b>Large grids in one packed array</b>, drawn as one image. Never a node per cell.</li>
 <li><b>A version number in the save file</b> from the first build you give to anyone.</li>
 </ul>
@@ -201,16 +203,17 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <div>
 <h3>Work from a picture</h3>
 <p>Paste a screenshot with Alt+V, or let Claude render the scene. Fix the worst one or two findings, then look again.</p>
-<div class="pr"><pre>/godotkit:game-polish critique the main scene on a compact and a tall phone</pre></div>
+<div class="pr"><pre>/godotkit:game-polish critique the main scene in the smallest and the widest shape it goes to</pre></div>
 <div class="pr"><pre>/godotkit:game-polish art three directions for coloured sand that one person can draw, then a palette for the best one</pre></div>
+<div class="pr"><pre>/godotkit:game-polish ui make the pause menu work with a controller alone</pre></div>
 <div class="pr"><pre>/godotkit:game-polish ui make the HUD reachable with one thumb and safe around camera cutouts</pre></div>
 <div class="pr"><pre>/godotkit:game-polish feel the clear has no impact; show me values I can tune</pre></div>
 <h3 style="margin-top:22px">Four checks that catch most problems</h3>
 <ul>
 <li>Shrink the picture to a thumbnail and turn it grey. The important things must still stand out.</li>
 <li>Colours that are game pieces need a second cue: a pattern, symbol or brightness step.</li>
-<li>Look at 540x960, 540x1200 and 840x960. Overlaps nearly always show in one of them.</li>
-<li>Touch targets at least 90 units wide on a 720-wide screen, with nothing vital in the bottom 5%.</li>
+<li>Look at several shapes. Windows: 1280x720, 1280x800 and 2560x1080. Android: 540x960, 540x1200 and 840x960. Overlaps nearly always show in one of them.</li>
+<li>Can it be used as it will be? Windows: every button by keyboard and controller, with a focus you can see from across the room, and text of 20 units or more on a 1080 base. Android: touch targets at least 90 units wide on a 720-wide screen, with nothing vital in the bottom 5%.</li>
 </ul>
 </div>
 <div>
@@ -231,7 +234,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 
 <section class="band" id="testing">
 <h2>Testing: Claude checks each change, you check the feel</h2>
-<p class="lead">You don't have to ask. The game's <code>CLAUDE.md</code> tells Claude to match the check to the change. Read the end of its answer: it names what was <em>not</em> checked.</p>
+<p class="lead">You don't have to ask. The game's <code>AGENTS.md</code> tells it to match the check to the change. Read the end of its answer: it names what was <em>not</em> checked.</p>
 <table class="stack">
 <thead><tr><th>Change</th><th>Claude runs</th><th>You check</th></tr></thead>
 <tbody>
@@ -240,14 +243,17 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tr><td>Rules or a bug fix</td><td>A test that fails first, then passes and stays</td><td>That the rule is the one you meant</td></tr>
 <tr><td>Scene, interface or shader</td><td>Quick, plus one picture it looks at</td><td>Motion and taste</td></tr>
 <tr><td>Simulation</td><td>Several seeds, and a rule checked on every tick</td><td>Whether the result is fun</td></tr>
-<tr><td>Android behaviour</td><td>Install, start, leave and return on an emulator</td><td>A real phone</td></tr>
+<tr><td>What only the Windows build shows</td><td>Export, start, minimise and return, close, with pictures</td><td>Alt+Tab, a controller, another PC</td></tr>
+<tr><td>What only Android shows</td><td>Install, start, leave and return on an emulator</td><td>A real phone</td></tr>
 </tbody></table>
 <div class="two">
 <div>
 <h3>Run it yourself</h3>
-<p>From the game's folder. <code>Quick</code> takes a few seconds on a small game. GodotKit's scripts are in <code>~/.claude/plugins/marketplaces/godotkit/scripts</code>; elsewhere this guide shortens that to <code>scripts\</code>.</p>
-<div class="pr"><pre>pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/verify.ps1" -Project . -Mode Full -RequireTests</pre></div>
-<div class="pr"><pre>pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/verify.ps1" -Project . -Mode Test -Target test_chain</pre></div>
+<p>From the game's folder. <code>Quick</code> takes a few seconds on a small game. <code>godotkit.ps1</code> finds GodotKit wherever your agent keeps it. A game that doesn't have the file gets it from <code>adopt.ps1</code>; the README says how.</p>
+<div class="pr"><pre>pwsh -File godotkit.ps1 verify -Mode Full -RequireTests</pre></div>
+<div class="pr"><pre>pwsh -File godotkit.ps1 verify -Mode Test -Target test_chain</pre></div>
+<div class="pr"><pre>pwsh -File godotkit.ps1 doctor</pre></div>
+<p><code>doctor</code> says what the game is made for, what is installed, and what is missing.</p>
 <p><span class="warn">SKIP and NONE are not passes.</span> They mean something wasn't checked, for example that there are no tests yet. <code>-RequireTests</code> turns that into a failure, so leave it out until the game has a test.</p>
 </div>
 <div>
@@ -257,7 +263,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <p>For rules with countable moves, Claude can search all of them. You get the solution, or how far the search came. It says nothing about fun.</p>
 <div class="pr"><pre>/godotkit:game-puzzle prove level 12 has only one cheapest solution</pre></div>
 <h3>Test with people early</h3>
-<p>Three to five people, ten minutes each, on a phone. Say nothing while they play. What they do counts for more than what they say.</p>
+<p>Three to five people, ten minutes each, on what the game is made for. Say nothing while they play. What they do counts for more than what they say.</p>
 <div class="pr"><pre>/godotkit:game-verify playtest the first five minutes</pre></div>
 </div>
 </div>
@@ -276,7 +282,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 </div>
 <div>
 <h3>You just saw it</h3>
-<p>With the in-game tools and their recording on, press F2: that keeps a picture, the state and the last 30 seconds. If your simulation can be replayed, Claude runs exactly those seconds again, finds the first bad tick and turns it into a test. Afterwards it only says "fixed" if the same seconds, compared tick by tick, now end well. On a phone it's the camera in the panel, and <code>scripts\capture.ps1 -Pull</code> brings it to the PC.</p>
+<p>With the in-game tools and their recording on, press F2: that keeps a picture, the state and the last 30 seconds. If your simulation can be replayed, Claude runs exactly those seconds again, finds the first bad tick and turns it into a test. Afterwards it only says "fixed" if the same seconds, compared tick by tick, now end well. On a phone it's the camera in the panel, and <code>godotkit.ps1 capture -Pull</code> brings it to the PC.</p>
 <div class="pr"><pre>/godotkit:game-verify regression investigate the latest capture</pre></div>
 <h3 style="margin-top:22px">It only happens while playing</h3>
 <p>Open the project in Godot and let Claude look inside the running game. It can press inputs, step single frames, read any value and take pictures.</p>
@@ -292,7 +298,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 
 <section class="band" id="speed">
 <h2>Speed: measure, change one thing, measure again</h2>
-<p class="lead">At 60 frames per second, everything has to fit in 16.7 ms on the phone. Your desktop is far faster, so use it to compare versions, never to promise a frame rate.</p>
+<p class="lead">At 60 frames per second, everything has to fit in 16.7 ms on the player's machine. Yours is probably faster than a phone and than most players' PCs, so use it to compare versions, never to promise a frame rate.</p>
 <div class="two">
 <div>
 <ol>
@@ -300,32 +306,38 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <li><b>Get a baseline</b> with a fixed seed. Look at p95 and p99, not the average.</li>
 <li><b>Find the cause</b> with timings or the editor's profiler. Don't guess.</li>
 <li><b>Do less work first</b>: skip settled areas, avoid allocating in loops, lower the simulation rate. Threads and C++ come last.</li>
-<li><b>Confirm on a phone</b> after it has warmed up.</li>
+<li><b>Confirm where it will run:</b> on a phone after it has warmed up, or on the weakest PC you can borrow.</li>
 </ol>
 </div>
 <div>
 <div class="pr"><pre>/godotkit:game-verify perf frames drop when the board is full; find the cause, don't change anything yet</pre></div>
 <div class="pr"><pre>/godotkit:game-verify compare the flood fill against run labelling on the same boards</pre></div>
-<p>If the simulation might be too heavy for a phone at all, make that your first prototype.</p>
+<p>With the in-game tools, a scenario of the worst moment gives a verdict, HOLDS, CLOSE or MISSES: <code>godotkit.ps1 play -Scenario &lt;id&gt; -Measure</code> on this PC, <code>godotkit.ps1 perf-phone</code> on a phone.</p>
+<p>If the simulation might be too heavy for the target at all, make that your first prototype.</p>
 </div>
 </div>
 </section>
 
-<section class="band dark" id="android">
-<h2>Android: emulator for crashes, phone for the truth</h2>
+<section class="band dark" id="builds">
+<h2>Builds: scripts for crashes, real hardware for the truth</h2>
 <div class="two">
 <div>
-<h3>On the emulator</h3>
+<h3>Windows</h3>
+<p>Exports the game, starts it with empty saves, takes its picture, minimises and restores it, and closes it. A window opens for some seconds. <code>-Release</code> makes the build for others, <code>-Size 2560x1080</code> tries another shape.</p>
+<div class="pr"><pre>pwsh -File godotkit.ps1 windows-test</pre></div>
+<p>By hand: Alt+Tab from fullscreen, plug a controller in and out during play, and start it once on a PC without Godot. Windows warns about unsigned programs; that is expected.</p>
+</div><div>
+<h3>Android, on the emulator</h3>
 <p>Shows that the game installs, starts, fits the screen and survives leaving and coming back. It runs without a window, takes about two minutes and cleans up after itself.</p>
-<div class="pr"><pre>pwsh -File "$HOME/.claude/plugins/marketplaces/godotkit/scripts/android-test.ps1" -Project . -Avd Medium_Phone_API_37.0 -Steps export,install,start,shot,resume</pre></div>
+<div class="pr"><pre>pwsh -File godotkit.ps1 android-test -Avd Medium_Phone_API_37.0 -Steps export,install,start,shot,resume</pre></div>
 </div>
 <div>
-<h3>On your phone</h3>
+<h3>Android, on your phone</h3>
 <p>Shows speed, heat, touch, sound and vibration. Turn on USB debugging, connect it, and find its serial with <code>adb devices</code>. Installing keeps the game's saves.</p>
 <div class="pr"><pre>/godotkit:game-release install the debug build on my phone, serial &lt;serial&gt;</pre></div>
 </div>
 </div>
-<h3 style="margin-top:26px">Before you publish</h3>
+<h3 style="margin-top:26px">Before you publish on Google Play</h3>
 <ol class="steps">
 <li><h3>Early</h3><p>Choose the package name. It is final after the first upload. If your personal Play account is newer than 13 November 2023, plan for 12 testers over 14 days in a row.</p></li>
 <li><h3>Before the first store build</h3><p>Set Godot's Java SDK Path to JDK 17: the Java 25 it uses now makes APKs, but not the AAB that Play wants. Create the release key yourself and back it up in two places.</p></li>
@@ -342,10 +354,10 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <tbody>
 <tr><td>Godot editor</td><td>Placing things, tuning in the Inspector, playing with F5</td><td>Godot may ask to reload files Claude changed. Say yes unless you have unsaved edits.</td></tr>
 <tr><td>Live editor link (Hi-Godot)</td><td>Questions about the running game</td><td>Works while Godot is open on that project. Never press Configure for Claude Code in its dock.</td></tr>
-<tr><td>GodotKit scripts</td><td>Checks, pictures, benchmarks, Android</td><td>They work without Claude and without the editor. Logs are in <code>.godot/godotkit</code>.</td></tr>
+<tr><td>GodotKit scripts</td><td>Checks, pictures, benchmarks, builds</td><td>They work without Claude and without the editor. Logs are in <code>.godot/godotkit</code>.</td></tr>
 <tr><td>In-game tools</td><td>Tuning by feel, starting at an awkward moment, keeping a rare bug</td><td>Optional, per game. Claude writes what the panel shows in <code>devtools/adapter.gd</code>. Captures hold pictures and device details, so keep them out of Git.</td></tr>
-<tr><td>API lookup</td><td>What a Godot call is named, takes and returns in your version</td><td>Claude uses <code>scripts\api.ps1</code> when it isn't sure. It answers in half a second, without starting Godot. The first time takes a few seconds.</td></tr>
-<tr><td>Code intelligence</td><td>Finding where something in your game is defined or used, and errors right after an edit</td><td>Optional, per game: <code>scripts\intelligence.ps1 -Mode Setup -Project . -Feature gdscript</code>, then a new session. It starts a hidden Godot of its own, which takes about 0.7 GB of memory until 30 minutes without a question. To get that back after 10, start Claude with <code>$env:GODOTKIT_LSP_IDLE_MINUTES = '10'; claude</code>. Each worktree needs the setup too.</td></tr>
+<tr><td>API lookup</td><td>What a Godot call is named, takes and returns in your version</td><td>Claude uses <code>godotkit.ps1 api</code> when it isn't sure. It answers in half a second, without starting Godot. The first time takes a few seconds.</td></tr>
+<tr><td>Code intelligence</td><td>Finding where something in your game is defined or used, and errors right after an edit</td><td>Optional, per game, Claude Code only: <code>godotkit.ps1 intelligence -Mode Setup -Feature gdscript</code>, then a new session. It starts a hidden Godot of its own, which takes about 0.7 GB of memory until 30 minutes without a question. To get that back after 10, start Claude with <code>$env:GODOTKIT_LSP_IDLE_MINUTES = '10'; claude</code>. Each worktree needs the setup too.</td></tr>
 <tr><td>Plan mode</td><td>Save changes, threads, big refactors</td><td>Shift+Tab until it shows plan mode. Skip it for small work.</td></tr>
 <tr><td><code>/rewind</code></td><td>Undoing an experiment that went wrong</td><td>It covers Claude's file edits, not everything a command changed. Git is the real safety net.</td></tr>
 <tr><td><code>/clear</code></td><td>Starting an unrelated job</td><td>Shorter sessions cost less and stay focused. <code>claude -c</code> continues the last one.</td></tr>
@@ -361,7 +373,7 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <li><b>One question or one feature per session.</b></li>
 <li><b>Play before you polish.</b> Nice effects hide a weak loop.</li>
 <li><b>Commit whenever it works</b>, before you try something wild.</li>
-<li><b>Hold it in your hand weekly.</b> Thumbs, glare and warm phones find problems that no script does.</li>
+<li><b>Play the build weekly, where it belongs.</b> Thumbs, glare and warm phones, or a sofa, a controller and a slower PC, find problems that no script does.</li>
 <li><b>Write decisions down.</b> Ask Claude to keep <code>docs/design.md</code> current once the game has real rules.</li>
 </ul>
 </section>
@@ -372,20 +384,23 @@ func test_multiplier_stops_at_the_cap() -&gt; void:
 <thead><tr><th>You see</th><th>It means</th><th>Do this</th></tr></thead>
 <tbody>
 <tr><td>"No Godot editor is connected"</td><td>Godot isn't open on this project</td><td>Open it, then ask again. Everything else works without it.</td></tr>
-<tr><td>No <code>godot-ai</code> in <code>/mcp</code></td><td>Not registered for this folder</td><td>Close Godot and run <code>mcp-setup.ps1 -Project .</code> in a normal terminal.</td></tr>
+<tr><td>No <code>godot-ai</code> in <code>/mcp</code></td><td>Not registered for this folder</td><td>Close Godot and run <code>pwsh -File godotkit.ps1 mcp-setup</code> in a normal terminal, for Codex with <code>-Agent Codex</code>.</td></tr>
+<tr><td>No GodotKit skills in Codex</td><td>Not installed, not turned on in this game, or the folder isn't trusted</td><td><code>godotkit.ps1 doctor</code> says which, and what to do.</td></tr>
+<tr><td>"GodotKit is not installed on this PC"</td><td><code>godotkit.ps1</code> found no copy</td><td>Install it for your agent (README, "Install"), or set <code>GODOTKIT_HOME</code> to a copy.</td></tr>
+<tr><td>"This is a Windows game ...", and a script refuses</td><td>The platform isn't a target in <code>.gamekit.json</code></td><td>Use the script of the game's platform, or add the target if you want it.</td></tr>
 <tr><td>No <code>/godotkit:</code> skills</td><td>The plugin isn't installed in this game</td><td>Run <code>claude plugin install godotkit@godotkit --scope project</code> in its folder.</td></tr>
 <tr><td>A capture says "No recording"</td><td>Recording was off, or the game can't save and load its whole simulation yet</td><td>The capture names the reason. <code>"record": true</code> in <code>devtools/devtools.json</code> turns recording on for every run.</td></tr>
 <tr><td>A replay says INCONCLUSIVE or DIFFERS</td><td>The game took another course than recorded, or some ticks weren't compared, so it proves neither the bug nor the fix</td><td>The answer says what is missing. Often it's a timer or a random generator that the game doesn't save, or a <code>hash</code> in the adapter. Until then, trust the test.</td></tr>
-<tr><td>Parse errors in <code>addons/godotkit_devtools</code></td><td>Its in-game tools are older than 1.1.1, and your game has a class with the same name as one of their scripts, such as <code>Hud</code> or <code>Player</code></td><td>Close Godot and run <code>scripts\devtools.ps1 -Project . -Update</code>. Your class keeps its name.</td></tr>
+<tr><td>Parse errors in <code>addons/godotkit_devtools</code></td><td>Its in-game tools are older than 1.1.1, and your game has a class with the same name as one of their scripts, such as <code>Hud</code> or <code>Player</code></td><td>Close Godot and run <code>godotkit.ps1 devtools -Update</code>. Your class keeps its name.</td></tr>
 <tr><td>Export fails</td><td>Usually a missing SDK part or preset</td><td><code>/godotkit:game-release doctor</code></td></tr>
 <tr><td>Black screen on the phone only</td><td>Often a file name with different capitals, or a filtered file</td><td>Ask Claude to read the game's log from the phone.</td></tr>
 <tr><td>"Refused to replace" a model or icon</td><td>Someone edited the file, it came from another source, or your scenes would lose a part they use</td><td>Read the reasons it lists. Use <code>-Replace</code> only if you agree with every one. Files from GodotKit 2.2.0 need it once.</td></tr>
-<tr><td>Claude uses a function that doesn't exist</td><td>It remembers another Godot version</td><td>"Look it up with <code>api.ps1</code> first." If that says "unknown (inconclusive)", its data can't tell, so ask Claude to check the official docs. In a game made before December 2026, add that line from <code>templates\game-project\CLAUDE.md</code> to its <code>CLAUDE.md</code>.</td></tr>
-<tr><td>Claude reports an error that you can't find in the file</td><td>With code intelligence, it may have seen an older version of the file</td><td>"Run <code>verify.ps1 -Mode Quick</code>, and believe that." If it keeps happening, start a new session. <code>scripts\intelligence.ps1 -Mode Doctor -Project .</code> shows the state.</td></tr>
+<tr><td>Claude uses a function that doesn't exist</td><td>It remembers another Godot version</td><td>"Look it up with <code>api.ps1</code> first." If that says "unknown (inconclusive)", its data can't tell, so ask Claude to check the official docs. In a game made before December 2026, add that line from <code>templates\game-project\AGENTS.md</code> to its instructions.</td></tr>
+<tr><td>Claude reports an error that you can't find in the file</td><td>With code intelligence, it may have seen an older version of the file</td><td>"Run <code>verify.ps1 -Mode Quick</code>, and believe that." If it keeps happening, start a new session. <code>godotkit.ps1 intelligence -Mode Doctor</code> shows the state.</td></tr>
 <tr><td>Claude repeats a failing fix</td><td>It lacks evidence</td><td>"Stop. Reproduce it first and show me the values."</td></tr>
 </tbody></table>
-<p style="margin-top:24px">Starting another game? Three starters (portrait, landscape and 3D) come from one command, <code>scripts\new-game.ps1</code>. The full setup is in the README of GodotKit.</p>
-<small>Written for GodotKit 2.7.1, Godot 4.8, godot-ai 4.6.2 and Claude Code 2.1.358, December 2026.</small>
+<p style="margin-top:24px">Starting another game? Windows or Android or both, 2D or 3D, all come from one command, <code>new-game.ps1</code>. The full setup is in the README of GodotKit.</p>
+<small>Written for GodotKit 2.11.1, Godot 4.8, godot-ai 4.6.2 and Claude Code 2.1.358, December 2026.</small>
 </section>
 
 <script>
