@@ -244,7 +244,7 @@ function Get-BlenderFacts([string]$Exe) {
 	$temp = [IO.Directory]::CreateTempSubdirectory('godotkit-blender-').FullName
 	try {
 		[IO.File]::WriteAllText("$temp\ask.py", "import bpy, json, sys`nprint('GODOTKIT ' + json.dumps({'version': list(bpy.app.version), 'python': list(sys.version_info[:3]), 'bpy': bpy.__file__}))`n")
-		$run = Invoke-Blender $Exe "$temp\ask.py" 'ask' 60 "$temp\log" $temp
+		$run = Invoke-Blender $Exe "$temp\ask.py" 'ask' 60 "$temp\log"
 		$text = [IO.File]::ReadAllText("$temp\log")
 		if ($text -match '(?m)^GODOTKIT (\{.*\})') { return ConvertFrom-Json $Matches[1] }
 		throw $(if ($run.timedOut) { 'no answer in 60 seconds' } else { "exit code $($run.exit), no version" })

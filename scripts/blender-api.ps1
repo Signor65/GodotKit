@@ -58,7 +58,7 @@ if ($Build -or $Refresh) { . "$PSScriptRoot\godot-run.ps1" }  # for the lock and
 
 $extract = {
 	param($staging)
-	$run = Invoke-Blender $exe "$PSScriptRoot\blender\extract_api.py" "$staging\data" $TimeoutSec "$staging\engine.log" $staging
+	$run = Invoke-Blender $exe "$PSScriptRoot\blender\extract_api.py" "$staging\data" $TimeoutSec "$staging\engine.log"
 	if ($run.timedOut) { return "Blender didn't finish in ${TimeoutSec}s" }
 	$text = [IO.File]::ReadAllLines("$staging\engine.log")
 	if ($run.exit -ne 0 -or $text -cnotcontains 'API DONE') { $why = Get-BlenderError $text; return "Blender ended with exit code $($run.exit)$(if ($why.message) { ": $($why.message)" })" }

@@ -40,6 +40,8 @@ class StandIn {
         }
         if (mode == "fail") { Console.WriteLine("ERROR: the stand-in failed"); return 3; }
         if (mode == "hang") Thread.Sleep(600000);
+        // As a graphics driver does: a helper of its own that starts in the same folder and outlives the engine
+        if (mode == "helper") { ProcessStartInfo h = new ProcessStartInfo("ping.exe", "-n 9 127.0.0.1"); h.UseShellExecute = true; h.WindowStyle = ProcessWindowStyle.Hidden; Process.Start(h); mode = "copy"; }
         if (mode != "copy" && mode != "garbage") return 0;
         foreach (string a in args) if (a.StartsWith("--out=")) to = a.Substring(6);
         if (to == null && Array.IndexOf(args, "--python") >= 0) to = args[args.Length - 1];
@@ -288,6 +290,9 @@ $groups = [ordered]@{
 		Assert 'the other lookup: the same rules' ((Bapi -Type Object) -eq 3 -and (Bapi -Build -Type Object -Member location) -eq 0 -and $out -match 'Object\.location: float\[3\]' -and $out -match 'in the interface -10 to 10') $out
 		$mode = 'fail'
 		Assert '  a failed refresh' ((Bapi -Refresh -Json) -eq 5 -and (Json).kept -and (Bapi -Type Object) -eq 0) $out
+		$mode = 'helper'
+		Assert '  a helper of the graphics driver outlives Blender: no half-made folder is left' ((Bapi -Refresh) -eq 0 -and -not (Get-ChildItem "$local\GodotKit\api\blender" -Directory -Filter '.build-*' -Force)) "$out $((Get-ChildItem "$local\GodotKit\api\blender" -Force).Name -join ', ')"
+		$mode = 'copy'
 		$starts = Get-Starts $modeller
 		Assert '  argument, function without descriptions, node with a setting' ((Bapi -Operator export_scene.gltf -Member export_format) -eq 0 -and $out -match 'not listed here' -and (Bapi -Symbol bmesh.ops.bevel -Json) -eq 0 -and (Json).status -eq 'partial' -and
 			(Bapi -Node ShaderNodeBsdfPrincipled) -eq 0 -and $out -match 'more than one is called Value' -and $out -match 'switched off: \[2\] Extra' -and (Bapi -Node ShaderNodeBsdfPrincipled -Set method=b) -eq 0 -and $out -match '\[2\] Extra: Float' -and $out -notmatch 'more than one') $out

@@ -93,16 +93,21 @@ function Get-AbiMismatch([string[]]$Has, [string[]]$Device) {
 	return "the APK has $($Has -join ', '), the device takes $($Device -join ' or '). Turn on architectures/$($Device[0]) in the preset$(if ($Device[0] -like 'x86*') { ', which a PC emulator needs' })."
 }
 # adb install -r, which keeps the app's data. ok, or error; lost says that it is the connection's and not the APK's, again that it took a second try.
-# Only an install that was cut off is repeated, once: adb gives no reason then, or one about the connection. Every other reason is the device's.
+# A refusal by the device is final. Everything else gets one more try, and is then the connection's, unless adb gives a reason that is about neither it nor Android.
 function Install-Apk([string]$File) {
 	for ($try = 1; ; $try++) {
 		$answer = Invoke-Adb @('install', '-r', $File) 120
-		$last = @($answer -split '\r?\n' | Where-Object { $_ })[-1]
 		if ($answer -match '(?m)^Success') { return [pscustomobject]@{ ok = $true; error = ''; lost = $false; again = $try -gt 1 } }
-		$why = if ($answer -match '(?m)failed to install .*\.apk:[ \t]*(\S.*)$') { $Matches[1] }
-		if ($answer -match 'Failure \[|INSTALL_' -or ($why -and $why -notmatch "closed|device '.*' not found|no devices|offline|unauthori|daemon|protocol fault|connect")) { return [pscustomobject]@{ ok = $false; error = $last; lost = $false; again = $try -gt 1 } }
-		$cut = Format-DeviceError
-		if ($try -eq 2) { return [pscustomobject]@{ ok = $false; error = $cut; lost = $true; again = $true } }
+		$lines = @($answer -split '\r?\n' | ForEach-Object Trim | Where-Object { $_ })
+		$why = if ($answer -match 'failed to install .*\.apk:\s*(\S.*)') { $Matches[1].Trim() } else { '' }
+		$refused = if ($answer -match 'Failure \[|INSTALL_') { @($lines -match 'Failure \[|INSTALL_')[0] }
+		# The exception is in the same line or in the next one, and then come the places
+		elseif ($answer -match "Exception occurred while executing '[^']*':\s*(\S.*)" -and $Matches[1] -notmatch 'DeadObject|DeadSystem') { "failed to install $(Split-Path $File -Leaf): $($Matches[1].Trim())" }
+		if ($refused) { return [pscustomobject]@{ ok = $false; error = $refused; lost = $false; again = $try -gt 1 } }
+		if ($try -eq 2) {
+			$lost = -not $why -or $why -match "closed|not found|no devices|offline|authori|daemon|protocol|connect|pipe|EOF|timed? ?out|reset|service|Dead"
+			return [pscustomobject]@{ ok = $false; error = $(if ($lost) { Format-DeviceError } else { "failed to install $(Split-Path $File -Leaf): $why" }); lost = $lost; again = $true }
+		}
 		$trouble = Get-DeviceTrouble
 		if ($trouble) { return [pscustomobject]@{ ok = $false; error = $trouble; lost = $true; again = $false } }
 	}

@@ -17,7 +17,8 @@ function Find-Blender([string]$Explicit, [string[]]$Folders = @("$env:ProgramFil
 
 # Runs one of this kit's scripts in a Blender of its own: no window, factory settings, scripts inside files off, no network. Both users start it
 # here, so what the API lookup finds is what the asset workflow gets. Needs bounded-process.ps1.
-function Invoke-Blender([string]$Exe, [string]$Script, [string]$Argument, [int]$TimeoutSec, [string]$Log, [string]$WorkDir) {
+# $WorkDir isn't a folder that is deleted soon: a helper that the graphics driver starts inherits it, outlives Blender and keeps it from being deleted.
+function Invoke-Blender([string]$Exe, [string]$Script, [string]$Argument, [int]$TimeoutSec, [string]$Log, [string]$WorkDir = [IO.Path]::GetTempPath()) {
 	return Invoke-BoundedProcess $Exe @('--background', '--factory-startup', '--disable-autoexec', '--offline-mode', '--python-exit-code', '1', '--python', $Script, '--', $Argument) $TimeoutSec $Log $WorkDir
 }
 

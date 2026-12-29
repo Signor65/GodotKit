@@ -173,9 +173,10 @@ try {
 	$since = [System.Diagnostics.Stopwatch]::StartNew(); $frozen = $window -ne [IntPtr]::Zero
 	while ($frozen -and -not $process.HasExited -and $since.Elapsed.TotalSeconds -lt 30) { if (Test-Answer 5000) { $frozen = $false } else { Start-Sleep -Milliseconds 200 } }
 	if ($process.HasExited) { $frozen = $false }
+	$silent = [math]::Round($since.Elapsed.TotalSeconds)
 	$news = Read-News
 	$driver = @($news.lines | Where-Object { $_ -match '^(D3D12|Vulkan|OpenGL|OpenGL API)\b' })[0]
-	$state = if ($process.HasExited) { "the game ended by itself after $([math]::Round($clock.Elapsed.TotalSeconds, 1))s, exit code $($process.ExitCode)" } elseif ($window -eq [IntPtr]::Zero) { 'the game runs, but no window came up in 30 seconds' } elseif ($frozen) { "the game is frozen: its window gave no answer for 30 seconds" } else { "running, up after ${up}s, window $(Get-WindowSize)$(if ($driver) { ", $($driver.Trim())" })" }
+	$state = if ($process.HasExited) { "the game ended by itself after $([math]::Round($clock.Elapsed.TotalSeconds, 1))s, exit code $($process.ExitCode)" } elseif ($window -eq [IntPtr]::Zero) { 'the game runs, but no window came up in 30 seconds' } elseif ($frozen) { "the game is frozen: its window gave no answer for 30 seconds" } else { "running, up after ${up}s, window $(Get-WindowSize)$(if ($driver) { ", $($driver.Trim())" })$(if ($silent -ge 1) { ". After $Wait seconds it didn't answer for $silent more, as a player would see: loading, or stuck?" })" }
 	$alive = -not $process.HasExited -and $window -ne [IntPtr]::Zero -and -not $frozen
 	if ('start' -in $Steps -or -not $alive -or $news.errors) { Add-Stage 'start' ($alive -and -not $news.errors) "$state$(if ($news.errors) { ', with errors in the log' })" $news.errors $logFile }
 	if (-not $alive) { Exit-Test }
