@@ -24,6 +24,12 @@ function Get-ExportPresets([string]$Project) {
 	}
 }
 
+# The preset that a game without a profile means for a platform: the one with the usual name, else one that is runnable, else the first
+function Select-ExportPreset([object[]]$Presets, [string]$Platform) {
+	$mine = @($Presets | Where-Object platform -eq $script:platforms[$Platform].export)
+	return @(@($mine | Where-Object name -eq $script:platforms[$Platform].preset) + @($mine | Where-Object { $_.text -match '(?m)^runnable=true' }) + $mine)[0]
+}
+
 # What project.godot and the main scene say: engineVersion, renderer, orientation, and dimension if the main scene's first node shows it
 function Get-EngineFacts([string]$Project) {
 	$text = [IO.File]::ReadAllText((Join-Path $Project 'project.godot'))
@@ -38,7 +44,7 @@ function Get-EngineFacts([string]$Project) {
 		dimension = ''
 	}
 	$scene = (ConvertFrom-GodotString (Read-ProjectSetting $text 'application' 'run/main_scene')) -replace '^res://', ''
-	if ($scene -like '*.tscn' -and (Test-Path -LiteralPath (Join-Path $Project $scene)) -and [IO.File]::ReadAllText((Join-Path $Project $scene)) -match '(?m)^\[node [^\]]*type="(\w+)"') {
+	if ($scene -like '*.tscn' -and (Test-Path -LiteralPath (Join-Path $Project $scene)) -and [IO.File]::ReadAllText((Join-Path $Project $scene)) -match '(?m)^\[node .*$' -and $Matches[0] -match '\stype="(\w+)"') {
 		$facts.dimension = $(if ($Matches[1] -like '*3D') { '3d' } elseif ($Matches[1] -like '*2D' -or $Matches[1] -eq 'Control') { '2d' } else { '' })
 	}
 	return $facts
@@ -55,7 +61,7 @@ function Get-GameProfile([string]$Project) {
 	}
 	$found = @($script:platforms.Keys | Where-Object { $presets.platform -contains $script:platforms[$_].export })
 	if (-not (Test-Path -LiteralPath $game.file)) {
-		foreach ($name in $found) { $game.targets[$name] = New-Target $name (@($presets | Where-Object platform -eq $script:platforms[$name].export)[0].name) }
+		foreach ($name in $found) { $game.targets[$name] = New-Target $name (Select-ExportPreset $presets $name).name }
 		$game.dimension = $facts.dimension
 		if ($found.Count -eq 1) { $game.source = 'inferred'; $game.primary = $found[0]; $game.notes += "There is no $($script:profileFile). The platform is the one of the export presets. adopt.ps1 writes it down." }
 		elseif ($found) { $game.notes += "There is no $($script:profileFile), and the export presets are for $($found -join ' and '): which one comes first isn't known. adopt.ps1 -Platform <one> writes it down." }

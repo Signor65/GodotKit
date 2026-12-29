@@ -146,8 +146,8 @@ function Get-TomlContent($Value) {
 }
 
 # Adds the table [<Path>] with the lines $Lines to the end of a TOML file, or makes the file. Whatever else is in it stays as it is, byte for byte.
-# Returns why it was not done, or nothing. $BeforeSwap: see Set-FileSafely.
-function Add-TomlTable([string]$File, [string[]]$Path, [string]$Lines, [scriptblock]$BeforeSwap = $null) {
+# Returns why it was not done, or nothing. -Try only says whether it could be done, and writes nothing. $BeforeSwap: see Set-FileSafely.
+function Add-TomlTable([string]$File, [string[]]$Path, [string]$Lines, [scriptblock]$BeforeSwap = $null, [switch]$Try) {
 	$strict = [Text.UTF8Encoding]::new($false, $true)
 	try {
 		$old = if (Test-Path -LiteralPath $File) { , [IO.File]::ReadAllBytes($File) }
@@ -161,7 +161,7 @@ function Add-TomlTable([string]$File, [string[]]$Path, [string]$Lines, [scriptbl
 	$gap = if (-not $text.Trim([char]0xFEFF, ' ', "`t", "`r", "`n") -or $text.EndsWith("$eol$eol")) { '' } elseif ($text.EndsWith("`n")) { $eol } else { "$eol$eol" }
 	$add = $gap + $Lines.Replace("`r`n", "`n").Replace("`n", $eol)
 	# Read what would be written, and compare: it has to be the new table and nothing else
-	$byHand = "Add this by hand where it fits:`n$Lines"
+	$byHand = if ($Try) { "Write what is in $($Path[0]) as tables of their own, [$($Path[0]).<name>], or make the entry by hand" } else { "Add this by hand where it fits:`n$Lines" }
 	try { $after = ConvertFrom-Toml ($text + $add) } catch { return "$File is written in a way that takes no table at its end. $byHand" }
 	if ($null -eq (Get-TomlValue $after $Path)) { return "$File would not get the entry this way. $byHand" }
 	for ($n = $Path.Count; $n -gt 0; $n--) {
@@ -171,5 +171,6 @@ function Add-TomlTable([string]$File, [string[]]$Path, [string]$Lines, [scriptbl
 		[void]$in.Remove($Path[$n - 1])
 	}
 	if ((Get-TomlContent $after) -cne (Get-TomlContent $before)) { return "$File would mean something else afterwards. $byHand" }
+	if ($Try) { return Get-LinkTrouble $File }
 	return Set-FileSafely $File $old ([byte[]](@($old | Where-Object { $null -ne $_ }) + $strict.GetBytes($add))) $BeforeSwap
 }

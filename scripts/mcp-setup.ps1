@@ -93,7 +93,12 @@ if ($Agent -eq 'Claude' -and -not $haveClaude -and -not $Status) { Stop-Setup 't
 
 if (-not $Status) {
 	# Before anything is changed: can the entry be made at all?
-	if ($Agent -eq 'Codex') { [void](Get-Registration 'Codex'); if ($codexWrong) { Stop-Setup "$codexWrong. Correct the file, then run this again. Nothing was changed." } }
+	if ($Agent -eq 'Codex') {
+		$there = Get-Registration 'Codex'
+		if ($codexWrong) { Stop-Setup "$codexWrong. Correct the file, then run this again. Nothing was changed." }
+		$wrong = if (-not $there) { Add-TomlTable $codexFile 'mcp_servers', $server "[mcp_servers.$server]`ncommand = `"uvx`"`n" -Try }
+		if ($wrong) { Stop-Setup "$wrong. Then run this again. Nothing was changed." }
+	}
 
 	# 1. Addon
 	$installed = Get-AddonValue 'version'

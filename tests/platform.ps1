@@ -109,6 +109,12 @@ try {
 		Assert 'no profile, two platforms: not guessed' ($g.source -eq 'none' -and -not $g.primary -and @($g.targets.Keys) -join ',' -eq 'windows,android' -and ($g.notes -join ' ') -match 'which one comes first') ($g | ConvertTo-Json -Depth 5)
 		$g = Read-As ''
 		Assert 'no profile and no presets: not guessed' ($g.source -eq 'none' -and -not $g.primary -and ($g.notes -join ' ') -match 'adopt\.ps1') ($g | ConvertTo-Json -Depth 5)
+		$g = Read-As '' $windowsPreset 'inherited' "[gd_scene format=3]`n`n[node name=`"Main`" instance=ExtResource(`"1`")]`n`n[node name=`"Hud`" type=`"Control`" parent=`".`"]`n"
+		Assert 'a main scene that inherits from another one doesn''t say whether it is 2D or 3D, and neither does what is below it' ($g.dimension -eq '') $g.dimension
+		$store = Get-Preset 0 'Play Store' 'Android'
+		foreach ($case in @(($store + (Get-Preset 1 'Android' 'Android')), 'Android'), @(($store.Replace('runnable=true', 'runnable=false') + (Get-Preset 1 'Debug' 'Android')), 'Debug'), @(($store.Replace('runnable=true', 'runnable=false') + (Get-Preset 1 'Other' 'Android').Replace('runnable=true', 'runnable=false')), 'Play Store')) {
+			$g = Read-As '' $case[0]; Assert "several presets for one platform, without a profile: '$($case[1])'" ($g.targets.android.exportPreset -eq $case[1]) $g.targets.android.exportPreset
+		}
 		foreach ($case in @(@('windows'), '3d'), @(@('android'), '2d'), @(@('android', 'windows'), '2d')) {
 			$g = Read-As (New-GameProfileText $case[0][0] $case[0] $case[1])
 			Assert "what is written for $($case[0] -join ' and ') $($case[1]) is read back the same" (-not $g.problems -and $g.primary -eq $case[0][0] -and (@($g.targets.Keys) -join ',') -eq ($case[0] -join ',') -and $g.dimension -eq $case[1]) ($g | ConvertTo-Json -Depth 5)
@@ -164,7 +170,11 @@ try {
 		$code = Invoke-Kit 'doctor' @('-Project', $pc) ($bare + @{ GODOT = "$root\no such godot.exe" })
 		Assert 'no Godot: 1, and where it was looked for' ($code -eq 1 -and $out -match 'MISSING.*Godot.*GODOT') "$code $out"
 		[IO.File]::WriteAllText("$root\silent.cmd", "@exit /b 0`r`n"); $code = Invoke-Kit 'doctor' @('-Project', $pc) ($bare + @{ GODOT = "$root\silent.cmd" })
-		Assert 'a Godot that gives no version: said, and not that the game is from another one' ($out -match 'gave no version' -and $out -notmatch 'last saved by') "$code $out"
+		Assert 'a Godot that gives no version: said, and not that the game is from another one' ($out -match 'gave no version' -and $out -notmatch 'last saved by' -and $code -eq 1 -and $out -notmatch '(?m)^READY') "$code $out"
+		# Java's release file is held open, so that android-doctor.ps1 breaks off in the middle
+		[void](New-Item -ItemType Directory "$root\jdk\bin"); [IO.File]::WriteAllText("$root\jdk\bin\java.exe", ''); $held = [IO.File]::Open("$root\jdk\release", 'Create', 'ReadWrite', 'None')
+		try { $with = $bare + @{ GODOT = $godot; APPDATA = "$root\nobody" }; $with.JAVA_HOME = "$root\jdk"; $code = Invoke-Kit 'doctor' @('-Project', $phone) $with } finally { $held.Dispose() }
+		Assert 'the Android check breaks off: that is something missing, and not READY' ($code -eq 1 -and $out -match 'MISSING\s+Android check: it broke off.*release') "$code $out"
 		$code = Invoke-Kit 'doctor' @() ($bare + @{ GODOT = $godot })
 		Assert 'without a game: kit and engine only' ($code -eq 0 -and $out -match 'GodotKit' -and $out -notmatch 'profile') "$code $out"
 		Assert 'no game here: 2' ((Invoke-Kit 'doctor' @('-Project', "$root\nowhere")) -eq 2) $out
@@ -214,6 +224,12 @@ try {
 			Assert 'none named and only a phone there: it isn''t taken' ($said.error -match 'choose a device.*PHONE2' -and -not $said.serial) ($said | ConvertTo-Json)
 			Set-Answers @(, (& $listed "PHONE2`tdevice", "emulator-5554`tdevice")); $said = Select-AndroidDevice; Assert '  the only emulator is' ($said.serial -eq 'emulator-5554' -and -not $said.error) ($said | ConvertTo-Json)
 			Set-Answers @(, @('', "error: cannot connect to daemon at tcp:5037", 1)); $said = Select-AndroidDevice; Assert '  adb itself fails: its words, not "none connected"' ($said.error -match 'cannot connect to daemon' -and -not $said.serial) ($said | ConvertTo-Json)
+			# Installing. The device's own reasons begin with 'Failure'
+			$Serial = 'emulator-5584'; $cut = @('', "Performing Streamed Install`nadb.exe: failed to install a.apk: ", 1); $here = @('godotkit', '', 0)
+			Set-Answers @(, @("Performing Streamed Install`r`nSuccess`r`n", '', 0)); $said = Install-Apk 'a.apk'; Assert 'installed' ($said.ok -and -not $said.again -and @(Get-Asked)[0] -match '"install" "-r" "a\.apk"') ($said | ConvertTo-Json)
+			Set-Answers @($cut, $here, @('Success', '', 0)); $said = Install-Apk 'a.apk'; Assert '  the connection is cut meanwhile: once more, and that is said' ($said.ok -and $said.again) ($said | ConvertTo-Json)
+			Set-Answers @($cut, $here, $cut, $here); $said = Install-Apk 'a.apk'; Assert '  cut again: an error of the connection, not of the APK' (-not $said.ok -and $said.lost -and $said.error -match 'emulator-5584.*failed to install' -and (Get-Asked).Count -eq 3) "$($said | ConvertTo-Json) $((Get-Asked).Count)"
+			Set-Answers @(, @('', 'adb.exe: failed to install a.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]', 1)); $said = Install-Apk 'a.apk'; Assert '  refused by the device: its reason, and not tried again' (-not $said.ok -and -not $said.lost -and $said.error -match 'UPDATE_INCOMPATIBLE' -and (Get-Asked).Count -eq 1) ($said | ConvertTo-Json)
 			# The app's log. One that can't be read must not look like one without errors
 			$Serial = 'emulator-5584'
 			Set-Answers @(@("package:com.a.b uid:10200`r`n", '', 0), @('fine', '', 0), @('--------- beginning of crash', '', 0)); $said = Read-AppLog 'com.a.b' '01-01 00:00:00.000' '77'
@@ -223,6 +239,12 @@ try {
 			Set-Answers @(, $gone); $said = Read-AppLog 'com.a.b' '01-01 00:00:00.000' '77'; Assert '  also before the app''s number is known' ($said.error -match 'not found') ($said | ConvertTo-Json)
 			Set-Answers @(@("package:com.a.b uid:10200`r`n", '', 0), @('', 'logcat: unrecognized option: --uid', 1), @('by pid', '', 0), @('', '', 0)); $said = Read-AppLog 'com.a.b' '01-01 00:00:00.000' '77'
 			Assert '  an older Android without --uid: by process' (-not $said.error -and $said.text -eq 'by pid' -and (Get-Asked)[2] -match '"--pid" "77"') ($said | ConvertTo-Json)
+			Set-Answers @(, @("4711`r`ngodotkit`r`n", '', 0)); Assert 'the process of an app' ((Get-DevicePid 'com.a.b') -ceq '4711')
+			Set-Answers @(, @("godotkit`r`n", '', 0)); Assert '  it surely isn''t running: empty' ('' -ceq (Get-DevicePid 'com.a.b'))
+			Set-Answers @($restart, @("4711 4712`ngodotkit", '', 0)); Assert '  no answer at first: asked again, and not taken for an app that ended' ((Get-DevicePid 'com.a.b') -ceq '4711')
+			Set-Answers @(, $gone); Assert '  no answer at all: nothing, which isn''t the same as empty' ($null -eq (Get-DevicePid 'com.a.b' 2))
+			Set-Answers @($gone, @("12-29 21:39:05.000`r`n", '', 0)); Assert 'the device''s clock, asked again when the first answer is an error' ((Get-DeviceTime) -ceq '12-29 21:39:05.000')
+			Set-Answers @(, $gone); Assert '  an error is never taken for a time' ('' -ceq (Get-DeviceTime 2))
 			Set-Answers @(@('', 'error: closed', 1), @('godotkit', '', 0)); Assert 'the device answers again: no trouble' (-not (Get-DeviceTrouble)) (Get-DeviceTrouble)
 			Set-Answers @(, $gone); $said = Get-DeviceTrouble 2; Assert '  it doesn''t: what adb says' ($said -match 'emulator-5584' -and $said -match 'not found') $said
 		} finally { $env:ANDROID_ADB_SERVER_PORT = $portBefore; $listener.Stop() }
@@ -234,6 +256,10 @@ try {
 			Assert '  anything else is refused, with what there is' ($wrong -match "'fast -wipe-data'" -and $wrong -match 'host, auto' -and -not $mode) "$mode $wrong"
 			$phone = New-Folder 'Graphics' @{ 'project.godot' = $project; 'main.tscn' = $flat; '.gamekit.json' = $androidOnly; 'export_presets.cfg' = $androidPreset }
 			$code = Invoke-Kit 'android-test' @('-Project', $phone, '-Avd', 'none')
+			$own = "$phone\mine.apk"; [IO.File]::WriteAllText($own, 'mine'); $env:GODOTKIT_EMULATOR_GPU = ''
+			$refused = (Invoke-Kit 'android-test' @('-Project', $phone, '-Apk', $own, '-Steps', 'export,install')) -eq 2 -and $out -match 'write over it'
+			Assert 'an APK of one''s own is never exported over' ($refused -and [IO.File]::ReadAllText($own) -eq 'mine') $out
+			$env:GODOTKIT_EMULATOR_GPU = 'fast -wipe-data'; $code = Invoke-Kit 'android-test' @('-Project', $phone, '-Avd', 'none')
 			Assert '  and android-test stops before it exports' ($code -eq 2 -and $out -match "GODOTKIT_EMULATOR_GPU is 'fast -wipe-data'" -and -not (Test-Path "$phone\builds")) "$code $out"
 		} finally { $env:GODOTKIT_EMULATOR_GPU = $gpuBefore }
 	}
@@ -318,7 +344,10 @@ try {
 			$fails = & $make "Failing PC $PID" ($code0 + "`tget_tree().create_timer(0.5).timeout.connect(func() -> void: push_error(`"broken on purpose`"))`n")
 			$stays = & $make "Stubborn PC $PID" ($code0 + "`tget_tree().auto_accept_quit = false`n")
 			$ends = & $make "Short PC $PID" ($code0 + "`tget_tree().quit(3)`n")
+			$frozen = & $make "Frozen PC $PID" ($code0 + "`tawait get_tree().create_timer(0.3).timeout`n`twhile true: pass`n")
+			$leaves = & $make "Leaving PC $PID" ($code0 + "func _process(_delta: float) -> void:`n`tif DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_MINIMIZED: get_tree().quit()`n")
 			$runs = @(
+				@{ dir = $frozen; with = @('-Wait', '1') }, @{ dir = $leaves; with = @('-Wait', '1', '-Json') },
 				@{ dir = $fine; with = @('-Wait', '2', '-Json') }, @{ dir = $fails; with = @('-Wait', '2') }, @{ dir = $stays; with = @('-Wait', '1') }, @{ dir = $ends; with = @('-Wait', '1') }
 			) | ForEach-Object -ThrottleLimit 2 -Parallel { $_.out = @(& $using:shell -NoProfile -File "$using:kit\scripts\windows-test.ps1" -Project $_.dir @($_.with) 2>&1 | ForEach-Object { "$_" }) -join "`n"; $_.exit = $LASTEXITCODE; $_ }
 			$of = { param($Dir) $runs | Where-Object dir -eq $Dir }
@@ -333,6 +362,12 @@ try {
 			$code = Invoke-Kit 'windows-test' @('-Project', $fine, '-Release', '-Wait', '1', '-Steps', 'export,start,close', '-Size', '1000x400')
 			Assert 'a release build, in a size of choice' ($code -eq 0 -and $out -match '1000x400' -and (Get-ChildItem "$fine\builds\windows" -Filter '*.exe' | Where-Object Name -NotLike '*-debug*')) "$code $out"
 			Assert 'unknown steps and sizes: 2' ((Invoke-Kit 'windows-test' @('-Project', $fine, '-Steps', 'fly')) -eq 2 -and (Invoke-Kit 'windows-test' @('-Project', $fine, '-Size', 'big')) -eq 2) $out
+			$run = & $of $frozen; Assert 'a game that is frozen, with its window there and nothing in the log: 1, and it is stopped' ($run.exit -eq 1 -and $run.out -match 'FAIL start.*frozen' -and -not (Get-Process -Name 'frozenpc*' -ErrorAction Ignore)) $run.out
+			$run = & $of $leaves; Assert 'a game that ends before its window is closed: the close step fails too, and isn''t left out' ($run.exit -eq 1 -and ($run.out | ConvertFrom-Json).stages[-1].name -eq 'close' -and $run.out -match 'had ended by itself before') $run.out
+			$own = "$fine\mine.exe"; Copy-Item (& $of $fine | ForEach-Object { ($_.out | ConvertFrom-Json).exe }) $own; $print = (Get-FileHash $own).Hash
+			$code = Invoke-Kit 'windows-test' @('-Project', $fine, '-Exe', $own, '-Wait', '1')
+			Assert '-Exe: that build is tested and never exported over' ($code -eq 0 -and $out -notmatch 'export' -and (Get-FileHash $own).Hash -eq $print) "$code $out"
+			Assert '  with the export step named as well: 2' ((Invoke-Kit 'windows-test' @('-Project', $fine, '-Exe', $own, '-Steps', 'export,start')) -eq 2 -and $out -match 'write over it' -and (Get-FileHash $own).Hash -eq $print) $out
 			$locked = & $make "Locked PC $PID" $code0
 			$code = Invoke-Kit 'windows-test' @('-Project', $locked, '-Steps', 'start')
 			Assert 'start without a build: 2, and what is missing' ($code -eq 2 -and $out -match 'export step') "$code $out"
@@ -340,7 +375,7 @@ try {
 	}
 } finally {
 	# The export itself makes a user folder for each game
-	foreach ($name in 'Fine', 'Failing', 'Stubborn', 'Short', 'Locked') { Remove-Item -LiteralPath "$env:APPDATA\Godot\app_userdata\$name PC $PID" -Recurse -Force -ErrorAction Ignore }
+	foreach ($name in 'Fine', 'Failing', 'Stubborn', 'Short', 'Locked', 'Frozen', 'Leaving') { Remove-Item -LiteralPath "$env:APPDATA\Godot\app_userdata\$name PC $PID" -Recurse -Force -ErrorAction Ignore }
 	if (-not $Keep) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Ignore }
 }
 Write-Output "$(if ($bad) { "$bad check(s) FAILED" } else { 'All passed' }), $([math]::Round($clock.Elapsed.TotalSeconds))s$(if ($Keep) { ", games in $root" })"

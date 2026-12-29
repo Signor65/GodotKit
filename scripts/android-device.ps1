@@ -59,6 +59,23 @@ function Get-DeviceTrouble([int]$Tries = 5, [int]$Seconds = 10) {
 		Start-Sleep 1
 	}
 }
+# The process of an app: its number, "" if it surely isn't running, nothing at all if the device didn't answer. A missing answer must not look like an app that ended.
+function Get-DevicePid([string]$Package, [int]$Tries = 5) {
+	for ($try = 1; $try -le $Tries; $try++) {
+		if ($try -gt 1) { Start-Sleep 1 }
+		[void](Invoke-Adb @('shell', "pidof $Package; echo godotkit") 10)
+		if ($script:lastTool.code -eq 0 -and $script:lastTool.out -match '\A(\d+)?[\d ]*\s*godotkit\s*\z') { return "$($Matches[1])" }
+	}
+}
+# The device's clock as logcat takes it, or "" if it doesn't come
+function Get-DeviceTime([int]$Tries = 5) {
+	for ($try = 1; $try -le $Tries; $try++) {
+		if ($try -gt 1) { Start-Sleep 1 }
+		[void](Invoke-Adb @('shell', "date '+%m-%d %H:%M:%S.000'") 10)
+		if ($script:lastTool.code -eq 0 -and $script:lastTool.out.Trim() -match '^\d\d-\d\d \d\d:\d\d:\d\d\.000$') { return $Matches[0] }
+	}
+	return ''
+}
 # The processor types that $Serial takes, best first, or in error why that isn't known. Only a list of such names counts as an answer.
 function Get-DeviceAbis([int]$Tries = 5, [int]$Seconds = 10) {
 	$abi = '(armeabi|armeabi-v7a|arm64-v8a|x86|x86_64|riscv64|mips|mips64)'
@@ -74,6 +91,20 @@ function Get-DeviceAbis([int]$Tries = 5, [int]$Seconds = 10) {
 function Get-AbiMismatch([string[]]$Has, [string[]]$Device) {
 	if (-not $Has -or ($Has | Where-Object { $_ -in $Device })) { return '' }
 	return "the APK has $($Has -join ', '), the device takes $($Device -join ' or '). Turn on architectures/$($Device[0]) in the preset$(if ($Device[0] -like 'x86*') { ', which a PC emulator needs' })."
+}
+# adb install -r, which keeps the app's data. ok, or error; lost says that it is the connection's and not the APK's, again that it took a second try.
+# Only an install that was cut off, without a reason from the device ('Failure [...]'), is repeated, once.
+function Install-Apk([string]$File) {
+	for ($try = 1; ; $try++) {
+		$answer = Invoke-Adb @('install', '-r', $File) 120
+		$last = @($answer -split '\r?\n' | Where-Object { $_ })[-1]
+		if ($answer -match '(?m)^Success') { return [pscustomobject]@{ ok = $true; error = ''; lost = $false; again = $try -gt 1 } }
+		if ($answer -match 'Failure \[|INSTALL_') { return [pscustomobject]@{ ok = $false; error = $last; lost = $false; again = $try -gt 1 } }
+		$cut = Format-DeviceError
+		if ($try -eq 2) { return [pscustomobject]@{ ok = $false; error = $cut; lost = $true; again = $true } }
+		$trouble = Get-DeviceTrouble
+		if ($trouble) { return [pscustomobject]@{ ok = $false; error = $trouble; lost = $true; again = $false } }
+	}
 }
 # The lines of an app since $Since: text, the crash log of the device, or in error why they can't be read. An unread log is no log without errors.
 function Read-AppLog([string]$Package, [string]$Since, [string]$AppPid) {

@@ -1,12 +1,14 @@
 # Replaces a file that belongs to somebody, whole or not at all, and never over a change that came in between. Load it with a dot.
 
+# Swapping would put a plain file in the place of a link, and leave the real one as it was. Says so, or nothing.
+function Get-LinkTrouble([string]$File) { if ((Get-Item -LiteralPath $File -Force -ErrorAction Ignore).LinkType -eq 'SymbolicLink') { return "$File is a link. Change the file that it leads to by hand" } }
+
 # $Old is what was read before (nothing if there was no file), $New what it becomes. Returns why it was not done, or nothing. In that case the file is as it was,
 # or as somebody else has just written it. $BeforeSwap is for tests: it runs at the last moment before the new file takes the place of the old one.
 function Set-FileSafely([string]$File, [byte[]]$Old, [byte[]]$New, [scriptblock]$BeforeSwap = $null) {
 	$part = "$File.$([guid]::NewGuid().ToString('N')).part"; $kept = "$part.old"
 	$changed = "$File was changed by something else at the same moment, and that change is kept. Run this again"
-	# Swapping would put a plain file in the place of the link, and leave the real one as it was
-	if ((Get-Item -LiteralPath $File -Force -ErrorAction Ignore).LinkType -eq 'SymbolicLink') { return "$File is a link. Change the file that it leads to by hand" }
+	if ($link = Get-LinkTrouble $File) { return $link }
 	try {
 		[void][IO.Directory]::CreateDirectory((Split-Path $File))
 		$out = [IO.FileStream]::new($part, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)

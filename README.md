@@ -497,10 +497,10 @@ Start with `pwsh -File godotkit.ps1 doctor` in the game's folder. It names what 
 | Claude Code: no `/godotkit:` | The plugin isn't in this game | `claude plugin install godotkit@godotkit --scope project`, then a new session |
 | Codex: no skills | Not installed, not on in this game, or the folder isn't trusted (trusting a folder above it isn't enough without Git) | `doctor` says which. `doctor -AskCodex` asks Codex itself |
 | Codex asks before every script, or doesn't find `pwsh` | Its Windows sandbox runs as another user, who can't start a PowerShell from the Microsoft Store | Say yes, or install one as MSI beside it: `winget install --id Microsoft.PowerShell --version 7.6.11.0 --installer-type wix`. From 7.7 on there is no MSI |
-| Codex: `can't be written here, probably because of a sandbox` | Exports need Godot's own folder | Let it run that command outside the sandbox. Checks and pictures work inside |
+| Codex: `can't be written here, probably because of a sandbox` | Exports need Godot's own folder, and `play` and `capture` the presets and captures in it | Let it run that command outside the sandbox. Checks and pictures work inside |
 | `android-test`: `adb got no answer`, `not found` or `closed` | The connection to the device was lost. Every export by Godot stops the `adb` server that all Android tools share | Run one Android test at a time, also because each emulator takes about 3 GB. If two have to overlap, first set `$env:ANDROID_ADB_SERVER_PORT = 5137` for one of them |
 | The emulator doesn't boot, or its pictures are broken or black | `-Avd` draws on this PC's GPU, and its driver may not manage that. `android-test` prints `Graphics:` with the mode and what the device really draws with | Update the driver, or set `$env:GODOTKIT_EMULATOR_GPU = 'swiftshader'` (also `auto`, `software`, `swangle`, `lavapipe`) |
-| `Too many fragment shader uniforms` or `Shader linking failed` on the emulator | It draws in software, which has fewer uniforms (261) than Godot's Compatibility renderer needs | Leave `GODOTKIT_EMULATOR_GPU` unset for `host`, or test on a phone |
+| `SceneShaderGLES3: Program linking failed` on the emulator | It draws in software, which has fewer uniforms (261) than Godot's Compatibility renderer needs | Leave `GODOTKIT_EMULATOR_GPU` unset for `host`, or test on a phone |
 | Every skill twice in Codex | The installed kit and the link of a development copy are both on | `enabled = false` in the game's `.codex/config.toml` |
 
 ## Move it to another machine

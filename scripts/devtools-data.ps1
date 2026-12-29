@@ -70,6 +70,9 @@ function Get-Captures([string]$Data, [string]$ProjectId) {
 	return @($all | Sort-Object id -Descending)
 }
 
+# A game in a sandbox gets a user folder of its own (godot-run.ps1), where neither these scripts nor the player would find its presets and captures
+$script:noUserFolder = '%APPDATA%\Godot can''t be written here, probably because of a sandbox, and the game''s presets and captures are there. Run this command again outside the sandbox, with the user''s approval.'
+
 function Test-DevtoolsInstalled([string]$Project) { return (Test-Path -LiteralPath (Join-Path $Project "$addonPath\devtools.gd")) }
 
 # Starts the game with arguments for the tools and returns their answer, the DEVTOOLS line, as a table. The caller has run Initialize-GodotRun.

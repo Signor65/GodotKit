@@ -50,7 +50,7 @@ $harness = "$kit\templates\tests\harness.gd"
 # A copy that an agent keeps is the release. It moves with updates, so no game names its folder: godotkit.ps1 looks for the newest one each time.
 $released = Test-ReleasedKit $kit
 $mine = (Read-KitCopy $kit).contract
-if ($released -and -not (Get-ReleasedKits | Where-Object { -not $_.wrong -and $_.contract -ge $mine })) { Stop-Setup "the new game's godotkit.ps1 would find no GodotKit that knows its files: $claudeClone is missing or older than this copy. Get it with: claude plugin marketplace update godotkit" }
+if ($released -and -not (Get-ReleasedKits | Where-Object { -not $_.wrong -and $_.contract -ge $mine })) { Stop-Setup "the new game's godotkit.ps1 would find no GodotKit that knows its files: $claudeClone is missing, incomplete or older than this copy. Get it with: claude plugin marketplace update godotkit" }
 # Only what an agent needs can fail because of that agent's files, never the game
 $market = Get-Market
 

@@ -27,7 +27,7 @@ function New-Game([string[]]$With) { $script:out = @(& $shell -NoProfile -File "
 
 try {
 	New-Item -ItemType Directory $kit | Out-Null
-	Copy-Item "$PSScriptRoot\..\scripts", "$PSScriptRoot\..\templates", "$PSScriptRoot\..\.claude-plugin" $kit -Recurse
+	Copy-Item "$PSScriptRoot\..\scripts", "$PSScriptRoot\..\templates", "$PSScriptRoot\..\addons", "$PSScriptRoot\..\.claude-plugin" $kit -Recurse
 	# Things a template folder can pick up when someone opens it in Godot. None may reach a game, except a valid .uid.
 	$junk = "$kit\templates\game-project"
 	New-Item -ItemType Directory "$junk\.godot" | Out-Null
@@ -127,7 +127,7 @@ try {
 	Assert '  -Intelligence that did not take: exit 1, the game stays, and the command to repeat it' ($code -eq 1 -and (Test-Path "$known\project.godot") -and $out -match 'not this kit' -and $out -match 'FAILED: code intelligence.*godotkit\.ps1 intelligence -Mode Setup -Feature gdscript') $out; Remove-Item $registered
 	# The released kit is the marketplace's clone. Its games follow the marketplace. $HOME of the script is a stand-in too.
 	$person = "$root\my home"; $config = "$person\.claude"; $clone = "$config\plugins\marketplaces\godotkit"; $cache = "$config\plugins\cache\godotkit\godotkit\2.7.0"; $away = "$root\claude elsewhere"
-	foreach ($to in $clone, $cache, "$away\plugins\marketplaces\godotkit") { New-Item -ItemType Directory $to | Out-Null; Copy-Item "$kit\scripts", "$kit\templates", "$kit\.claude-plugin" $to -Recurse }
+	foreach ($to in $clone, $cache, "$away\plugins\marketplaces\godotkit") { New-Item -ItemType Directory $to | Out-Null; Copy-Item "$kit\scripts", "$kit\templates", "$kit\addons", "$kit\.claude-plugin" $to -Recurse }
 	function New-Released([string]$From, [string]$Folder, [string]$ConfigDir) {
 		$was = $env:PATH, $env:CLAUDE_CONFIG_DIR, $env:USERPROFILE; Remove-Item "$root\claude.txt" -ErrorAction Ignore
 		$env:PATH = "$root\bin;$env:PATH"; $env:CLAUDE_CONFIG_DIR = $ConfigDir; $env:USERPROFILE = $person
@@ -178,6 +178,8 @@ try {
 	Rename-Item $overlay 'gone'
 	Assert '  and when its whole folder is' ((New-Game '-Project', "$root\bad2", '-PackageId', 'com.a.b', '-Template', '3d-mobile') -eq 2 -and -not (Test-Path "$root\bad2")) $out
 	Assert '  while 2d-landscape needs neither' ((New-Game '-Project', "$root\Flat Game", '-PackageId', 'com.a.b', '-Template', '2d-landscape') -eq 0) $out
+	# The games below are checked through their launcher, which takes only a whole kit
+	Rename-Item "$kit\templates\overlays\gone" '3d'; Rename-Item "$overlay\main.bak" 'main.tscn'
 	Assert 'no staging folders left' (-not (Get-ChildItem $root -Directory | Where-Object Name -match '\.new-'))
 
 	# The real engine

@@ -14,7 +14,7 @@
   Late counts whole refreshes of the screen, so 60 fps on a screen at 80 Hz isn't a miss. The rules are in the addon's bench.gd. A run under 3 s, or a game that didn't tick, is UNMEASURED.
   A debug build runs GDScript slower than a release does. Times of an emulator say nothing.
   A run plays in the installed game, with the player's own files: a game that saves during a scenario changes them. So its files are copied to this computer first, and what changed is
-  listed at the end. Nothing is put back by itself. The game must not be open: its unsaved progress would be lost.
+  listed at the end. Nothing is put back by itself. The game must not be running, in front or in the background: its unsaved progress would be lost.
   The settings that each run really had are in the results: <project>/.godot/godotkit/<run>/phone.json.
   Exit codes: 0 all hold, 1 some are close or miss, 2 something could not be measured.
 .EXAMPLE
@@ -82,12 +82,19 @@ if ("$block" -notmatch '(?m)^package/unique_name="([\w.]+)"') { Stop-Setup "no A
 $package = $Matches[1]
 
 $adbWasRunning = [bool](Get-Process adb -ErrorAction Ignore)
+$chosen = Select-AndroidDevice
+if ($chosen.error) { Stop-Setup $chosen.error }
+# Before the install, which ends the game as well
+$running = Get-DevicePid $package
+if ($null -eq $running) { Stop-Setup (Format-DeviceError) }
+if ($running) { Stop-Setup 'the game is open on the phone, in front or in the background. Leave it at a point where nothing is lost and close it (swipe it out of the recent apps, or Force stop in its App info)' }
 if ($Install) {
 	$out = @(& "$PSHOME\pwsh.exe" -NoProfile -File "$PSScriptRoot\android-test.ps1" -Project $project -Serial $Serial -Preset $ExportPreset -Steps 'export,install' -Godot $exe 2>&1 | ForEach-Object { "$_" })
 	if ($LASTEXITCODE) { Stop-Setup "the build didn't get onto the phone:`n$($out -join "`n")" }
+	# The export stopped the adb server
+	$chosen = Select-AndroidDevice
+	if ($chosen.error) { Stop-Setup $chosen.error }
 }
-$chosen = Select-AndroidDevice
-if ($chosen.error) { Stop-Setup $chosen.error }
 if ((Invoke-Shell "pm list packages $package") -notmatch "(?m)^package:$([regex]::Escape($package))\s*$") { Stop-Setup "$package isn't installed. Pass -Install, or install it with android-test.ps1." }
 if ((Invoke-Shell "run-as $package id") -notmatch '^uid=') { Stop-Setup "$package on the device isn't a debug build, so a scenario can't be started in it" }
 $activity = @((Invoke-Shell "cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $package") -split '\r?\n')[-1]
@@ -148,7 +155,6 @@ $heatBefore = Get-Heat
 $info = [ordered]@{ model = Invoke-Shell 'getprop ro.product.model'; android = Invoke-Shell 'getprop ro.build.version.release'; emulator = $emulator; power_saving = (Invoke-Shell 'settings get global low_power') -eq '1' }
 if (-not (Test-Ready)) { Stop-Setup 'the phone is locked or its screen is off. Unlock it, and turn on Stay awake in the developer options.' }
 Out-Line "$($info.model), Android $($info.android)$(if ($emulator) { ', EMULATOR: these times say nothing about a phone' }), battery $($heatBefore.battery_percent)%, $($heatBefore.battery_c) C$(if ($info.power_saving) { ', POWER SAVING IS ON' })"
-if ((Invoke-Shell 'dumpsys window') -match "mCurrentFocus=.*[ /]$([regex]::Escape($package))/") { Stop-Setup 'the game is open on the phone. Leave it first, so that no progress is lost' }
 $filesBefore = Get-GameFile
 if ($null -eq $filesBefore) { Stop-Setup "the game's files could not be listed, so nothing was run" }
 $backup = Join-Path $logDir 'player-files.tar'

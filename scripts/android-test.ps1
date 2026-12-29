@@ -10,6 +10,7 @@
     shot     screenshot of the app, only if it is in front
     resume   home, then back to the app: same process, in front, no errors, and a picture, since a black screen logs nothing
     kill     home, then let Android kill it in the background, then start it again. Unsaved progress is lost.
+  -Apk tests that file instead of the usual one, without the export step.
   Device: -Avd <name> boots that emulator without a window, discards its changes and stops it afterwards. Otherwise the
   only running emulator is used. A physical phone is used only with -Serial. An emulator says nothing about
   performance, touch feel or haptics. It draws on this PC's GPU; $env:GODOTKIT_EMULATOR_GPU = 'swiftshader' (or auto, software, swangle, lavapipe) if that
@@ -50,6 +51,10 @@ Initialize-GodotRun $Project $Godot
 $known = 'export', 'install', 'start', 'input', 'shot', 'resume', 'kill'
 # pwsh -File passes "a,b" as one string
 $Steps = @($Steps -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+if ($Apk) {
+	if ($PSBoundParameters.ContainsKey('Steps') -and 'export' -in $Steps) { Write-Output 'CANNOT RUN: -Apk is a build to test, and the export step would write over it. Leave out one of the two.'; exit 2 }
+	$Steps = @($Steps | Where-Object { $_ -ne 'export' })
+}
 $Touch = @($Touch -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $emulator = $null
 $adbWasRunning = $true
@@ -126,9 +131,13 @@ try {
 	$launched = $false
 	$since = ''
 	# Marks the device clock, so later log reads skip everything older without clearing the device's log.
-	function Set-LogStart { $script:since = Invoke-Shell "date '+%m-%d %H:%M:%S.000'" }
-	function Get-AppPid { return (Invoke-Shell "pidof $package") -replace '\D.*' }
-	function Test-InFront { return (Invoke-Shell 'dumpsys activity activities') -match "(ResumedActivity|mFocusedApp).*$([regex]::Escape($package))/" }
+	function Set-LogStart { $script:since = Get-DeviceTime; if (-not $since) { Stop-IfLost 'log'; Stop-Run "the clock of $Serial can't be read, and without it the game's log can't be told from older ones" } }
+	function Get-AppPid { $app = Get-DevicePid $package; if ($null -eq $app) { Stop-IfLost 'process'; Stop-Run "$Serial doesn't say whether the game runs" }; return $app }
+	function Test-InFront {
+		$said = Invoke-Shell 'dumpsys activity activities'
+		if ($lastTool.code -ne 0) { Stop-IfLost 'screen'; $said = Invoke-Shell 'dumpsys activity activities' }
+		return $said -match "(ResumedActivity|mFocusedApp).*$([regex]::Escape($package))/"
+	}
 	function Start-App {
 		$activity = @((Invoke-Shell "cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $package") -split '\r?\n')[-1]
 		if ($activity -notlike "$package/*") { return "$package is not installed" }
@@ -137,9 +146,14 @@ try {
 	function Save-Screen([string]$Name) {
 		$png = Join-Path $logDir "$Name.png"
 		if (-not (Test-InFront)) { Stop-IfLost $Name; Out-Stage $Name $false 'the app is not in front, so no picture was taken'; return }
-		[void](Invoke-Adb @('exec-out', 'screencap', '-p') 30 $png)
-		$bytes = [IO.File]::ReadAllBytes($png)
-		Out-Stage "$Name picture" ($bytes.Count -gt 1000 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50) $png
+		for ($try = 1; ; $try++) {
+			[void](Invoke-Adb @('exec-out', 'screencap', '-p') 30 $png)
+			$bytes = [IO.File]::ReadAllBytes($png)
+			$ok = $bytes.Count -gt 1000 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50 -and $lastTool.code -eq 0
+			if ($ok -or $try -eq 2) { break }
+			Stop-IfLost $Name
+		}
+		Out-Stage "$Name picture" $ok $(if ($ok) { $png } else { "the device gave no picture: $(Format-DeviceError)" })
 	}
 	# Checks process, foreground and log since the last mark. What looks wrong is looked at twice, once the device is known to answer.
 	function Out-AppCheck([string]$Name, [string]$WantPid = '') {
@@ -176,7 +190,7 @@ try {
 	foreach ($step in $known | Where-Object { $_ -in $Steps -and $_ -ne 'export' }) {
 		if ($step -ne 'install' -and -not $launched -and $step -ne 'start') {
 			# Later steps can run against an app that is already open
-			if (-not (Get-AppPid)) { Stop-IfLost $step; Out-Stage $step $false 'the app is not running; add the start step'; break }
+			if (-not (Get-AppPid)) { Out-Stage $step $false 'the app is not running; add the start step'; break }
 			Set-LogStart
 			$launched = $true
 		}
@@ -186,10 +200,10 @@ try {
 				if ($device.error) { Stop-Run "install: which processors the device has isn't known. $($device.error). The APK has $($abis -join ', '). Does another Android test or export run on this PC?" }
 				$mismatch = Get-AbiMismatch $abis $device.abis
 				if ($mismatch) { Out-Stage 'install' $false $mismatch; break }
-				$answer = Invoke-Adb @('install', '-r', $Apk) 120
-				if ($answer -notmatch '(?m)^Success') { $code = $lastTool.code; Stop-IfLost 'install'; if (-not $answer) { $answer = "adb said nothing, exit code $code" } }
-				$hint = if ($answer -match 'UPDATE_INCOMPATIBLE') { ' The installed copy is signed with another key. Uninstalling it would delete its saves, so that is left to you.' }
-				Out-Stage 'install' ($answer -match '(?m)^Success') $(if ($answer -match '(?m)^Success') { $package } else { (($answer -split '\r?\n' | Where-Object { $_ } | Select-Object -Last 1) + $hint) })
+				$done = Install-Apk $Apk
+				if ($done.lost) { Stop-Run "install: $($done.error). Does another Android test or export run on this PC?" }
+				$hint = if ($done.error -match 'UPDATE_INCOMPATIBLE') { ' The installed copy is signed with another key. Uninstalling it would delete its saves, so that is left to you.' }
+				Out-Stage 'install' $done.ok $(if ($done.ok) { "$package$(if ($done.again) { ', at the second try: the connection to the device was cut during the first' })" } else { "$($done.error)$hint" })
 			}
 			'start' {
 				[void](Invoke-Shell "am force-stop $package")
@@ -210,6 +224,7 @@ try {
 			'shot' { Save-Screen 'shot' }
 			'resume' {
 				$before = Get-AppPid
+				if (-not $before) { Out-Stage 'resume' $false 'the app is not running'; break }
 				[void](Invoke-Shell 'input keyevent KEYCODE_HOME')
 				Start-Sleep 3
 				if (Test-InFront) { Out-Stage 'resume' $false 'home did not move the app to the background'; break }

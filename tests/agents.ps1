@@ -311,7 +311,9 @@ try {
 				[IO.File]::WriteAllText("$game\.claude\settings.json", '{"enabledPlugins": {"godotkit@godotkit": true}}')
 				Assert 'Claude Code: on in the game, not downloaded yet' ((Get-ClaudeState $game).state -eq 'unknown') (Get-ClaudeState $game).detail
 				[IO.File]::WriteAllText("$pc\claude\plugins\known_marketplaces.json", '{"godotkit": {"source": {"source": "github", "repo": "a/b", "ref": "release"}}}')
-				Assert '  and downloaded: on' ((Get-ClaudeState $game).state -eq 'on') (Get-ClaudeState $game).detail
+				Assert '  and downloaded, but never installed for this game: Claude Code doesn''t load it, so it is off, with the command' ((Get-ClaudeState $game).state -eq 'off' -and (Get-ClaudeState $game).detail -match 'claude plugin install godotkit@godotkit --scope project') (Get-ClaudeState $game).detail
+				ConvertTo-Json @{ plugins = @{ 'godotkit@godotkit' = @(@{ scope = 'project'; projectPath = $game; version = '2.10.0'; installPath = "$pc\none" }) } } -Depth 5 | Set-Content "$pc\claude\plugins\installed_plugins.json"
+				Assert '  and installed: on' ((Get-ClaudeState $game).state -eq 'on') (Get-ClaudeState $game).detail
 				[IO.File]::WriteAllText("$game\.claude\settings.local.json", '{"enabledPlugins": {"godotkit@godotkit": false}}')
 				Assert '  the local settings win' ((Get-ClaudeState $game).state -eq 'off') (Get-ClaudeState $game).detail
 				[IO.File]::WriteAllText("$game\.claude\settings.local.json", '{"enabledPlugins": ')
@@ -400,7 +402,10 @@ try {
 				Assert 'another server and the skills'' entry stay' ((& $setup $other) -eq 0 -and (& $now).StartsWith($other) -and [regex]::Matches((& $now), '(?m)^\[mcp_servers\.godot-ai\]').Count -eq 1 -and $out -notmatch 'hunter2') $out
 				$torn = "[mcp_servers.other`ntoken = `"hunter2`"`n"; Remove-Item -LiteralPath "$game\addons" -Recurse -Force; [IO.File]::WriteAllText("$game\project.godot", "config_version=5`n")
 				Assert 'not valid TOML: 2 before anything is done, with the line and no content' ((& $setup $torn) -eq 2 -and $out -match 'line 1' -and $out -match 'Nothing was changed' -and $out -notmatch 'hunter2' -and (& $now) -ceq $torn -and -not (Test-Path "$game\addons") -and [IO.File]::ReadAllText("$game\project.godot") -eq "config_version=5`n") $out
-				Assert '  and the state names it' ((Invoke-Script "$repo\scripts\mcp-setup.ps1" '-Project', $game, '-Agent', 'Codex', '-Status') -eq 1 -and $out -match 'Registered for Codex: .*line 1' -and $out -notmatch 'hunter2') $out
+				$inline = "mcp_servers = { other = { command = `"x`" } }`n"
+				Assert 'valid, but written so that nothing can be added: 2 before anything is done, and what to change' ((& $setup $inline) -eq 2 -and $out -match 'tables of their own' -and $out -match 'Nothing was changed' -and (& $now) -ceq $inline -and -not (Test-Path "$game\addons") -and [IO.File]::ReadAllText("$game\project.godot") -eq "config_version=5`n") $out
+				[void](& $setup $torn)
+				Assert '  and the state names a damaged one' ((Invoke-Script "$repo\scripts\mcp-setup.ps1" '-Project', $game, '-Agent', 'Codex', '-Status') -eq 1 -and $out -match 'Registered for Codex: .*line 1' -and $out -notmatch 'hunter2') $out
 				Assert '  and for Claude Code it stops, naming the other way' ((Invoke-Script "$repo\scripts\mcp-setup.ps1" '-Project', $game) -eq 2 -and $out -match '-Agent Codex') $out
 			}
 			'codex' {

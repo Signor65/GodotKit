@@ -105,6 +105,7 @@ if ($ListScenarios) {
 	exit 0
 }
 
+if (-not (Test-EngineFolder)) { Stop-Setup $noUserFolder }
 $with = @()
 if ($Scenario) {
 	if ($Scenario -notmatch '^[a-z0-9_.]{1,64}$') { Stop-Setup "'$Scenario' isn't a scenario name" }
@@ -126,9 +127,10 @@ if ($Measure) {
 	if ($answer.error -or -not $answer.verdict) { if ($Json) { ConvertTo-Json $answer -Depth 12 } else { Write-Output "CANNOT MEASURE: $($answer.error ?? 'the tools in this game are older than 1.2.0 (devtools.ps1 -Update)')"; $answer.engine_errors | Select-Object -First 5 | ForEach-Object { "  $_" }; Write-Output "  log: $($answer.log)" }; exit 2 }
 	$notes = @($answer.why) + @(Get-MeasurementNote $answer)
 	$said = Format-Measurement $answer "$Scenario at $Fps fps" $notes
-	$code = if ($answer.verdict -eq 'HOLDS') { 0 } elseif ($answer.verdict -in 'CLOSE', 'MISSES') { 1 } else { 2 }
+	$code = if ($answer.verdict -notin 'HOLDS', 'CLOSE', 'MISSES') { 2 } elseif ($answer.verdict -ne 'HOLDS' -or $answer.errors -or $answer.engine_errors) { 1 } else { 0 }
 	if ($Json) { $answer.exit = $code; ConvertTo-Json $answer -Depth 12; exit $code }
 	Write-Output $said "       $($answer.adapter), window $($answer.window -join 'x'), $(if ($answer.debug_build) { 'debug' } else { 'release' }) engine on this PC. Log: $($answer.log)"
+	if (-not $answer.errors -and $answer.engine_errors) { Write-Output "  FAILED: $(@($answer.engine_errors).Count) error(s) in the log:"; $answer.engine_errors | Select-Object -First 5 | ForEach-Object { "  $_" } }
 	exit $code
 }
 

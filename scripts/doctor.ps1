@@ -62,8 +62,9 @@ if ($Project) {
 $exe = Find-Godot $Godot
 $engine = ''
 if ($exe) {
-	$engine = "$(& $exe --version | Select-Object -Last 1)".Trim()
-	if ($engine) { Add-Check 'engine' 'OK' 'Godot' "$engine, $exe" } else { Add-Check 'engine' 'NOTE' 'Godot' "$exe gave no version. Run doctor again" }
+	# A busy PC can swallow one answer
+	for ($try = 0; $try -lt 2 -and -not $engine; $try++) { $engine = "$(& $exe --version | Select-Object -Last 1)".Trim() }
+	if ($engine) { Add-Check 'engine' 'OK' 'Godot' "$engine, $exe" } else { Add-Check 'engine' 'MISSING' 'Godot' "$exe gave no version, so neither it nor its export templates could be checked. It has to be the console build" }
 	if ($engine -and $game.engineVersion -and -not $engine.StartsWith("$($game.engineVersion).")) { Add-Check 'engine' 'NOTE' 'Godot' "the game was last saved by $($game.engineVersion). Opening it with another version can change its files" }
 } else { Add-Check 'engine' 'MISSING' 'Godot' "not found$(if ($env:GODOT) { ": GODOT names $env:GODOT, which isn't there" } else { '. Set GODOT to the console build, or put it into C:\DevTools\Godot' })" }
 
@@ -74,9 +75,12 @@ if ($game -and -not $game.problems) {
 		foreach ($kind in 'debug', 'release') { $there = Test-Path -LiteralPath "$folder\windows_${kind}_x86_64.exe"; Add-Check 'tools' $(if ($there) { 'OK' } else { 'MISSING' }) "Windows $kind export" $(if ($there) { 'export template is there' } else { "no export template in $folder. With a project open: Editor > Manage Export Templates" }) }
 	}
 	if ($game.targets.Contains('android')) {
-		foreach ($line in & (Get-Process -Id $PID).Path -NoProfile -File "$PSScriptRoot\android-doctor.ps1" -Project $Project -Godot $Godot 2>&1 | ForEach-Object { "$_" }) {
+		$lines = @(& (Get-Process -Id $PID).Path -NoProfile -File "$PSScriptRoot\android-doctor.ps1" -Project $Project -Godot $Godot 2>&1 | ForEach-Object { "$_" -replace '\x1b\[[0-9;]*m' })
+		foreach ($line in $lines) {
 			if ($line -match '^(OK|WARN|MISSING)\s+([^:]+): (.*)$' -and $Matches[2] -ne 'Godot') { Add-Check 'tools' $(if ($Matches[1] -eq 'WARN') { 'NOTE' } else { $Matches[1] }) "Android, $($Matches[2])" $Matches[3] }
 		}
+		# It ends with its verdict, or after Godot is missing. Anything else means that it broke off, and what it didn't get to isn't fine
+		if (-not ($lines -match '^(NOT )?READY|^MISSING\s+Godot:')) { Add-Check 'tools' 'MISSING' 'Android check' "it broke off$(if ($lines) { ": $(($lines | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' ')" }). All of it: android-doctor.ps1" }
 	}
 }
 

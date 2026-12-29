@@ -294,6 +294,14 @@ try {
 			$answer = try { $out | ConvertFrom-Json } catch { $null }
 			Assert 'a scenario is measured in a window, at the frame rate of the profile' ($answer.verdict -in 'HOLDS', 'CLOSE', 'MISSES' -and $code -eq [int]($answer.verdict -ne 'HOLDS') -and $answer.target_fps -eq 30 -and $answer.seconds -ge 3 -and $answer.window[0] -gt 64) $out
 			Assert '  and the same to read' ((Invoke-Kit 'play.ps1' '-Project', $project, '-Scenario', 'empty', '-Measure', '-Seconds', '4', '-Fps', '20') -in 0, 1 -and $out -match '(?m)^(HOLDS|CLOSE|MISSES) empty at 20 fps: .* worst second ' -and $out -match 'engine on this PC') $out
+			# Errors count, however fast it ran. One from before the tools are there is only in the log
+			$broken = New-Fixture 'loud'; [void](Invoke-Kit 'devtools.ps1' '-Project', $broken, '-Install'); [IO.File]::WriteAllText("$broken\loud.gd", "extends Node`nfunc _init() -> void:`n`tpush_error(`"loud on purpose`")`n")
+			$text = [IO.File]::ReadAllText("$broken\project.godot"); [IO.File]::WriteAllText("$broken\project.godot", ($text -replace '(?m)^\[autoload\]\r?$', "[autoload]`n`nLoud=`"*res://loud.gd`""))
+			Assert '  a game that reports errors meanwhile: not 0, and they are shown' ($text -match '(?m)^\[autoload\]' -and (Invoke-Kit 'play.ps1' '-Project', $broken, '-Scenario', 'empty', '-Measure', '-Seconds', '4', '-Fps', '10') -eq 1 -and $out -match 'loud on purpose') $out
+			# Where Godot would make its folder there is a file, as in tests/platform.ps1
+			$own = $env:APPDATA; $env:APPDATA = "$root\sealed"; [void](New-Item -ItemType Directory $env:APPDATA); [IO.File]::WriteAllText("$env:APPDATA\Godot", '')
+			try { $sealed = @(foreach ($with in @('-Scenario', 'empty', '-Headless'), @('-Scenario', 'empty', '-Measure')) { (Invoke-Kit 'play.ps1' (@('-Project', $project) + $with)) -eq 2 -and $out -match 'outside the sandbox' }); $code = Invoke-Kit 'play.ps1' '-Project', $project, '-ListScenarios' } finally { $env:APPDATA = $own }
+			Assert 'in a sandbox, where presets and captures would end up in another folder: 2, and to run it outside; the list of scenarios works' ($sealed -notcontains $false -and $code -eq 0) $out
 		}
 		'proof' {
 			Use-UserFolder 'proof'

@@ -105,6 +105,8 @@ try {
 	# Measured by perf-phone.ps1. How fast an emulator is doesn't matter here, only that the right thing runs and the answer comes back.
 	Assert 'perf-phone: refused while the game is open' ((Invoke-Kit 'perf-phone.ps1' '-Project', $project, '-Serial', $Serial, '-Scenario', 'almost_full') -eq 2 -and $out -match 'is open on the phone') $out
 	[void](Invoke-Shell "input keyevent KEYCODE_HOME"); [void](Invoke-Shell "run-as $package sh -c 'mkdir -p files/save && echo mine > files/save/progress'"); Start-Sleep 2
+	Assert '  also in the background, and with -Install, which would end it: still the same process' ((Invoke-Kit 'perf-phone.ps1' '-Project', $project, '-Serial', $Serial, '-Scenario', 'almost_full', '-Install') -eq 2 -and $out -match 'in the background' -and (Get-DevicePid $package)) $out
+	[void](Invoke-Shell "am force-stop $package")
 	$code = Invoke-Kit 'perf-phone.ps1' '-Project', $project, '-Serial', $Serial, '-Scenario', 'almost_full', '-Vary', 'sim.fall_every=3,12', '-Set', 'look.shape=round', '-Seconds', '8', '-Json'
 	$runs = @(($out | ConvertFrom-Json -AsHashtable -ErrorAction Ignore).runs)
 	Assert 'perf-phone: both values measured, with frames, ticks and the game''s own times' ($code -in 0, 1, 2 -and $out -notmatch 'BROKE OFF' -and $runs.Count -eq 2 -and $runs[0].value -eq '3' -and $runs[1].value -eq '12' -and -not ($runs | Where-Object { $_.result.frames -lt 1 -or $_.result.ticks -lt 1 -or -not $_.result.parts_ms['sim.step_ms'].Count })) $out

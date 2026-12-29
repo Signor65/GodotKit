@@ -11,7 +11,7 @@
   -Release    a release build instead, builds/windows/<name>.exe. Signing and publishing aren't done here.
   -Size       window size, such as 2560x1080 for an ultrawide screen. -Fullscreen starts it that way. Default: as the project says
   -Preset     default: the one named in .gamekit.json, or 'Windows'
-  -Exe        test this build instead of the usual place
+  -Exe        test this build instead of the usual place. It is never exported over, so the export step is left out
   The game gets an empty user folder of its own, so the player's saves and settings are neither used nor changed. -OwnUserData uses the real one.
   A window opens for some seconds and may take the focus. Says nothing about how the game feels, about other PCs, or about a real Alt-Tab in play.
   Logs and pictures: <project>/.godot/godotkit/<run>. -Json prints one JSON object instead.
@@ -63,13 +63,17 @@ $known = 'export', 'start', 'shot', 'minimise', 'close'
 # pwsh -File passes "a,b" as one string
 $Steps = @($Steps -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
 if (-not $Steps -or ($Steps | Where-Object { $_ -notin $known })) { Stop-Setup "unknown step. Use: $($known -join ', ')" }
+if ($Exe) {
+	if ($PSBoundParameters.ContainsKey('Steps') -and 'export' -in $Steps) { Stop-Setup '-Exe is a build to test, and the export step would write over it. Leave out one of the two.' }
+	$Steps = @($Steps | Where-Object { $_ -ne 'export' })
+}
 if ($Size -and $Size -notmatch '^[1-9]\d{2,4}x[1-9]\d{2,4}$') { Stop-Setup "-Size takes width x height, such as 1280x720, not '$Size'" }
 if (-not (Test-Path -LiteralPath (Join-Path $Project 'project.godot'))) { Stop-Setup "no project.godot in $Project" }
 $game = Get-GameProfile $Project
 $refused = Get-TargetRefusal $game 'windows'
 if ($refused) { Stop-Setup $refused }
 if (-not $Json) { Get-SecondTargetNote $game 'windows' }
-if (-not $Preset) { $Preset = if ($game.source -eq 'file') { $game.targets.windows.exportPreset } else { @(Get-ExportPresets $Project | Where-Object platform -eq $platforms.windows.export)[0].name ?? 'Windows' } }
+if (-not $Preset) { $Preset = if ($game.source -eq 'file') { $game.targets.windows.exportPreset } else { (Select-ExportPreset (Get-ExportPresets $Project) 'windows').name ?? 'Windows' } }
 Initialize-GodotRun $Project $Godot
 
 $name = (ConvertFrom-GodotString (Read-ProjectSetting ([IO.File]::ReadAllText("$project\project.godot")) 'application' 'config/name')) -replace '[^A-Za-z0-9]', ''
@@ -160,14 +164,17 @@ try {
 	$clock = [System.Diagnostics.Stopwatch]::StartNew()
 	while ($window -eq [IntPtr]::Zero -and -not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100; $process.Refresh(); $window = $process.MainWindowHandle }
 	# The window is there before the first frame, which can take seconds on a first start without a shader cache. A game that plays answers messages, so several answers mean frames.
-	$answer = [IntPtr]::Zero
-	for ($i = 0; $i -lt 10 -and $window -ne [IntPtr]::Zero -and -not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 60; $i++) { [void][GodotKit.Window]::SendMessageTimeout($window, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 10000, [ref]$answer); Start-Sleep -Milliseconds 50 }
+	# A window that Windows takes for hung gives no answer at once, so only answers count.
+	function Test-Answer([int]$Milliseconds) { $answer = [IntPtr]::Zero; return [GodotKit.Window]::SendMessageTimeout($window, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, $Milliseconds, [ref]$answer) -ne [IntPtr]::Zero }
+	for ($answers = 0; $answers -lt 10 -and $window -ne [IntPtr]::Zero -and -not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 60; ) { if (Test-Answer 10000) { $answers++ }; Start-Sleep -Milliseconds 50 }
 	$up = [math]::Round($clock.Elapsed.TotalSeconds, 1)
 	if (-not $process.HasExited) { [void]$process.WaitForExit($Wait * 1000) }
+	# Frozen since the start or since then: the window is there, and nobody plays
+	$frozen = -not $process.HasExited -and $window -ne [IntPtr]::Zero -and -not (Test-Answer 5000) -and -not $process.HasExited
 	$news = Read-News
 	$driver = @($news.lines | Where-Object { $_ -match '^(D3D12|Vulkan|OpenGL|OpenGL API)\b' })[0]
-	$state = if ($process.HasExited) { "the game ended by itself after $([math]::Round($clock.Elapsed.TotalSeconds, 1))s, exit code $($process.ExitCode)" } elseif ($window -eq [IntPtr]::Zero) { 'the game runs, but no window came up in 30 seconds' } else { "running, up after ${up}s, window $(Get-WindowSize)$(if ($driver) { ", $($driver.Trim())" })" }
-	$alive = -not $process.HasExited -and $window -ne [IntPtr]::Zero
+	$state = if ($process.HasExited) { "the game ended by itself after $([math]::Round($clock.Elapsed.TotalSeconds, 1))s, exit code $($process.ExitCode)" } elseif ($window -eq [IntPtr]::Zero) { 'the game runs, but no window came up in 30 seconds' } elseif ($frozen) { "the game is frozen: its window doesn't answer, $([math]::Round($clock.Elapsed.TotalSeconds, 1))s after the start" } else { "running, up after ${up}s, window $(Get-WindowSize)$(if ($driver) { ", $($driver.Trim())" })" }
+	$alive = -not $process.HasExited -and $window -ne [IntPtr]::Zero -and -not $frozen
 	if ('start' -in $Steps -or -not $alive -or $news.errors) { Add-Stage 'start' ($alive -and -not $news.errors) "$state$(if ($news.errors) { ', with errors in the log' })" $news.errors $logFile }
 	if (-not $alive) { Exit-Test }
 
@@ -190,7 +197,10 @@ try {
 		elseif ((Get-WindowSize) -ne $was) { "the window was $was and is now $(Get-WindowSize)" } elseif ($before.colours -gt 1 -and $after.colours -le 1) { "the window has one colour only now: $($after.file)" }
 		Add-Stage 'minimise' (-not $wrong -and -not $news.errors) $(if ($wrong) { $wrong } else { "minimised and back, still $was, $($after.file)$(if ($news.errors) { ', with errors in the log' })" }) $news.errors $logFile
 	}
-	if ('close' -in $Steps -and -not $process.HasExited) {
+	if ('close' -in $Steps -and $process.HasExited) {
+		$news = Read-News
+		Add-Stage 'close' $false "the game had ended by itself before its window was closed, exit code $($process.ExitCode)" $news.errors $logFile
+	} elseif ('close' -in $Steps) {
 		[void][GodotKit.Window]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
 		$ended = $process.WaitForExit(10000)
 		if ($ended) { $process.WaitForExit() }

@@ -164,6 +164,7 @@ if ($Replay) {
 	if ($StopAtTick -and $StopAtTick -notmatch '^\d{1,15}$') { Stop-Setup "-StopAtTick takes a whole number, not '$StopAtTick'" }
 	if ($report.support.replay -eq 'none') { Stop-Setup "$($found.id) has no recording to replay: $($report.support.reason)" }
 	Initialize-GodotRun $Project $Godot
+	if (-not (Test-EngineFolder)) { Stop-Setup $noUserFolder }
 	$import = Invoke-ImportStage 300
 	if ($import.status -eq 'FAIL') { if ($Json) { Stop-Setup "the import failed: $($import.errors | Select-Object -First 1)" }; Write-Stage $import; exit 2 }
 	$with = @("--devtools-replay=$($found.id)")
