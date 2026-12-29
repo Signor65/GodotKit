@@ -1,4 +1,4 @@
-# Programs with a time limit, adb, an emulator, and the choice of a device, for android-test.ps1 and capture.ps1. The caller sets $adb and $Serial.
+# Programs with a time limit, adb, an emulator, and the choice of a device, for android-test.ps1, capture.ps1, perf-phone.ps1 and android-doctor.ps1. The caller sets $adb and $Serial.
 
 # Runs a program with a time limit and returns its text, errors included. -OutFile saves raw bytes: PowerShell 5.1 would corrupt a PNG.
 # $lastTool then has the exit code (none if it ran out of time) and the two texts apart: adb writes about its server and lost devices where an answer is expected.
@@ -15,6 +15,8 @@ function Invoke-Tool([string]$File, [string[]]$ToolArgs, [int]$Seconds = 30, [st
 	$out = if ($OutFile) { $proc.StandardOutput.BaseStream.CopyToAsync($stream) } else { $proc.StandardOutput.ReadToEndAsync() }
 	$script:lastTool = [pscustomobject]@{ code = $null; out = ''; err = "timed out after ${Seconds}s" }
 	if (-not $proc.WaitForExit($Seconds * 1000)) { $proc.Kill(); if ($stream) { $stream.Dispose() }; return $script:lastTool.err }
+	# A server that adb started by itself, because the old one was stopped a moment ago, keeps the output open for as long as it runs
+	if (-not [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($out, $err), 5000)) { $script:lastTool.err = "a program that $(Split-Path $File -Leaf) started keeps its output open, so the answer is lost"; if ($stream) { $stream.Dispose() }; return $script:lastTool.err }
 	$script:lastTool = [pscustomobject]@{ code = $proc.ExitCode; out = $(if ($OutFile) { '' } else { $out.Result }); err = $err.Result }
 	if ($OutFile) { $out.Wait(); $stream.Dispose(); return $err.Result }
 	return ($out.Result + $err.Result).Trim()
@@ -101,11 +103,13 @@ function Install-Apk([string]$File) {
 		if ($answer -match '(?m)^.*(Failure \[|INSTALL_).*$') { return [pscustomobject]@{ ok = $false; error = $Matches[0].Trim(); lost = $false; again = $try -gt 1 } }
 		if ($try -eq 2) {
 			# An exception comes from Android, so the connection is there. It is in the same line or in the next one, and then come the places
-			if ($answer -match "Exception occurred while \w+(?: '[^']*')?:\s*(\S.*)") { $why = $Matches[1].Trim(); $lost = $why -match 'Dead(Object|System)Exception' }
+			if ($answer -match "Exception occurred while \w+(?: '[^']*')?:\s*(\S.*)") { $why = $Matches[1].Trim(); $lost = $why -match 'Dead(Object|System)(Runtime)?Exception' }
 			else { $why = if ($answer -match 'failed to install .*\.apk:\s*(\S.*)') { $Matches[1].Trim() }; $lost = -not $why -or $why -match 'closed|not found|no devices|offline|authori|daemon|protocol|connect|pipe|EOF|timed? ?out|reset|service' }
 			return [pscustomobject]@{ ok = $false; error = $(if ($lost) { Format-DeviceError } else { "failed to install $(Split-Path $File -Leaf): $why" }); lost = $lost; again = $true }
 		}
 		$trouble = Get-DeviceTrouble
+		# The shell answers before Android is up, or while it restarts. The second try only counts with the service that installs
+		for ($wait = 0; -not $trouble -and (Invoke-Adb @('shell', 'pm path android') 10) -notmatch '(?m)^package:'; $wait++) { if ($wait -ge 20) { $trouble = "Android isn't up on $($script:Serial): $(Format-DeviceError)" } else { Start-Sleep 1 } }
 		if ($trouble) { return [pscustomobject]@{ ok = $false; error = $trouble; lost = $true; again = $false } }
 	}
 }

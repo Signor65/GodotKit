@@ -175,6 +175,13 @@ try {
 		[void](New-Item -ItemType Directory "$root\jdk\bin"); [IO.File]::WriteAllText("$root\jdk\bin\java.exe", ''); $held = [IO.File]::Open("$root\jdk\release", 'Create', 'ReadWrite', 'None')
 		try { $with = $bare + @{ GODOT = $godot; APPDATA = "$root\nobody" }; $with.JAVA_HOME = "$root\jdk"; $code = Invoke-Kit 'doctor' @('-Project', $phone) $with } finally { $held.Dispose() }
 		Assert 'the Android check breaks off: that is something missing, and not READY' ($code -eq 1 -and $out -match 'MISSING\s+Android check: it broke off.*release') "$code $out"
+		# An adb like the real one: when no server runs, a command starts it, with the output of that command, and it stays
+		$bin = "$root\sdk\platform-tools"; [void](New-Item -ItemType Directory $bin)
+		[IO.File]::WriteAllText("$root\adb.cs", 'using System; using System.Diagnostics; using System.IO; class Adb { static int Main(string[] a) { string on = AppDomain.CurrentDomain.BaseDirectory + "server"; if (a[0] == "start-server") File.WriteAllText(on, ""); else if (a[0] == "kill-server") File.Delete(on); else { if (!File.Exists(on)) { ProcessStartInfo p = new ProcessStartInfo("ping.exe", "-n 60 127.0.0.1"); p.UseShellExecute = false; Process.Start(p); } Console.WriteLine("List of devices attached\nPHONE7 device model:x"); } return 0; } }')
+		& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$bin\adb.exe" "$root\adb.cs" | Out-Null
+		$with = $bare + @{ GODOT = $godot; APPDATA = "$root\nobody" }; $with.ANDROID_HOME = "$root\sdk"; $with.ANDROID_ADB_SERVER_PORT = '1'
+		$watch = [Diagnostics.Stopwatch]::StartNew(); [void](Invoke-Kit 'doctor' @('-Project', $phone) $with)
+		Assert 'no adb server runs, or it stopped a moment ago: the devices are listed, and doctor doesn''t wait for the new server' ($out -match 'PHONE7' -and $watch.Elapsed.TotalSeconds -lt 40) "$([int]$watch.Elapsed.TotalSeconds)s $out"
 		$code = Invoke-Kit 'doctor' @() ($bare + @{ GODOT = $godot })
 		Assert 'without a game: kit and engine only' ($code -eq 0 -and $out -match 'GodotKit' -and $out -notmatch 'profile') "$code $out"
 		Assert 'no game here: 2' ((Invoke-Kit 'doctor' @('-Project', "$root\nowhere")) -eq 2) $out
@@ -210,6 +217,8 @@ try {
 			foreach ($text in 'error: closed', '* daemon started successfully', '', 'x86_64 arm64', "x86_64,arm64-v8a`nerror: closed") { Set-Answers @(, @($text, '', 0)); $said = Get-DeviceAbis -Tries 2; Assert "  '$($text -replace '\s+', ' ')' is no list of processors, whatever the exit code" (-not $said.abis -and $said.error -match 'emulator-5584') ($said | ConvertTo-Json) }
 			Set-Answers @(, @('HANGS', '', 0)); $watch = [Diagnostics.Stopwatch]::StartNew(); $said = Get-DeviceAbis -Tries 2 -Seconds 1
 			Assert 'a device that doesn''t answer: said so, and it ends in time' (-not $said.abis -and $said.error -match "doesn't answer.*timed out after 1s" -and $watch.Elapsed.TotalSeconds -lt 6) "$($said | ConvertTo-Json) $($watch.Elapsed.TotalSeconds)"
+			[IO.File]::WriteAllText("$root\holds.cmd", "@start /b ping -n 25 127.0.0.1`r`n@echo hello`r`n"); $watch = [Diagnostics.Stopwatch]::StartNew(); $said = Invoke-Tool "$root\holds.cmd" @('x') 20
+			Assert '  nor for a server that adb started and that keeps its output' ($watch.Elapsed.TotalSeconds -lt 12 -and $null -eq $lastTool.code -and $said -match 'answer is lost') "$said $($watch.Elapsed.TotalSeconds)"
 			# What the APK has against what the device takes
 			Assert 'an APK that fits' (-not (Get-AbiMismatch @('arm64-v8a', 'x86_64') @('x86_64', 'arm64-v8a')) -and -not (Get-AbiMismatch @('arm64-v8a') @('x86_64', 'arm64-v8a')) -and -not (Get-AbiMismatch @() @('x86_64')))
 			$said = Get-AbiMismatch @('arm64-v8a') @('x86_64', 'x86'); Assert '  one that doesn''t: both are named, and what to turn on' ($said -match 'APK has arm64-v8a' -and $said -match 'x86_64 or x86' -and $said -match 'architectures/x86_64') $said
@@ -225,31 +234,37 @@ try {
 			Set-Answers @(, (& $listed "PHONE2`tdevice", "emulator-5554`tdevice")); $said = Select-AndroidDevice; Assert '  the only emulator is' ($said.serial -eq 'emulator-5554' -and -not $said.error) ($said | ConvertTo-Json)
 			Set-Answers @(, @('', "error: cannot connect to daemon at tcp:5037", 1)); $said = Select-AndroidDevice; Assert '  adb itself fails: its words, not "none connected"' ($said.error -match 'cannot connect to daemon' -and -not $said.serial) ($said | ConvertTo-Json)
 			# Installing. The device's own reasons begin with 'Failure'
-			$Serial = 'emulator-5584'; $cut = @('', "Performing Streamed Install`nadb.exe: failed to install a.apk: ", 1); $here = @('godotkit', '', 0)
+			$Serial = 'emulator-5584'; $cut = @('', "Performing Streamed Install`nadb.exe: failed to install a.apk: ", 1); $here = @('godotkit', '', 0); $up = @('package:/system/framework/framework-res.apk', '', 0)
 			Set-Answers @(, @("Performing Streamed Install`r`nSuccess`r`n", '', 0)); $said = Install-Apk 'a.apk'; Assert 'installed' ($said.ok -and -not $said.again -and @(Get-Asked)[0] -match '"install" "-r" "a\.apk"') ($said | ConvertTo-Json)
-			Set-Answers @($cut, $here, @('Success', '', 0)); $said = Install-Apk 'a.apk'; Assert '  the connection is cut meanwhile: once more, and that is said' ($said.ok -and $said.again) ($said | ConvertTo-Json)
-			Set-Answers @($cut, $here, $cut, $here); $said = Install-Apk 'a.apk'; Assert '  cut again: an error of the connection, not of the APK' (-not $said.ok -and $said.lost -and $said.error -match 'emulator-5584.*failed to install' -and (Get-Asked).Count -eq 3) "$($said | ConvertTo-Json) $((Get-Asked).Count)"
+			Set-Answers @($cut, $here, $up, @('Success', '', 0)); $said = Install-Apk 'a.apk'; Assert '  the connection is cut meanwhile: once more, and that is said' ($said.ok -and $said.again) ($said | ConvertTo-Json)
+			Set-Answers @($cut, $here, $up, $cut, $here); $said = Install-Apk 'a.apk'; Assert '  cut again: an error of the connection, not of the APK' (-not $said.ok -and $said.lost -and $said.error -match 'emulator-5584.*failed to install' -and (Get-Asked).Count -eq 4) "$($said | ConvertTo-Json) $((Get-Asked).Count)"
 			Set-Answers @(, @('', 'adb.exe: failed to install a.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]', 1)); $said = Install-Apk 'a.apk'; Assert '  refused by the device: its reason, and not tried again' (-not $said.ok -and -not $said.lost -and $said.error -match 'UPDATE_INCOMPATIBLE' -and (Get-Asked).Count -eq 1) ($said | ConvertTo-Json)
 			# As Android prints it: an empty line first, then the exception, then where it happened
 			$thrown = { param($What) @('Performing Streamed Install', "adb.exe: failed to install a.apk: `r`nException occurred while executing 'install':`r`n$What`r`n`tat com.android.server.pm.Some.where(Some.java:100)`r`n`tat android.os.Binder.execTransact(Binder.java:1)`r`n", 1) }
 			foreach ($heading in "executing 'install':", 'executing:', 'dumping:') {
 				$words = @(& $thrown 'java.io.IOException: Requested internal only, but not enough space'); $words[1] = $words[1].Replace("executing 'install':", $heading)
-				Set-Answers @($words, $here, $words, $here); $said = Install-Apk 'a.apk'
-				Assert "  refused with an exception, 'while $heading' it: once more, and then the exception is the reason" (-not $said.ok -and -not $said.lost -and $said.error -match 'failed to install a\.apk: java\.io\.IOException: Requested internal only, but not enough space$' -and @(Get-Asked).Count -eq 3) ($said | ConvertTo-Json)
+				Set-Answers @($words, $here, $up, $words, $here); $said = Install-Apk 'a.apk'
+				Assert "  refused with an exception, 'while $heading' it: once more, and then the exception is the reason" (-not $said.ok -and -not $said.lost -and $said.error -match 'failed to install a\.apk: java\.io\.IOException: Requested internal only, but not enough space$' -and @(Get-Asked).Count -eq 4) ($said | ConvertTo-Json)
 			}
 			foreach ($what in "java.lang.NullPointerException: Attempt to invoke virtual method 'void a.b.c()' on a null object reference", 'java.lang.SecurityException: com.studio.pipedream may not', 'android.os.ServiceManager$ServiceNotFoundException: No service published for: storage') {
-				Set-Answers @((& $thrown $what), $here, @('Success', '', 0)); $said = Install-Apk 'a.apk'; $once = $said.ok -and $said.again
-				Set-Answers @((& $thrown $what), $here, (& $thrown $what), $here); $said = Install-Apk 'a.apk'; Assert "  '$($what.Substring(0, 36))...': the same, and no lost connection" ($once -and -not $said.ok -and -not $said.lost -and $said.error.EndsWith($what)) ($said | ConvertTo-Json)
+				Set-Answers @((& $thrown $what), $here, $up, @('Success', '', 0)); $said = Install-Apk 'a.apk'; $once = $said.ok -and $said.again
+				Set-Answers @((& $thrown $what), $here, $up, (& $thrown $what), $here); $said = Install-Apk 'a.apk'; Assert "  '$($what.Substring(0, 36))...': the same, and no lost connection" ($once -and -not $said.ok -and -not $said.lost -and $said.error.EndsWith($what)) ($said | ConvertTo-Json)
 			}
-			$words = & $thrown 'android.os.DeadSystemException'; Set-Answers @($words, $here, $words, $here); $said = Install-Apk 'a.apk'; Assert '  Android itself went away, twice: not the APK''s fault' (-not $said.ok -and $said.lost -and $said.error -match 'DeadSystemException') ($said | ConvertTo-Json)
+			foreach ($dead in 'android.os.DeadSystemException', 'android.os.DeadSystemRuntimeException') {
+				$words = & $thrown $dead; Set-Answers @($words, $here, $up, $words, $here); $said = Install-Apk 'a.apk'; Assert '  Android itself went away, twice: not the APK''s fault' (-not $said.ok -and $said.lost -and $said.error.Contains($dead)) ($said | ConvertTo-Json)
+			}
+			# Its shell answers before Android is up, so the second try waits for the service that installs
+			$not = @('', "cmd: Can't find service: package", 20); $words = & $thrown 'android.os.ServiceManager$ServiceNotFoundException: No service published for: storage'
+			Set-Answers @($words, $here, $not, $up, @('Success', '', 0)); $said = Install-Apk 'a.apk'; Assert '  Android isn''t up yet: waited for, and then it works' ($said.ok -and $said.again -and @(Get-Asked).Count -eq 5) ($said | ConvertTo-Json)
+			Set-Answers (@($words, $here) + @(1..40 | ForEach-Object { , $not })); $said = Install-Apk 'a.apk'; Assert '  and never is: not the APK''s fault, and said' (-not $said.ok -and $said.lost -and $said.error -match "isn't up.*Can't find service") ($said | ConvertTo-Json)
 			foreach ($why in "cmd: Can't find service: package", 'cmd: Failure calling service package: Broken pipe (32)', 'device still authorizing', "`n* daemon not running; starting now at tcp:5037") {
 				$words = @('', "adb.exe: failed to install a.apk: $why", 1)
-				Set-Answers @($words, $here, @('Success', '', 0)); $said = Install-Apk 'a.apk'; $once = $said.ok -and $said.again
-				Set-Answers @($words, $here, $words, $here); $said = Install-Apk 'a.apk'; Assert "  '$($why.Trim())': once more, and then not the APK's fault" ($once -and -not $said.ok -and $said.lost) ($said | ConvertTo-Json)
+				Set-Answers @($words, $here, $up, @('Success', '', 0)); $said = Install-Apk 'a.apk'; $once = $said.ok -and $said.again
+				Set-Answers @($words, $here, $up, $words, $here); $said = Install-Apk 'a.apk'; Assert "  '$($why.Trim())': once more, and then not the APK's fault" ($once -and -not $said.ok -and $said.lost) ($said | ConvertTo-Json)
 			}
 			$words = @('', 'adb.exe: failed to install a.apk: something new', 1)
-			Set-Answers @($words, $here, $words, $here); $said = Install-Apk 'a.apk'; Assert '  words that nobody knows, twice, from a device that answers: a refusal, in those words' (-not $said.ok -and -not $said.lost -and $said.error -match 'something new$') ($said | ConvertTo-Json)
-			Set-Answers @(@('', "adb.exe: failed to install a.apk: device 'emulator-5584' not found", 1), $here, @('Success', '', 0)); $said = Install-Apk 'a.apk'; Assert '  but adb''s own words about the connection are not' ($said.ok -and $said.again) ($said | ConvertTo-Json)
+			Set-Answers @($words, $here, $up, $words, $here); $said = Install-Apk 'a.apk'; Assert '  words that nobody knows, twice, from a device that answers: a refusal, in those words' (-not $said.ok -and -not $said.lost -and $said.error -match 'something new$') ($said | ConvertTo-Json)
+			Set-Answers @(@('', "adb.exe: failed to install a.apk: device 'emulator-5584' not found", 1), $here, $up, @('Success', '', 0)); $said = Install-Apk 'a.apk'; Assert '  but adb''s own words about the connection are not' ($said.ok -and $said.again) ($said | ConvertTo-Json)
 			# The app's log. One that can't be read must not look like one without errors
 			$Serial = 'emulator-5584'
 			Set-Answers @(@("package:com.a.b uid:10200`r`n", '', 0), @('fine', '', 0), @('--------- beginning of crash', '', 0)); $said = Read-AppLog 'com.a.b' '01-01 00:00:00.000' '77'

@@ -16,6 +16,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\godot-path.ps1"
 . "$PSScriptRoot\android-sdk.ps1"
+. "$PSScriptRoot\android-device.ps1"
 . "$PSScriptRoot\profile.ps1"
 if ($Project -and (Test-Path -LiteralPath (Join-Path $Project 'project.godot'))) {
 	$refused = Get-TargetRefusal (Get-GameProfile $Project) 'android'
@@ -97,12 +98,13 @@ if (Test-Path -LiteralPath $keystore) { Write-Check OK 'Debug keystore' $keystor
 
 # Connected devices
 if (Test-Path -LiteralPath $adb) {
-	# Listing devices starts an adb server. Stop it again if it wasn't running, so it can't lock the SDK folder.
+	# Listing devices needs an adb server. Started before and by itself, it doesn't get this script's output, for whose end the reader would wait.
+	# Stop it again if it wasn't running, so it can't lock the SDK folder.
 	$wasRunning = [bool](Get-Process adb -ErrorAction Ignore)
-	$ErrorActionPreference = 'Continue'                                 # adb logs to stderr, which Windows PowerShell treats as an error
-	$devices = @(& $adb devices -l 2>$null | Select-Object -Skip 1 | Where-Object { $_.Trim() -and $_ -notmatch '^\* ' })
-	if (-not $wasRunning) { & $adb kill-server 2>$null }
-	$ErrorActionPreference = 'Stop'
+	Start-AdbServer
+	[void](Invoke-Tool $adb @('devices', '-l'))
+	$devices = @($script:lastTool.out -split '\r?\n' | Select-Object -Skip 1 | Where-Object { $_.Trim() -and $_ -notmatch '^\* ' })
+	if (-not $wasRunning) { Stop-AdbServer }
 	if ($devices) { $devices | ForEach-Object { Write-Check $(if ($_ -match '\sdevice\s') { 'OK' } else { 'WARN' }) 'Device' $_.Trim() } }
 	else { Write-Check WARN 'Device' 'none connected; needed only to install and test' }
 }
