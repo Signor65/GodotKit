@@ -1,0 +1,29 @@
+{
+  "contract": 1,
+  "about": "What the files in a game may expect of this copy. contract: 1 = .gamekit.json with schemaVersion 1, godotkit.ps1, doctor and adopt. godotkit.ps1 in a game skips copies with a lower number, and those without this file. Raise it, with $needs in templates/game-project/godotkit.ps1, when new games need something that older copies lack. files: everything in scripts, templates and addons; godotkit.ps1 and doctor.ps1 take no copy that lacks one of them. tests/agents.ps1 -Only whole says what the list lacks. Both keys stay as they are in later contracts, since the godotkit.ps1 of older games reads them.",
+  "files": [
+    ".claude-plugin/plugin.json", "addons/godotkit_devtools/bench.gd", "addons/godotkit_devtools/bench.gd.uid", "addons/godotkit_devtools/captures.gd",
+    "addons/godotkit_devtools/captures.gd.uid", "addons/godotkit_devtools/clock.gd", "addons/godotkit_devtools/clock.gd.uid", "addons/godotkit_devtools/command_line.gd",
+    "addons/godotkit_devtools/command_line.gd.uid", "addons/godotkit_devtools/devtools.gd", "addons/godotkit_devtools/devtools.gd.uid",
+    "addons/godotkit_devtools/error_log.gd", "addons/godotkit_devtools/error_log.gd.uid", "addons/godotkit_devtools/export_filter.gd",
+    "addons/godotkit_devtools/export_filter.gd.uid", "addons/godotkit_devtools/files.gd", "addons/godotkit_devtools/files.gd.uid", "addons/godotkit_devtools/metrics.gd",
+    "addons/godotkit_devtools/metrics.gd.uid", "addons/godotkit_devtools/player.gd", "addons/godotkit_devtools/player.gd.uid", "addons/godotkit_devtools/plugin.cfg",
+    "addons/godotkit_devtools/plugin.gd", "addons/godotkit_devtools/plugin.gd.uid", "addons/godotkit_devtools/presets.gd", "addons/godotkit_devtools/presets.gd.uid",
+    "addons/godotkit_devtools/recorder.gd", "addons/godotkit_devtools/recorder.gd.uid", "addons/godotkit_devtools/simulation.gd",
+    "addons/godotkit_devtools/simulation.gd.uid", "addons/godotkit_devtools/ui/hud.gd", "addons/godotkit_devtools/ui/hud.gd.uid", "addons/godotkit_devtools/ui/look.gd",
+    "addons/godotkit_devtools/ui/look.gd.uid", "addons/godotkit_devtools/ui/overlay.gd", "addons/godotkit_devtools/ui/overlay.gd.uid",
+    "addons/godotkit_devtools/ui/panel.gd", "addons/godotkit_devtools/ui/panel.gd.uid", "addons/godotkit_devtools/values.gd", "addons/godotkit_devtools/values.gd.uid",
+    "scripts/adopt.ps1", "scripts/agents.ps1", "scripts/android-device.ps1", "scripts/android-doctor.ps1", "scripts/android-sdk.ps1", "scripts/android-test.ps1",
+    "scripts/api-cache.ps1", "scripts/api.ps1", "scripts/api_extract.gd", "scripts/asset.ps1", "scripts/asset_check.gd", "scripts/bench.gd", "scripts/blender-api.ps1",
+    "scripts/blender-path.ps1", "scripts/blender/check_script.py", "scripts/blender/extract_api.py", "scripts/blender/run_asset.py", "scripts/bounded-process.ps1",
+    "scripts/capture.ps1", "scripts/check.ps1", "scripts/devtools-data.ps1", "scripts/devtools.ps1", "scripts/doctor.ps1", "scripts/game-files.ps1",
+    "scripts/gdscript-lsp.ps1", "scripts/godot-path.ps1", "scripts/godot-run.ps1", "scripts/intelligence.ps1", "scripts/load_all.gd", "scripts/lsp-frames.ps1",
+    "scripts/mcp-setup.ps1", "scripts/new-game.ps1", "scripts/package-files.ps1", "scripts/perf-phone.ps1", "scripts/play.ps1", "scripts/profile.ps1",
+    "scripts/runners/GdUnitCmdTool.gd", "scripts/runners/gut.gd", "scripts/safe-file.ps1", "scripts/shot.gd", "scripts/shot.ps1", "scripts/test-report.ps1",
+    "scripts/toml.ps1", "scripts/verify.ps1", "scripts/windows-test.ps1", "templates/devtools/adapter.gd", "templates/game-project/.claude/settings.json",
+    "templates/game-project/.codex/config.toml", "templates/game-project/.editorconfig", "templates/game-project/.gitattributes", "templates/game-project/AGENTS.md",
+    "templates/game-project/CLAUDE.md", "templates/game-project/gitignore.txt", "templates/game-project/godotkit.ps1", "templates/game-project/icon.svg",
+    "templates/game-project/main.tscn", "templates/game-project/project.godot", "templates/overlays/3d/main.tscn", "templates/platforms/android/export_preset.cfg",
+    "templates/platforms/windows/export_preset.cfg", "templates/tests/harness.gd"
+  ]
+}

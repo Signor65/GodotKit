@@ -8,7 +8,7 @@
     -Vary      one setting and its values: 'sand.columns=108,120,144'. Without it each scenario runs once
     -Set       settings that stay the same in every run: 'glass.finish=Frost+light.frozen=true'
     -Seconds   longest time of one run. 0: until the scenario's ticks are through, 120 s at most
-    -Fps       what to hold, 60 by default
+    -Fps       what to hold. By default targetFps of android in .gamekit.json, or 60
     -Repeat    rounds. Every second round goes backwards, so that a phone that warms up doesn't always punish the same value
   HOLDS: no second below 95% of -Fps, at most 1% of the frames late, none over 50 ms, and a game at 98% of its speed or more. CLOSE: 90%, 5%, one, 95%. Else MISSES, with the reason.
   Late counts whole refreshes of the screen, so 60 fps on a screen at 80 Hz isn't a miss. The rules are in the addon's bench.gd. A run under 3 s, or a game that didn't tick, is UNMEASURED.
@@ -42,9 +42,19 @@ trap { Stop-Setup "$_" }
 . "$PSScriptRoot\godot-run.ps1"
 . "$PSScriptRoot\android-sdk.ps1"
 . "$PSScriptRoot\android-device.ps1"
+. "$PSScriptRoot\profile.ps1"
 function Stop-Setup([string]$Message) { if ($Json) { @{ error = $Message; exit = 2 } | ConvertTo-Json -Compress } else { Write-Output "CANNOT MEASURE: $Message" }; exit 2 }
 function Out-Line([string]$Text) { if (-not $Json) { Write-Output $Text } }
 
+if (Test-Path -LiteralPath (Join-Path $Project 'project.godot')) {
+	$game = Get-GameProfile $Project
+	$refused = Get-TargetRefusal $game 'android'
+	if ($refused) { Stop-Setup $refused }
+	if ($game.source -eq 'file') {
+		if (-not $PSBoundParameters.ContainsKey('Fps')) { $Fps = $game.targets.android.targetFps }
+		if (-not $PSBoundParameters.ContainsKey('ExportPreset')) { $ExportPreset = $game.targets.android.exportPreset }
+	}
+}
 if (-not $Serial) { Stop-Setup 'pass -Serial. adb devices lists what is connected.' }
 foreach ($number in 'Seconds', 'Fps', 'Repeat') { if ("$(Get-Variable $number -ValueOnly)" -notmatch '^\d{1,4}$') { Stop-Setup "-$number takes a whole number, not '$(Get-Variable $number -ValueOnly)'" } }
 $Seconds = [int]$Seconds; $Fps = [int]$Fps; $Repeat = [int]$Repeat
@@ -110,7 +120,7 @@ function Get-Heat {
 $files = "files/devtools"
 function Measure-One([string]$Name, [string]$Value) {
 	$with = @("--devtools-scenario=$Name", "--devtools-bench=$Seconds", "--devtools-fps=$Fps")
-	$all = @($Set -split '\+' | Where-Object { $_ } | ForEach-Object { $_ -replace '^([^=]+)=', '$1:' }) + @(if ($setting) { "${setting}:$Value" })
+	$all = @(ConvertTo-SettingArgument $Set) + @(if ($setting) { "${setting}:$Value" })
 	if ($all) { $with += "--devtools-set=$($all -join '+')" }
 	if ($Preset) { $with += "--devtools-preset=$Preset" }
 	$request = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((@{ arguments = $with; at = [long](Invoke-Shell 'date +%s') } | ConvertTo-Json -Compress)))
@@ -164,16 +174,10 @@ try {
 			$after = Get-Heat
 			$why = @($answer.why)
 			if ($after.throttling -gt 1) { $why += "the phone slowed itself down (heat status $($after.throttling))" }
-			if ($answer.stopped -eq 'game' -and $answer.asked_ticks -gt $answer.all_ticks) { $why += "the game was over at tick $($answer.all_ticks) of $($answer.asked_ticks), and nothing after that was measured" }
-			if ($answer.missing_settings) { $why += "the preset has settings that the game doesn't: $($answer.missing_settings -join ', ')" }
-			if ($answer.errors) { $why += "$(@($answer.errors).Count) error(s) in the game, first: $($answer.errors[0].text)" }
-			foreach ($key in 'fps', 'worst_second_fps', 'late_percent', 'speed_percent', 'memory_mb', 'seconds', 'paused_seconds') { if ($null -ne $answer[$key]) { $answer[$key] = [math]::Round($answer[$key], 2) } }
-			foreach ($group in @($answer.frame_ms, $answer.render_cpu_ms, $answer.gpu_ms) + @($answer.parts_ms.Values)) { foreach ($key in @($group.Keys)) { $group[$key] = [math]::Round($group[$key], 2) } }
+			$why += @(Get-MeasurementNote $answer)
+			$said = Format-Measurement $answer "$($one[0])$(if ($setting) { " $setting=$($one[1])" })" $why ", $($heat.battery_c) C"
 			$rows.Add([ordered]@{ scenario = $one[0]; value = $one[1]; round = $round; verdict = $answer.verdict; notes = $why; heat = $heat; heat_after = $after; result = $answer })
-			$parts = @($answer.parts_ms.Keys | Sort-Object | Where-Object { $answer.parts_ms[$_].Count } | ForEach-Object { "$_ $($answer.parts_ms[$_].p95) (max $($answer.parts_ms[$_].max))" })
-			Out-Line "$($answer.verdict) $($one[0])$(if ($setting) { " $setting=$($one[1])" }): $($answer.fps) fps, worst second $($answer.worst_second_fps ?? '-'), late $($answer.late_percent)%, longest frame $($answer.frame_ms.max) ms, speed $(if ($null -ne $answer.speed_percent) { "$($answer.speed_percent)%" } else { 'not measured' }), $($answer.seconds) s$(if ($answer.paused_seconds) { " with $($answer.paused_seconds) s of pauses" })"
-			$why | ForEach-Object { Out-Line "       $_" }
-			Out-Line "       p95 in ms: $((@("render cpu $($answer.render_cpu_ms.p95)", "gpu $($answer.gpu_ms.p95 ?? 'n/a')") + $parts) -join ', '); screen $(@($answer.refresh_hz | ForEach-Object { [math]::Round($_) } | Select-Object -Unique) -join ' to ') Hz, $($heat.battery_c) C"
+			$said | ForEach-Object { Out-Line $_ }
 		}
 	}
 } finally {

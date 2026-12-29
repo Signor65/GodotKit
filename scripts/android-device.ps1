@@ -1,6 +1,7 @@
 # Programs with a time limit, adb, an emulator, and the choice of a device, for android-test.ps1 and capture.ps1. The caller sets $adb and $Serial.
 
-# Runs a program with a time limit and returns its text. -OutFile saves raw bytes: PowerShell 5.1 would corrupt a PNG.
+# Runs a program with a time limit and returns its text, errors included. -OutFile saves raw bytes: PowerShell 5.1 would corrupt a PNG.
+# $lastTool then has the exit code (none if it ran out of time) and the two texts apart: adb writes about its server and lost devices where an answer is expected.
 function Invoke-Tool([string]$File, [string[]]$ToolArgs, [int]$Seconds = 30, [string]$OutFile = '') {
 	$psi = [System.Diagnostics.ProcessStartInfo]::new($File)
 	$psi.Arguments = ($ToolArgs | ForEach-Object { '"{0}"' -f $_.Replace('"', '\"') }) -join ' '
@@ -12,7 +13,9 @@ function Invoke-Tool([string]$File, [string[]]$ToolArgs, [int]$Seconds = 30, [st
 	$err = $proc.StandardError.ReadToEndAsync()
 	$stream = if ($OutFile) { [IO.File]::Create($OutFile) }
 	$out = if ($OutFile) { $proc.StandardOutput.BaseStream.CopyToAsync($stream) } else { $proc.StandardOutput.ReadToEndAsync() }
-	if (-not $proc.WaitForExit($Seconds * 1000)) { $proc.Kill(); if ($stream) { $stream.Dispose() }; return "timed out after ${Seconds}s" }
+	$script:lastTool = [pscustomobject]@{ code = $null; out = ''; err = "timed out after ${Seconds}s" }
+	if (-not $proc.WaitForExit($Seconds * 1000)) { $proc.Kill(); if ($stream) { $stream.Dispose() }; return $script:lastTool.err }
+	$script:lastTool = [pscustomobject]@{ code = $proc.ExitCode; out = $(if ($OutFile) { '' } else { $out.Result }); err = $err.Result }
 	if ($OutFile) { $out.Wait(); $stream.Dispose(); return $err.Result }
 	return ($out.Result + $err.Result).Trim()
 }
@@ -40,36 +43,106 @@ function Stop-AdbServer {
 	for ($i = 0; $i -lt 10 -and (Get-Process adb -ErrorAction Ignore); $i++) { Start-Sleep -Milliseconds 300 }
 }
 
+# What the last call of adb to $Serial went wrong with, in adb's own words
+function Format-DeviceError {
+	$words = "$($script:lastTool.err) $($script:lastTool.out)".Trim() -replace '\s*[\r\n]+\s*', '; '
+	if ($words.Length -gt 300) { $words = $words.Substring(0, 300) + ' ...' }
+	if ($null -eq $script:lastTool.code) { return "$($script:Serial) doesn't answer: $words" }
+	return "adb got no answer from $($script:Serial): $(if ($words) { $words } else { "nothing was said, exit code $($script:lastTool.code)" })"
+}
+# Waits a little for $Serial, since a restarted adb server needs a moment to find its devices. Returns "" if it answers, else what is wrong. Never tries another device.
+function Get-DeviceTrouble([int]$Tries = 5, [int]$Seconds = 10) {
+	for ($try = 1; ; $try++) {
+		[void](Invoke-Adb @('shell', 'echo godotkit') $Seconds)
+		if ($script:lastTool.code -eq 0 -and $script:lastTool.out.Trim() -eq 'godotkit') { return '' }
+		if ($try -ge $Tries) { return Format-DeviceError }
+		Start-Sleep 1
+	}
+}
+# The processor types that $Serial takes, best first, or in error why that isn't known. Only a list of such names counts as an answer.
+function Get-DeviceAbis([int]$Tries = 5, [int]$Seconds = 10) {
+	$abi = '(armeabi|armeabi-v7a|arm64-v8a|x86|x86_64|riscv64|mips|mips64)'
+	for ($try = 1; ; $try++) {
+		[void](Invoke-Adb @('shell', 'getprop ro.product.cpu.abilist') $Seconds)
+		$list = $script:lastTool.out.Trim()
+		if ($script:lastTool.code -eq 0 -and $list -cmatch "\A$abi(,$abi)*\z") { return [pscustomobject]@{ abis = @($list -split ','); error = '' } }
+		if ($try -ge $Tries) { return [pscustomobject]@{ abis = @(); error = Format-DeviceError } }
+		Start-Sleep 1
+	}
+}
+# Why an APK with these processor types can't run on such a device, or "". An APK without native code runs on all.
+function Get-AbiMismatch([string[]]$Has, [string[]]$Device) {
+	if (-not $Has -or ($Has | Where-Object { $_ -in $Device })) { return '' }
+	return "the APK has $($Has -join ', '), the device takes $($Device -join ' or '). Turn on architectures/$($Device[0]) in the preset$(if ($Device[0] -like 'x86*') { ', which a PC emulator needs' })."
+}
+# The lines of an app since $Since: text, the crash log of the device, or in error why they can't be read. An unread log is no log without errors.
+function Read-AppLog([string]$Package, [string]$Since, [string]$AppPid) {
+	$log = [pscustomobject]@{ text = ''; crash = ''; error = '' }
+	# The uid covers every process the app has had
+	$uid = if ((Invoke-Shell "pm list packages -U $Package") -match "package:$([regex]::Escape($Package)) uid:(\d+)") { $Matches[1] } else { '' }
+	if ($uid) { $log.text = Invoke-Adb @('logcat', '-d', '-T', $Since, '--uid', $uid) }
+	# Older versions of Android don't know --uid
+	if ((-not $uid -or $script:lastTool.code -gt 0) -and $AppPid -and $script:lastTool.err -notmatch '(?m)^(error:|adb(\.exe)?:)') { $log.text = Invoke-Adb @('logcat', '-d', '-T', $Since, '--pid', $AppPid) }
+	elseif (-not $uid) { $log.error = Format-DeviceError; return $log }
+	if ($script:lastTool.code -ne 0) { $log.error = Format-DeviceError; return $log }
+	$log.crash = Invoke-Adb @('logcat', '-d', '-b', 'crash', '-T', $Since)
+	if ($script:lastTool.code -ne 0) { $log.error = Format-DeviceError }
+	return $log
+}
+
 # Checks $Serial, or takes the only running emulator. A phone is never chosen by itself. Returns serial, or error.
 function Select-AndroidDevice {
 	# A new server needs a moment to find its devices
 	Start-AdbServer
 	for ($try = 0; $try -lt 10; $try++) {
-		$devices = @((Invoke-Tool $adb @('devices')) -split '\r?\n' | Where-Object { $_ -match '^(\S+)\s+device$' } | ForEach-Object { ($_ -split '\s+')[0] })
+		[void](Invoke-Tool $adb @('devices'))
+		$all = @(if ($script:lastTool.code -eq 0) { $script:lastTool.out -split '\r?\n' | Where-Object { $_ -match '^(\S+)\t(\S.*)$' } | ForEach-Object { [pscustomobject]@{ serial = $Matches[1]; state = $Matches[2].Trim() } } })
+		$devices = @($all | Where-Object state -eq 'device' | ForEach-Object serial)
 		if ($(if ($script:Serial) { $script:Serial -in $devices } else { $devices })) { break }
 		Start-Sleep -Milliseconds 500
 	}
-	if ($script:Serial) { return [pscustomobject]@{ serial = $script:Serial; error = $(if ($script:Serial -notin $devices) { "device $($script:Serial) is not connected or not authorised" } else { '' }) } }
+	$wrong = if ($null -eq $script:lastTool.code -or $script:lastTool.code) { "adb can't list the devices: $("$($script:lastTool.err) $($script:lastTool.out)".Trim() -replace '\s*[\r\n]+\s*', '; ')" }
+	if ($script:Serial) {
+		$state = ($all | Where-Object serial -eq $script:Serial).state
+		if (-not $wrong -and $state -ne 'device') { $wrong = "device $($script:Serial) is $(if (-not $state) { 'not connected' } elseif ($state -eq 'unauthorized') { 'not authorised: unlock it and allow USB debugging from this PC' } else { "there, but adb says: $state" })" }
+		return [pscustomobject]@{ serial = $script:Serial; error = "$wrong" }
+	}
+	if ($wrong) { return [pscustomobject]@{ serial = ''; error = $wrong } }
 	$emulators = @($devices | Where-Object { $_ -like 'emulator-*' })
 	if ($emulators.Count -eq 1) { return [pscustomobject]@{ serial = $emulators[0]; error = '' } }
-	return [pscustomobject]@{ serial = ''; error = "choose a device. Connected: $(if ($devices) { $devices -join ', ' } else { 'none' }). Use -Serial for a running device or phone" }
+	$names = @($all | ForEach-Object { if ($_.state -eq 'device') { $_.serial } else { "$($_.serial) ($($_.state))" } })
+	return [pscustomobject]@{ serial = ''; error = "choose a device. Connected: $(if ($names) { $names -join ', ' } else { 'none' }). Use -Serial for a running device or phone" }
 }
+
+# What the emulator draws with: its mode, and what is wrong with the setting. On this PC's GPU by default: without a window the emulator would choose software, where
+# the 3D shader of Godot's Compatibility renderer, which a 2D game loads too, needs more uniforms than there are (261), and fails. For a PC without a usable GPU.
+function Get-EmulatorGpu {
+	$modes = 'host', 'auto', 'software', 'swiftshader', 'swangle', 'lavapipe'
+	$mode = "$env:GODOTKIT_EMULATOR_GPU".Trim().ToLowerInvariant()
+	if (-not $mode) { return 'host', '' }
+	if ($mode -notin $modes) { return '', "GODOTKIT_EMULATOR_GPU is '$env:GODOTKIT_EMULATOR_GPU'. There are: $($modes -join ', ')" }
+	return $mode, ''
+}
+# What a device really draws with, since the emulator falls back to software by itself when a GPU can't be used
+function Get-DeviceRenderer { if ((Invoke-Shell 'dumpsys SurfaceFlinger | grep -m1 GLES:') -match 'GLES:\s*(.+)') { return $Matches[1].Trim() } }
 
 # Boots an emulator without a window, whose changes are thrown away. Returns "" or what went wrong. Sets $Serial, and
 # $emulator as soon as it runs, so that the caller's clean-up can stop it with Stop-Emulator even when booting is interrupted.
 function Start-Emulator([string]$Sdk, [string]$Name, [string]$LogDir) {
+	$gpu, $wrong = Get-EmulatorGpu
+	if ($wrong) { return $wrong }
 	$emulatorExe = Join-Path $Sdk 'emulator\emulator.exe'
 	$avds = @(& $emulatorExe -list-avds)
 	if ($Name -notin $avds) { return "no emulator called '$Name'. There is: $($avds -join ', ')" }
 	$port = 5584
 	while (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction Ignore) { $port += 2 }
 	$script:emulator = Start-Process $emulatorExe -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogDir 'emulator.log') -RedirectStandardError (Join-Path $LogDir 'emulator.err') `
-		-ArgumentList '-avd', $Name, '-read-only', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-port', $port
+		-ArgumentList '-avd', $Name, '-read-only', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-gpu', $gpu, '-port', $port
 	$script:Serial = "emulator-$port"
 	Start-AdbServer
 	$clock = [System.Diagnostics.Stopwatch]::StartNew()
 	while ((Invoke-Shell 'getprop sys.boot_completed') -ne '1') {
-		if ($script:emulator.HasExited -or $clock.Elapsed.TotalSeconds -gt 150) { return "the emulator didn't boot. See $LogDir\emulator.log" }
+		if ($script:emulator.HasExited -or $clock.Elapsed.TotalSeconds -gt 150) { return "the emulator didn't boot, with graphics '$gpu'. See $LogDir\emulator.log$(if ($gpu -eq 'host') { '. If that is about the GPU or its driver: $env:GODOTKIT_EMULATOR_GPU = ''swiftshader''' })" }
 		Start-Sleep 2
 	}
 	# Android's "Viewing full screen" hint would cover the game. This emulator's changes are thrown away.

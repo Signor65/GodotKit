@@ -73,8 +73,8 @@ function Get-Captures([string]$Data, [string]$ProjectId) {
 function Test-DevtoolsInstalled([string]$Project) { return (Test-Path -LiteralPath (Join-Path $Project "$addonPath\devtools.gd")) }
 
 # Starts the game with arguments for the tools and returns their answer, the DEVTOOLS line, as a table. The caller has run Initialize-GodotRun.
-function Invoke-Devtools([string]$Name, [string[]]$With, [int]$TimeoutSec) {
-	$stage = Invoke-GodotStage $Name (@('--') + $With) $TimeoutSec -OutputOnly
+function Invoke-Devtools([string]$Name, [string[]]$With, [int]$TimeoutSec, [switch]$Window) {
+	$stage = Invoke-GodotStage $Name (@('--') + $With) $TimeoutSec -OutputOnly -AsPlayed:$Window
 	$line = @($stage.lines | Where-Object { $_ -like 'DEVTOOLS {*' })[-1]
 	$answer = if ($line) { try { ConvertFrom-JsonText $line.Substring(9) } catch [ArgumentException] { $null } }
 	if ($answer) {
@@ -94,3 +94,19 @@ function Invoke-Devtools([string]$Name, [string[]]$With, [int]$TimeoutSec) {
 	$answer.engine_errors = @($stage.errors)
 	return $answer
 }
+
+# One measured run of a scenario, the same on a PC and on a phone: what it was worth, and the numbers behind it. Rounds them in the answer too.
+function Get-MeasurementNote($Answer) {
+	if ($Answer.stopped -eq 'game' -and $Answer.asked_ticks -gt $Answer.all_ticks) { "the game was over at tick $($Answer.all_ticks) of $($Answer.asked_ticks), and nothing after that was measured" }
+	if ($Answer.missing_settings) { "the preset has settings that the game doesn't: $($Answer.missing_settings -join ', ')" }
+	if ($Answer.errors) { "$(@($Answer.errors).Count) error(s) in the game, first: $($Answer.errors[0].text)" }
+}
+function Format-Measurement($Answer, [string]$What, [string[]]$Notes, [string]$Also = '') {
+	foreach ($key in 'fps', 'worst_second_fps', 'late_percent', 'speed_percent', 'memory_mb', 'seconds', 'paused_seconds') { if ($null -ne $Answer[$key]) { $Answer[$key] = [math]::Round($Answer[$key], 2) } }
+	foreach ($group in @($Answer.frame_ms, $Answer.render_cpu_ms, $Answer.gpu_ms) + @($Answer.parts_ms.Values)) { foreach ($key in @($group.Keys)) { $group[$key] = [math]::Round($group[$key], 2) } }
+	$parts = @($Answer.parts_ms.Keys | Sort-Object | Where-Object { $Answer.parts_ms[$_].Count } | ForEach-Object { "$_ $($Answer.parts_ms[$_].p95) (max $($Answer.parts_ms[$_].max))" })
+	"$($Answer.verdict) ${What}: $($Answer.fps) fps, worst second $($Answer.worst_second_fps ?? '-'), late $($Answer.late_percent)%, longest frame $($Answer.frame_ms.max) ms, speed $(if ($null -ne $Answer.speed_percent) { "$($Answer.speed_percent)%" } else { 'not measured' }), $($Answer.seconds) s$(if ($Answer.paused_seconds) { " with $($Answer.paused_seconds) s of pauses" })"
+	$Notes | Where-Object { $_ } | ForEach-Object { "       $_" }
+	"       p95 in ms: $((@("render cpu $($Answer.render_cpu_ms.p95)", "gpu $($Answer.gpu_ms.p95 ?? 'n/a')") + $parts) -join ', '); screen $(@($Answer.refresh_hz | ForEach-Object { [math]::Round($_) } | Select-Object -Unique) -join ' to ') Hz$Also"
+}
+function ConvertTo-SettingArgument([string]$Set) { return @($Set -split '\+' | Where-Object { $_ } | ForEach-Object { $_ -replace '^([^=]+)=', '$1:' }) }

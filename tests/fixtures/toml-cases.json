@@ -1,0 +1,17 @@
+{
+  "about": "TOML that a reader must take or refuse. tests/agents.ps1 compares scripts/toml.ps1 with this, with Python's tomllib, and in part with Codex. \n is a new line.",
+  "good": [
+    "", "# only a comment", "a = 1", "a=1\r\nb=2\r\n", "\"a b\" = 1\n'c.d' = 2\n\"\" = 3", "a.b.c = 1\na.b.d = 2\na.e = 3", "a . b = 1", "1234 = 1\n-_- = 2",
+    "s = \"x\\ty\\\"z\\\\ \\u00e9 \\U0001F600\"", "s = 'C:\\Users\\x'", "s = \"# no comment\" # one", "s = \"\"\"\nline\n  \"quoted\" \"\" \\\n   joined\"\"\"", "s = '''\na 'b' ''c''\n'''", "s = \"\"\"a\"\"\"\"\"", "s = ''", "s = \"\"\"\"\"\"",
+    "t = true\nf = false", "n = +99\nm = -17\nz = 0\nu = 1_000", "h = 0xDEAD_beef\no = 0o755\nb = 0b1101", "f = 3.14\ng = -0.01\ne = 5e+22\nx = 6.626e-34\ny = 1e06", "i = inf\nj = -inf", "big = 9223372036854775807",
+    "d = 1979-05-27\ne = 1979-05-27T07:32:00Z\nf = 1979-05-27 00:32:00.999-07:00\ng = 07:32:00\nh = 1979-05-27T07:32:00",
+    "l = []\nm = [1, 2,]\nn = [ # c\n 1, # d\n\n 'x' ]\no = [[1],[2]]\np = [{a=1},{a=2}]", "t = {}\nu = { a = 1, b.c = 2, b.d = 3, 'x y' = [1] }",
+    "[a]\nx = 1\n[a.b]\ny = 2\n[c]", "[a.b.c]\nx = 1\n[a]\ny = 2\n[a.b]\nz = 3", "[ a . \"b.c\" . 'd' ] # why not\nx = 1", "[[p]]\nn = 1\n[[p]]\nn = 2\n[p.q]\nr = 3\n[[p.s]]\n[[p.s]]", "[f]\na.c = 1\na.t.s = true\n[f.a.x]\ny = 1",
+    "[mcp_servers.godot-ai] # existing\ncommand = \"uvx\"", "[mcp_servers.\"godot-ai\"]\ncommand = 'uvx'", "[plugins.\"godotkit@godotkit\"]\t# this game\nenabled=true", "mcp_servers = { \"godot-ai\" = { command = \"uvx\" } }", "mcp_servers.godot-ai.command = \"uvx\"", "[projects.'C:\\Dev\\Game']\ntrust_level = \"trusted\"", "s = \"\"\"\n[mcp_servers.godot-ai]\n\"\"\"", "A = 1\na = 2"
+  ],
+  "bad": [
+    "a", "a =", "a = \n", "= 1", "a = 1 b = 2", "a = 1\na = 2", "a.b = 1\na = 2", "a = 1\na.b = 2", "[a]\n[a]", "[a", "[a]]", "[]", "[a.]", "[.a]", "[a] b = 1", "[[a]\n", "[a]\nb = 1\n[a.b]", "[a]\nb.c = 1\n[a.b]", "[a.b.c]\nz = 9\n[a]\nb.c.t = 1", "[[a]]\n[a]", "[a]\n[[a]]", "a = []\n[[a]]", "a = {}\n[a.b]", "a = {b=1}\na.c = 2", "a = {b=1, b=2}", "a = {b=1 c=2}", "a = [1 2]", "a = [1,,2]", "a = [1",
+    "s = \"x", "s = 'x\ny'", "s = \"x\ny\"", "s = \"\\q\"", "s = \"\\ud800\"", "s = \"\"\"x", "s = '''x", "s = \"x\"\"", "s = \"\u0001\"", "# \u0000", "a = 1\rb = 2",
+    "n = 01", "n = 1__0", "n = _1", "n = 1_", "n = 0x", "n = 0XFF", "n = +0x1", "f = 1.", "f = .5", "f = 1.e2", "b = True", "b = truex", "x = nope", "big = 9223372036854775808", "d = 1979-13-01", "d = 1979-05-27T", "d = 1979-05-27T25:00:00", "d = 07:32:00Z", "a b = 1", "é = 1", "[plugins.\"x]\nenabled = true"
+  ]
+}

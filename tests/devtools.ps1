@@ -11,7 +11,7 @@
     proof     a defect of the fixture: captured after the history wrapped, replayed, fixed, replayed again, kept as a test, and the tools removed
     verdicts  what a replay may claim: 21 changes to the code, the adapter or the recording, through capture.ps1, as text and as JSON
     release   Windows and Android exports, what is in them, and whether they start
-    starters  new-game.ps1 -DevTools for all three templates
+    starters  new-game.ps1 -DevTools for the three templates of Android, and for Windows
     overhead  only with -Only: what the tools cost in a frame, absent, idle, with metrics, with the panel and recording. Run it with nothing else going on.
   The phone side needs a device: tests/devtools-android.ps1.
   -Pictures <folder> keeps the pictures of the windows. Exit codes: 0 all passed, 1 a check failed, 2 no Godot.
@@ -287,6 +287,13 @@ try {
 			Assert 'presets are listed' ((Invoke-Kit 'play.ps1' '-Project', $project, '-ListPresets') -eq 0 -and $out -match 'slow.*sim\.fall_every=12') $out
 			Assert '  and compared' ((Invoke-Kit 'play.ps1' '-Project', $project, '-ComparePresets', 'slow,busy') -eq 0 -and $out -eq 'sim.spawn_chance: 0.03 in slow, 0.2 in busy') $out
 			Assert '  and used' ((Invoke-Kit 'play.ps1' '-Project', $project, '-Scenario', 'two_drops', '-Preset', 'slow', '-Headless', '-Json') -eq 0 -and ($out | ConvertFrom-Json).fingerprint -ne $first) $out
+			# Measuring on this PC, in a window. Which verdict it gives depends on what else is running, so only that it is one, and what it is made of.
+			foreach ($wrong in @('-Scenario', 'empty', '-Fps', '60'), @('-Measure'), @('-Scenario', 'empty', '-Measure', '-Headless'), @('-Scenario', 'empty', '-Measure', '-Seconds', 'x'), @('-Scenario', 'empty', '-Measure', '-Set', 'a b')) { Assert "refused: play $($wrong -join ' ')" ((Invoke-Kit 'play.ps1' (@('-Project', $project) + $wrong)) -eq 2 -and $out -match 'CANNOT RUN') $out }
+			[IO.File]::WriteAllText("$project\.gamekit.json", '{"schemaVersion": 1, "engine": "godot", "dimension": "2d", "primaryPlatform": "windows", "targets": {"windows": {"targetFps": 30}}}')
+			$code = Invoke-Kit 'play.ps1' '-Project', $project, '-Scenario', 'empty', '-Measure', '-Seconds', '5', '-Set', 'sim.fall_every=9', '-Json'
+			$answer = try { $out | ConvertFrom-Json } catch { $null }
+			Assert 'a scenario is measured in a window, at the frame rate of the profile' ($answer.verdict -in 'HOLDS', 'CLOSE', 'MISSES' -and $code -eq [int]($answer.verdict -ne 'HOLDS') -and $answer.target_fps -eq 30 -and $answer.seconds -ge 3 -and $answer.window[0] -gt 64) $out
+			Assert '  and the same to read' ((Invoke-Kit 'play.ps1' '-Project', $project, '-Scenario', 'empty', '-Measure', '-Seconds', '4', '-Fps', '20') -in 0, 1 -and $out -match '(?m)^(HOLDS|CLOSE|MISSES) empty at 20 fps: .* worst second ' -and $out -match 'engine on this PC') $out
 		}
 		'proof' {
 			Use-UserFolder 'proof'
@@ -518,6 +525,8 @@ try {
 			}
 			$ids = $all | ForEach-Object { (Get-Content "$root\$_\devtools\devtools.json" -Raw | ConvertFrom-Json).project_id }
 			Assert 'each has a project id of its own' (@($ids | Sort-Object -Unique).Count -eq 3)
+			Assert 'a Windows game with -DevTools is made' ((Invoke-Kit 'new-game.ps1' '-Project', "$root\pc", '-Platform', 'Windows', '-Dimension', '3D', '-DevTools') -eq 0 -and (Test-Path "$root\pc\devtools\adapter.gd")) $out
+			Assert '  imports, loads and runs' ((Invoke-Kit 'verify.ps1' '-Project', "$root\pc", '-Mode', 'Quick') -eq 0) $out
 			[void](Invoke-Kit 'new-game.ps1' '-Project', "$root\without", '-PackageId', 'com.godotkit.starter')
 			Assert 'without -DevTools nothing of them is there' (-not (Test-Path "$root\without\addons") -and -not (Test-Path "$root\without\devtools") -and [IO.File]::ReadAllText("$root\without\project.godot") -notmatch 'GodotKitDevtools')
 		}

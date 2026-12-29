@@ -9,11 +9,16 @@
   -Preset          alone: the main scene with these settings
   -Headless        no window: runs the scenario as fast as it can and reports. It stops after -Ticks ticks (default: the scenario's own number), when the
                    condition -Until holds, when a check fails, or after -TimeoutSec. A failure is captured.
+  -Measure         plays the scenario in a window in real time and says whether this PC holds the frame rate. Needs the in-game tools 1.2.0. With
+                   -Seconds (default: until the scenario's ticks are through, 120 s at most), -Fps (default: targetFps of windows in .gamekit.json, or 60)
+                   and -Set 'sand.columns=144+light.rays=true' for this run. Leave the PC alone meanwhile. The rules are those of perf-phone.ps1.
+                   It is the project in a debug engine on this PC: it compares and finds causes, and says nothing about a phone or a weaker PC.
   -Json            the answer as JSON
-  Exit codes: 0 fine, 1 a check failed or the game reported errors, 2 could not run or didn't finish.
+  Exit codes: 0 fine, 1 a check failed, the game reported errors or -Measure says CLOSE or MISSES, 2 could not run, didn't finish or is UNMEASURED.
 .EXAMPLE
   pwsh -File play.ps1 -Project . -Scenario almost_full -Seed 7 -Preset slow
   pwsh -File play.ps1 -Project . -Scenario almost_full -Ticks 3000 -Headless
+  pwsh -File play.ps1 -Project . -Scenario almost_full -Measure -Seconds 20
 #>
 #Requires -Version 7.5
 param(
@@ -27,6 +32,10 @@ param(
 	[string]$Ticks = '',
 	[string]$Until = '',
 	[switch]$Headless,
+	[switch]$Measure,
+	[string]$Seconds = '0',
+	[string]$Fps = '',
+	[string]$Set = '',
 	[switch]$Json,
 	[int]$TimeoutSec = 60,
 	[string]$Godot = ''
@@ -35,6 +44,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\devtools-data.ps1"
 . "$PSScriptRoot\godot-run.ps1"
+. "$PSScriptRoot\profile.ps1"
 function Stop-Setup([string]$Reason) { if ($Json) { @{ error = $Reason; exit = 2 } | ConvertTo-Json -Compress } else { Write-Output "CANNOT RUN: $Reason" }; exit 2 }
 if (-not (Test-Path -LiteralPath (Join-Path $Project 'project.godot'))) { Stop-Setup "no project.godot in $Project" }
 $Project = (Resolve-Path -LiteralPath $Project).ProviderPath.TrimEnd('\')
@@ -102,6 +112,25 @@ if ($Scenario) {
 }
 if ($Seed) { if (-not $Scenario) { Stop-Setup '-Seed needs a -Scenario.' }; $with += "--devtools-seed=$Seed" }
 if ($Preset) { $with += "--devtools-preset=$Preset" }
+if (-not $Measure -and ($Set -or $Fps -or $Seconds -ne '0')) { Stop-Setup '-Seconds, -Fps and -Set go with -Measure.' }
+
+if ($Measure) {
+	if ($Headless -or $Ticks -or $Until) { Stop-Setup '-Measure plays in a window, in real time: leave out -Headless, -Ticks and -Until. -Seconds says how long.' }
+	if (-not $Scenario) { Stop-Setup '-Measure needs a -Scenario: the worst moment of the game, or an ordinary one.' }
+	if (-not $Fps) { $game = Get-GameProfile $Project; $Fps = if (-not $game.problems -and $game.targets.Contains('windows')) { "$($game.targets['windows'].targetFps)" } else { '60' } }
+	if ($Seconds -notmatch '^\d{1,3}$' -or $Fps -notmatch '^\d{2,3}$') { Stop-Setup '-Seconds and -Fps take a whole number.' }
+	if ($Set -and $Set -notmatch '^[a-z0-9_.]+=[^+=\s]+(\+[a-z0-9_.]+=[^+=\s]+)*$') { Stop-Setup "-Set looks like this: 'sand.columns=144+light.rays=true'" }
+	$with += "--devtools-bench=$Seconds", "--devtools-fps=$Fps"
+	if ($Set) { $with += "--devtools-set=$((ConvertTo-SettingArgument $Set) -join '+')" }
+	$answer = Invoke-Devtools 'measure' $with ($(if ([int]$Seconds) { [int]$Seconds } else { 120 }) + 60) -Window
+	if ($answer.error -or -not $answer.verdict) { if ($Json) { ConvertTo-Json $answer -Depth 12 } else { Write-Output "CANNOT MEASURE: $($answer.error ?? 'the tools in this game are older than 1.2.0 (devtools.ps1 -Update)')"; $answer.engine_errors | Select-Object -First 5 | ForEach-Object { "  $_" }; Write-Output "  log: $($answer.log)" }; exit 2 }
+	$notes = @($answer.why) + @(Get-MeasurementNote $answer)
+	$said = Format-Measurement $answer "$Scenario at $Fps fps" $notes
+	$code = if ($answer.verdict -eq 'HOLDS') { 0 } elseif ($answer.verdict -in 'CLOSE', 'MISSES') { 1 } else { 2 }
+	if ($Json) { $answer.exit = $code; ConvertTo-Json $answer -Depth 12; exit $code }
+	Write-Output $said "       $($answer.adapter), window $($answer.window -join 'x'), $(if ($answer.debug_build) { 'debug' } else { 'release' }) engine on this PC. Log: $($answer.log)"
+	exit $code
+}
 
 if ($Headless) {
 	if ($Ticks) { $with += "--devtools-ticks=$Ticks" }

@@ -3,7 +3,8 @@
   Read-only check of everything Godot needs to export for Android. Changes nothing.
 .DESCRIPTION
   Looks in the same places as Godot 4.8: editor settings first, then ANDROID_HOME / JAVA_HOME, then Godot's own folder.
-  Never prints passwords. Exit codes: 0 ready for a debug APK, 1 something required is missing.
+  Never prints passwords. Exit codes: 0 ready for a debug APK, 1 something required is missing, 2 not checked: the game's .gamekit.json doesn't have
+  android in targets. For any game, whatever its platform: doctor.ps1.
 .EXAMPLE
   pwsh -File android-doctor.ps1 -Project C:\Dev\MyGame
 #>
@@ -15,6 +16,11 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\godot-path.ps1"
 . "$PSScriptRoot\android-sdk.ps1"
+. "$PSScriptRoot\profile.ps1"
+if ($Project -and (Test-Path -LiteralPath (Join-Path $Project 'project.godot'))) {
+	$refused = Get-TargetRefusal (Get-GameProfile $Project) 'android'
+	if ($refused) { Write-Output "NOT CHECKED: $refused"; exit 2 }
+}
 $script:missing = 0
 # Godot 4.8 refuses to export, even without Gradle, unless these exact folders exist (android_sdk_manager.cpp).
 # Update this list when moving to a newer Godot.

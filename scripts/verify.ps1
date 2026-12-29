@@ -13,6 +13,7 @@
   An engine error fails a test run, also when every test passed, unless the test expected it: GUT's assert_push_error or
   assert_engine_error, gdUnit4's assert_error, harness.gd's expect_error, or a printed 'EXPECT ERROR: <text>' line.
   Each accepts one error.
+  A game with a .gamekit.json also gets a line about it; one that can't be right fails.
   -TimeoutSec is per stage. Prints a few lines, more on failure. Full logs: <project>/.godot/godotkit/<run>.
   -Json prints one JSON object instead.
   Exit codes: 0 passed, 1 something failed, 2 could not run: bad arguments, no project, no Godot, or tests were asked for
@@ -61,6 +62,7 @@ function Exit-Verify([int]$Code, [string]$Reason = '') {
 
 . "$PSScriptRoot\godot-run.ps1"
 . "$PSScriptRoot\test-report.ps1"
+. "$PSScriptRoot\profile.ps1"
 function Stop-Setup([string]$Reason) { Exit-Verify 2 $Reason }
 
 if ($Mode -notin 'Quick', 'Test', 'Full') { Stop-Setup "unknown -Mode '$Mode'. Use Quick, Test or Full." }
@@ -155,7 +157,7 @@ function Invoke-PlainStage([string]$File) {
 function Invoke-CustomStage([string]$Script) {
 	$name = "tests ($(Split-Path $Script -Leaf))"
 	$log = Join-Path $logDir 'tests_run.ps1.log'
-	$run = Invoke-BoundedProcess (Get-Process -Id $PID).Path @('-NoProfile', '-File', $Script, '-Target', $Target) $TimeoutSec $log $project
+	$run = Invoke-BoundedProcess (Get-Process -Id $PID).Path @('-NoProfile', '-File', $Script, '-Target', $Target) $TimeoutSec $log $project (Get-RunEnvironment)
 	$summary = Read-TestsSummary $log
 	# The end shows what went wrong, and a flood of output stays on disk
 	$stream = [IO.File]::OpenRead($log)
@@ -224,9 +226,20 @@ function Invoke-TestStages {
 	return $results
 }
 
+# Which platform the game is for, so that the reader of the result knows. Nothing for a game without a profile.
+function Invoke-ProfileStage {
+	if (-not (Test-Path -LiteralPath (Join-Path $project $profileFile))) { return }
+	$game = Get-GameProfile $project
+	if (-not $game.problems) { return New-StageResult 'profile' 'PASS' (Format-GameProfile $game) }
+	$stage = New-StageResult 'profile' 'FAIL' "$profileFile can't be used"
+	$stage.errors = $game.problems
+	return $stage
+}
+
 Initialize-GodotRun $Project $Godot
 try {
 	& {
+		if ($Mode -ne 'Test') { Invoke-ProfileStage }
 		if ($Mode -eq 'Test') { Invoke-ImportStage $TimeoutSec } else { Invoke-HealthStages $Scene $Frames $TimeoutSec }
 		if ($Mode -ne 'Test') { Invoke-ShaderStage $TimeoutSec -Skip:($Mode -eq 'Quick') }
 		if ($Mode -ne 'Quick') { Invoke-TestStages }

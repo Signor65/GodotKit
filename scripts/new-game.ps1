@@ -1,86 +1,106 @@
 <#
 .SYNOPSIS
-  Creates a new Godot game from templates/game-project. Offline: it only writes the new folder.
+  Creates a new Godot game for Windows, Android or both, in 2D or 3D. Offline: it only writes the new folder.
 .DESCRIPTION
-  -Template    2d-portrait (default, 720x1280), 2d-landscape (1280x720) or 3d-mobile (1280x720 with a lit starter scene).
-               All three share templates/game-project; the differences are the $templates table below and templates/overlays.
   -Project     a folder that doesn't exist yet, or an empty one. Anything else is refused and left alone.
+  -Platform    Windows or Android: what the game is made for first. It decides renderer, window, export preset and the instructions for Claude Code and Codex.
+  -Dimension   2D or 3D
+  -Targets     all platforms it goes to, if more than one: Windows,Android. The one of -Platform has to be among them.
+  -Orientation Portrait or Landscape, with Android. Default: portrait for a 2D game made for Android, else landscape.
   -Name        shown to players. Default: the folder's name.
-  -PackageId   Android package name, such as com.yourname.mygame. One per game, and final once published.
+  -PackageId   Android package name, such as com.yourname.mygame. Only with Android, and needed there. One per game, and final once published.
+  -Template    the way before there was -Platform, still fine: 2d-portrait, 2d-landscape or 3d-mobile, all for Android. -PackageId alone means 2d-portrait.
   Optional extras, each run after the game is complete. If one fails, the game stays and the command to repeat is shown.
   -Git         git init
-  -Plugin      add the GodotKit skills to this game (claude plugin, project scope)
+  -Plugin      add the GodotKit skills to this game for Claude Code (claude plugin, project scope)
+  -Codex       make them available to Codex: checks the installed ones, or links those of a development copy of the kit
   -DevTools    add the in-game development tools: tuning, scenarios, capture and replay (devtools.ps1). Release exports leave them out.
-  -Intelligence  let Claude look up definitions, references and errors through Godot's own language server (intelligence.ps1). Works offline too.
-  -Editor      connect Claude to the open Godot editor (mcp-setup.ps1). Close Godot first, and use a normal terminal.
+  -Intelligence  let Claude Code look up definitions, references and errors through Godot's own language server (intelligence.ps1). Works offline too.
+  -Editor      connect Claude Code to the open Godot editor (mcp-setup.ps1; it has -Agent Codex too). Close Godot first, and use a normal terminal.
   Exit codes: 0 done, 1 the game is there but an extra failed, 2 nothing was created.
 .EXAMPLE
-  pwsh -File new-game.ps1 -Project 'C:\Dev\My Game' -Name 'My Game' -PackageId com.yourname.mygame
-  pwsh -File new-game.ps1 -Project C:\Dev\Racer -PackageId com.yourname.racer -Template 3d-mobile -Git -Plugin -Editor
+  pwsh -File new-game.ps1 -Project C:\Dev\MyPCGame -Platform Windows -Dimension 3D
+  pwsh -File new-game.ps1 -Project 'C:\Dev\My Game' -Platform Android -Dimension 2D -Orientation Portrait -PackageId com.yourname.mygame
+  pwsh -File new-game.ps1 -Project C:\Dev\Racer -Platform Windows -Targets Windows,Android -Dimension 3D -PackageId com.yourname.racer -Git -Plugin
 #>
 #Requires -Version 7.5
 param(
 	[string]$Project = '',
 	[string]$Name = '',
 	[string]$PackageId = '',
-	[string]$Template = '2d-portrait',
+	[string]$Template = '',
+	[string]$Platform = '',
+	[string]$Dimension = '',
+	[string]$Orientation = '',
+	[string[]]$Targets = @(),
 	[switch]$Git,
 	[switch]$Plugin,
+	[switch]$Codex,
 	[switch]$DevTools,
 	[switch]$Intelligence,
 	[switch]$Editor
 )
 
 $ErrorActionPreference = 'Stop'
-$landscape = [ordered]@{
-	'window/size/viewport_width' = '1280'; 'window/size/viewport_height' = '720'
-	'window/size/window_width_override' = '960'; 'window/size/window_height_override' = '540'
-	'window/handheld/orientation' = '0'
-}
-# project.godot values that differ from templates/game-project. Files that differ are in templates/overlays/<name>.
-$templates = [ordered]@{ '2d-portrait' = @{}; '2d-landscape' = $landscape; '3d-mobile' = $landscape }
-# What an overlay must hold. Without it, the game would quietly be the 2D one.
-$overlays = @{ '3d-mobile' = @('main.tscn') }
-
 function Stop-Setup([string]$Reason) { Write-Output "NOT CREATED: $Reason"; exit 2 }
 
 . "$PSScriptRoot\godot-path.ps1"
-$kit = (Resolve-Path -LiteralPath "$PSScriptRoot\..").ProviderPath.TrimEnd('\')
-$base = "$kit\templates\game-project"
+. "$PSScriptRoot\game-files.ps1"
 $harness = "$kit\templates\tests\harness.gd"
-# The released kit is the marketplace's clone, which Claude Code updates in place. The template names that one; from any other copy, a game gets that copy's path.
-$claudeDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { "$HOME\.claude" }
-$claudeDir = [IO.Path]::GetFullPath($claudeDir)
-$clone = "$claudeDir\plugins\marketplaces\godotkit"
-# An installed plugin, which is what a skill runs, sits in a folder for one version that is deleted after updates. No game may name that one.
-if ($kit.StartsWith("$claudeDir\plugins\cache\", [StringComparison]::OrdinalIgnoreCase)) {
-	if (-not (Test-Path -LiteralPath "$clone\scripts\new-game.ps1")) { Stop-Setup "$clone is missing. Get it back with: claude plugin marketplace update godotkit" }
-	& "$clone\scripts\new-game.ps1" @PSBoundParameters
-	exit $LASTEXITCODE
-}
-$released = $kit -eq $clone
-$asWritten = $released -and $clone -eq "$HOME\.claude\plugins\marketplaces\godotkit"
-# Claude Code knows one marketplace of each name, for all games. If that is the released one, a game made from another copy must not replace it.
-$known = "$claudeDir\plugins\known_marketplaces.json"
-$source = if (Test-Path -LiteralPath $known) { try { (Get-Content -LiteralPath $known -Raw | ConvertFrom-Json).godotkit.source.source } catch { Stop-Setup "$known can't be read: $($_.Exception.Message)" } }
-$ownMarket = -not $released -and (-not $source -or $source -eq 'directory')
+# A copy that an agent keeps is the release. It moves with updates, so no game names its folder: godotkit.ps1 looks for the newest one each time.
+$released = Test-ReleasedKit $kit
+$mine = (Read-KitCopy $kit).contract
+if ($released -and -not (Get-ReleasedKits | Where-Object { -not $_.wrong -and $_.contract -ge $mine })) { Stop-Setup "the new game's godotkit.ps1 would find no GodotKit that knows its files: $claudeClone is missing or older than this copy. Get it with: claude plugin marketplace update godotkit" }
+# Only what an agent needs can fail because of that agent's files, never the game
+$market = Get-Market
 
-# Check everything before touching the disk
-if ($Template -notin $templates.Keys) { Stop-Setup "no template '$Template'. Use $($templates.Keys -join ', ')." }
+# Check everything before touching the disk. First what the game is for: said, or clear from what was said, but never guessed.
+$oldNames = [ordered]@{ '2d-portrait' = '2d', 'portrait'; '2d-landscape' = '2d', 'landscape'; '3d-mobile' = '3d', 'landscape' }
+$asked = @{ Platform = $Platform.Trim().ToLower(); Dimension = $Dimension.Trim().ToLower(); Orientation = $Orientation.Trim().ToLower() }
+$goals = @($Targets -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ } | Select-Object -Unique)
+$names = @($platforms.Keys | ForEach-Object { $platforms[$_].label }) -join ' or '
+if ($Template -and $Template -notin $oldNames.Keys) { Stop-Setup "no template '$Template'. Use -Platform and -Dimension, or one of $($oldNames.Keys -join ', ')." }
+if ($asked.Platform -and $asked.Platform -notin $platforms.Keys) { Stop-Setup "-Platform '$Platform' isn't supported. Use $names." }
+if ($asked.Dimension -and $asked.Dimension -notin '2d', '3d') { Stop-Setup "-Dimension '$Dimension' isn't 2D or 3D." }
+if ($asked.Orientation -and $asked.Orientation -notin 'portrait', 'landscape') { Stop-Setup "-Orientation '$Orientation' isn't Portrait or Landscape." }
+foreach ($one in $goals | Where-Object { $_ -notin $platforms.Keys }) { Stop-Setup "-Targets has '$one', which isn't supported. Use $names." }
+if (-not $Template -and -not $asked.Platform) {
+	if ($goals.Count -eq 1) { $asked.Platform = $goals[0] }
+	elseif ($goals) { Stop-Setup "-Targets has $($goals -join ' and '). Say with -Platform which one comes first." }
+	elseif ($PackageId) { $asked.Platform = 'android'; if (-not $asked.Dimension) { $asked.Dimension = '2d' } }
+	else { Stop-Setup "say what the game is for: -Platform $names, and -Dimension 2D or 3D. Android also needs -PackageId." }
+}
+if ($Template) {
+	foreach ($pair in @('Platform', 'android'), @('Dimension', $oldNames[$Template][0]), @('Orientation', $oldNames[$Template][1])) {
+		if ($asked[$pair[0]] -and $asked[$pair[0]] -ne $pair[1]) { Stop-Setup "-Template $Template is $($pair[1]), and -$($pair[0]) says $($asked[$pair[0]]). Leave out -Template." }
+		$asked[$pair[0]] = $pair[1]
+	}
+}
+if (-not $asked.Dimension) { Stop-Setup 'say whether it is a 2D or a 3D game: -Dimension 2D or -Dimension 3D.' }
+if ($goals -and $asked.Platform -notin $goals) { Stop-Setup "-Platform is $($asked.Platform), but -Targets has only $($goals -join ', '). The first platform must be one of the targets." }
+$goals = @($asked.Platform) + @($goals | Where-Object { $_ -ne $asked.Platform })
+$android = 'android' -in $goals
+if (-not $android -and $asked.Orientation) { Stop-Setup '-Orientation is for Android. A Windows game runs in a window or on the whole screen.' }
+if (-not $android -and $PackageId) { Stop-Setup '-PackageId is for Android, and this game is for Windows only. Leave it out, or add -Targets Windows,Android.' }
+if (-not $asked.Orientation) { $asked.Orientation = if ($asked.Platform -eq 'android' -and $asked.Dimension -eq '2d') { 'portrait' } else { 'landscape' } }
+
 if (-not $Project) { Stop-Setup 'pass -Project <new folder>.' }
 try { $target = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Project)).TrimEnd('\') } catch { Stop-Setup "'$Project' is not a usable path." }
 if (-not $Name) { $Name = Split-Path $target -Leaf }
 $Name = $Name.Trim()
 if (-not $Name -or $Name -match '[\p{Cc}]') { Stop-Setup '-Name must be one line of text.' }
-$javaWords = 'abstract|assert|boolean|break|byte|case|catch|char|class|const|continue|default|do|double|else|enum|extends|false|final|finally|float|for|goto|if|implements|import|instanceof|int|interface|long|native|new|null|package|private|protected|public|return|short|static|strictfp|super|switch|synchronized|this|throw|throws|transient|true|try|void|volatile|while'
-if ($PackageId -cnotmatch '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$') { Stop-Setup "-PackageId '$PackageId' is not an Android package name. It needs two or more parts with dots between them, each starting with a letter, then letters, digits or _: com.yourname.mygame" }
-if ($PackageId.Split('.') -cmatch "^($javaWords)$") { Stop-Setup "-PackageId '$PackageId' has a part that is a Java keyword, which Android builds refuse." }
+if ($android) {
+	$javaWords = 'abstract|assert|boolean|break|byte|case|catch|char|class|const|continue|default|do|double|else|enum|extends|false|final|finally|float|for|goto|if|implements|import|instanceof|int|interface|long|native|new|null|package|private|protected|public|return|short|static|strictfp|super|switch|synchronized|this|throw|throws|transient|true|try|void|volatile|while'
+	if ($PackageId -cnotmatch '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$') { Stop-Setup "-PackageId '$PackageId' is not an Android package name. It needs two or more parts with dots between them, each starting with a letter, then letters, digits or _: com.yourname.mygame" }
+	if ($PackageId.Split('.') -cmatch "^($javaWords)$") { Stop-Setup "-PackageId '$PackageId' has a part that is a Java keyword, which Android builds refuse." }
+}
 if (Test-Path -LiteralPath $target -PathType Leaf) { Stop-Setup "$target is a file." }
-if ((Test-Path -LiteralPath $target) -and (Get-ChildItem -LiteralPath $target -Force | Select-Object -First 1)) { Stop-Setup "$target is not empty. For an existing game, see 'An existing game' in $kit\README.md." }
+if ((Test-Path -LiteralPath $target) -and (Get-ChildItem -LiteralPath $target -Force | Select-Object -First 1)) { Stop-Setup "$target is not empty. For an existing game: adopt.ps1, and 'An existing game' in $kit\README.md." }
 if ("$target\".StartsWith("$kit\", [StringComparison]::OrdinalIgnoreCase)) { Stop-Setup 'a game belongs outside the GodotKit folder.' }
 for ($up = Split-Path $target; $up; $up = Split-Path $up) { if (Test-Path -LiteralPath (Join-Path $up 'project.godot')) { Stop-Setup "$up is already a Godot project, and a game inside it would be ignored." } }
-$overlay = "$kit\templates\overlays\$Template"
-foreach ($need in @("$base\project.godot", $harness) + @($overlays[$Template] | Where-Object { $_ } | ForEach-Object { "$overlay\$_" })) { if (-not (Test-Path -LiteralPath $need)) { Stop-Setup "this copy of GodotKit is incomplete: $need is missing." } }
+# Without the scene of its overlay, a 3D game would quietly be the 2D one
+$overlay = "$kit\templates\overlays\3d"
+foreach ($need in @("$base\project.godot", "$base\AGENTS.md", "$base\godotkit.ps1", $harness) + @($goals | ForEach-Object { "$kit\templates\platforms\$_\export_preset.cfg" }) + @(if ($asked.Dimension -eq '3d') { "$overlay\main.tscn" })) { if (-not (Test-Path -LiteralPath $need)) { Stop-Setup "this copy of GodotKit is incomplete: $need is missing." } }
 
 # Copies a template folder without caches, builds, secrets, machine settings, or .uid and .import files whose source is gone
 function Copy-Template([string]$From, [string]$To) {
@@ -93,7 +113,7 @@ function Copy-Template([string]$From, [string]$To) {
 		Copy-Item -LiteralPath $file.FullName $new
 	}
 }
-function Edit-File([string]$Path, [scriptblock]$Change) { $full = Join-Path $staging $Path; [IO.File]::WriteAllText($full, (& $Change ([IO.File]::ReadAllText($full)))) }
+function Save-File([string]$Path, [string]$Text) { [IO.File]::WriteAllText((Join-Path $staging $Path), $Text) }
 
 # Built next to the target and moved into place when it is right, so a failure leaves nothing half done. Only what this
 # run made itself is ever removed: $staging is set once New-Item, which refuses an existing folder, has made it.
@@ -104,52 +124,30 @@ try {
 	[void](New-Item -ItemType Directory $fresh)
 	$staging = $fresh
 	Copy-Template $base $staging
-	if (Test-Path -LiteralPath $overlay) { Copy-Template $overlay $staging }
+	if ($asked.Dimension -eq '3d') { Copy-Template $overlay $staging }
 	Move-Item -LiteralPath "$staging\gitignore.txt" "$staging\.gitignore"
 	[void](New-Item -ItemType Directory -Force "$staging\test")
 	Copy-Item -LiteralPath $harness "$staging\test\harness.gd"
 
-	Edit-File 'project.godot' {
-		param($text)
-		foreach ($key in $templates[$Template].Keys) {
-			$line = "(?m)^$([regex]::Escape($key))=.*?(?=\r?$)"
-			if ($text -notmatch $line) { throw "project.godot in the template has no $key" }
-			$text = [regex]::Replace($text, $line, "$key=$($templates[$Template][$key])")
-		}
-		$text.Replace('<Game name>', $Name.Replace('\', '\\').Replace('"', '\"'))
-	}
-	Edit-File 'export_presets.cfg' { param($text) $text.Replace('com.example.game', $PackageId) }
-	$godot = Find-Godot ''
-	Edit-File 'CLAUDE.md' {
-		param($text)
-		if (-not $asWritten) {
-			$text = [regex]::Replace($text, '(-File )?"?\$HOME/\.claude/plugins/marketplaces/godotkit((?:/[\w.-]+)+)"?', {
-				param($found)
-				$path = "$kit$($found.Groups[2].Value.Replace('/', '\'))"
-				if ($found.Groups[1].Success) { "-File `"$path`"" } else { $path }
-			})
-		}
-		if ($godot) { $text = $text.Replace('C:\DevTools\Godot\Godot_v4.8-stable_win64_console.exe', $godot) }
-		$text.Replace('<Game name>', $Name)
-	}
-	if ($ownMarket) {
-		Edit-File '.claude\settings.json' {
-			param($text)
-			$github = '"source": \{\s*"source": "github"[^}]*\},\s*"autoUpdate": true'
-			if ($text -notmatch $github) { throw 'settings.json in the template has no marketplace to replace' }
-			$text.Replace($Matches[0], "`"source`": { `"source`": `"directory`", `"path`": $(ConvertTo-Json $kit) }")
-		}
-	}
+	Save-File 'project.godot' (Get-ProjectText $Name (Get-ProjectSettings $asked.Platform $goals $asked.Dimension $asked.Orientation))
+	Save-File 'export_presets.cfg' (Get-PresetText $goals $PackageId)
+	Save-File '.gamekit.json' (New-GameProfileText $asked.Platform $goals $asked.Dimension)
+	Save-File 'AGENTS.md' (Get-RulesText $Name $asked.Platform $goals $asked.Dimension '4.8' (Find-Godot ''))
+	Save-File 'godotkit.ps1' (Get-LauncherText)
+	Save-File '.codex\config.toml' (Get-CodexText)
+	Save-File '.claude\settings.json' (Get-ClaudeText)
 
 	# Is it whole?
-	foreach ($need in '.claude\settings.json', '.gitignore', '.gitattributes', '.editorconfig', 'CLAUDE.md', 'project.godot', 'export_presets.cfg', 'main.tscn', 'test\harness.gd') {
+	foreach ($need in '.claude\settings.json', '.codex\config.toml', '.gitignore', '.gitattributes', '.editorconfig', '.gamekit.json', 'AGENTS.md', 'CLAUDE.md', 'godotkit.ps1', 'project.godot', 'export_presets.cfg', 'main.tscn', 'test\harness.gd') {
 		if (-not (Test-Path -LiteralPath "$staging\$need")) { throw "$need is missing" }
 	}
 	[void](Get-Content -LiteralPath "$staging\.claude\settings.json" -Raw | ConvertFrom-Json)
-	foreach ($file in 'project.godot', 'export_presets.cfg') {
+	foreach ($file in 'project.godot', 'export_presets.cfg', 'AGENTS.md') {
 		$text = [IO.File]::ReadAllText("$staging\$file")
-		if ($text.Contains('<Game name>') -and -not $Name.Contains('<Game name>') -or $text.Contains('"com.example.game"') -and $PackageId -ne 'com.example.game') { throw "$file still has a placeholder" }
+		if ($text.Contains('<Game name>') -and -not $Name.Contains('<Game name>') -or $text -cmatch '(?m)^\{\w+\} |<(Platforms|Dimension|Version|Godot|Renderer|display|handheld|rendering)>' -and $Name -notmatch '<' -or $text.Contains('"com.example.game"') -and $PackageId -ne 'com.example.game') { throw "$file still has a placeholder" }
 	}
+	$made = Get-GameProfile $staging
+	if ($made.problems -or $made.notes) { throw "the new profile doesn't fit the game: $((@($made.problems) + @($made.notes)) -join '; ')" }
 	foreach ($file in Get-ChildItem -LiteralPath $staging -Recurse -File -Force -Include *.tscn, *.tres, project.godot) {
 		foreach ($match in [regex]::Matches([IO.File]::ReadAllText($file.FullName), '"\*?res://([^"]+)"')) {
 			if (-not (Test-Path -LiteralPath (Join-Path $staging $match.Groups[1].Value))) { throw "$($file.Name) refers to res://$($match.Groups[1].Value), which isn't there" }
@@ -170,11 +168,12 @@ try {
 } finally {
 	if ($staging -and (Test-Path -LiteralPath $staging)) { Remove-Item -LiteralPath $staging -Recurse -Force }
 }
-Write-Output "Created $target ($Template, $PackageId)"
+Write-Output "Created $target ($(Format-GameProfile $made)$(if ($android) { ", $($asked.Orientation), $PackageId" }))"
 if (-not $released) {
-	$skills = if ($ownMarket) { 'Its skills too.' } else { "Its skills are the released ones; for those in that folder: claude --plugin-dir '$kit'." }
-	Write-Output "Note: this game uses the scripts in $kit, with every edit made there. $skills For a game on the released kit, run $clone\scripts\new-game.ps1."
+	$skills = if ($market.own) { 'Its skills too.' } else { "In Claude Code its skills are the released ones; for those in that folder: claude --plugin-dir '$kit'." }
+	Write-Output "Note: this game uses the scripts in $kit, with every edit made there. $skills$(if (-not $Codex) { ' In Codex it has skills only with -Codex, which links them.' }) For a game on the released kit, run new-game.ps1 of the installed one."
 }
+if ($market.wrong) { Write-Output "Note: $($market.wrong). The game is complete; it has the settings for the released GodotKit." }
 if ($PackageId -like 'com.example.*') { Write-Output 'Note: Google Play refuses com.example names. Change package/unique_name in export_presets.cfg before you publish.' }
 
 $failed = $false
@@ -185,16 +184,18 @@ function Invoke-Extra([string]$What, [string]$Repeat, [scriptblock]$Do) {
 }
 if ($Git) { Invoke-Extra 'git init' 'git init -b main' { git init -q -b main } }
 if ($Plugin) {
-	$add = if ($ownMarket) { "claude plugin marketplace add `"$kit`" --scope project; " }
+	$add = if ($market.own) { "claude plugin marketplace add `"$kit`" --scope project; " }
 	Invoke-Extra 'GodotKit skills' "${add}claude plugin install godotkit@godotkit --scope project" {
-		if ($ownMarket) { claude plugin marketplace add $kit --scope project }
+		if ($market.wrong) { throw $market.wrong }
+		if ($market.own) { claude plugin marketplace add $kit --scope project }
 		if (-not $LASTEXITCODE) { claude plugin install godotkit@godotkit --scope project }
 	}
 }
-if ($DevTools) { Invoke-Extra 'development tools' "pwsh -File `"$kit\scripts\devtools.ps1`" -Project . -Install" { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\devtools.ps1" -Project . -Install } }
-if ($Intelligence) { Invoke-Extra 'code intelligence' "pwsh -File `"$kit\scripts\intelligence.ps1`" -Mode Setup -Project . -Feature gdscript" { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\intelligence.ps1" -Mode Setup -Project . -Feature gdscript } }
-if ($Editor) { Invoke-Extra 'editor connection' "pwsh -File `"$kit\scripts\mcp-setup.ps1`" -Project ." { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\mcp-setup.ps1" -Project . } }
+if ($Codex) { Invoke-Extra 'skills for Codex' 'pwsh -File godotkit.ps1 adopt -Codex -Apply' { $wrong = Add-CodexLink $target; if ($wrong) { throw $wrong } } }
+if ($DevTools) { Invoke-Extra 'development tools' 'pwsh -File godotkit.ps1 devtools -Install' { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\devtools.ps1" -Project . -Install } }
+if ($Intelligence) { Invoke-Extra 'code intelligence' 'pwsh -File godotkit.ps1 intelligence -Mode Setup -Feature gdscript' { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\intelligence.ps1" -Mode Setup -Project . -Feature gdscript } }
+if ($Editor) { Invoke-Extra 'editor connection' 'pwsh -File godotkit.ps1 mcp-setup' { & (Get-Process -Id $PID).Path -NoProfile -File "$kit\scripts\mcp-setup.ps1" -Project . } }
 
-Write-Output "Check it: pwsh -File `"$kit\scripts\verify.ps1`" -Project `"$target`" -Mode Full"
-Write-Output 'Next: write the one-sentence pitch at the top of CLAUDE.md, then import the folder in Godot''s Project Manager.'
+Write-Output "Check it: pwsh -File `"$target\godotkit.ps1`" verify -Mode Full"
+Write-Output 'Next: write the one-sentence pitch at the top of AGENTS.md, then import the folder in Godot''s Project Manager.'
 exit [int]$failed

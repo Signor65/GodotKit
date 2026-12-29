@@ -12,12 +12,14 @@
     kill     home, then let Android kill it in the background, then start it again. Unsaved progress is lost.
   Device: -Avd <name> boots that emulator without a window, discards its changes and stops it afterwards. Otherwise the
   only running emulator is used. A physical phone is used only with -Serial. An emulator says nothing about
-  performance, touch feel or haptics.
+  performance, touch feel or haptics. It draws on this PC's GPU; $env:GODOTKIT_EMULATOR_GPU = 'swiftshader' (or auto, software, swangle, lavapipe) if that
+  doesn't work. One Android test at a time: every export by Godot stops the adb server that all of them share.
+  A game whose .gamekit.json doesn't have android in targets is refused. -Preset is by default the one named there, or 'Android'.
   Reads only this app's log lines and never clears the device log. Logs and images: <project>/.godot/godotkit/<run>.
-  Exit codes: 0 passed, 1 failed, 2 could not run (no device, no SDK, no preset).
+  Exit codes: 0 passed, 1 failed, 2 could not run (no device, no SDK, no preset), or the connection to the device was lost, so that nothing is known.
 .EXAMPLE
   pwsh -File android-test.ps1 -Project . -Avd Medium_Phone_API_37.0 -Steps export,install,start,shot,resume
-  pwsh -File android-test.ps1 -Project . -Serial emulator-5554 -Steps start,input,shot -Touch 'tap 540 1200','wait 500'
+  pwsh -File android-test.ps1 -Project . -Serial emulator-5554 -Steps start,input,shot -Touch 'tap 540 1200,wait 500'
 #>
 param(
 	[string]$Project = '.',
@@ -36,6 +38,14 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\godot-run.ps1"
 . "$PSScriptRoot\android-sdk.ps1"
 . "$PSScriptRoot\android-device.ps1"
+. "$PSScriptRoot\profile.ps1"
+if (Test-Path -LiteralPath (Join-Path $Project 'project.godot')) {
+	$game = Get-GameProfile $Project
+	$refused = Get-TargetRefusal $game 'android'
+	if ($refused) { Stop-Setup $refused }
+	if (-not $PSBoundParameters.ContainsKey('Preset') -and $game.source -eq 'file') { $Preset = $game.targets.android.exportPreset }
+	Get-SecondTargetNote $game 'android'
+}
 Initialize-GodotRun $Project $Godot
 $known = 'export', 'install', 'start', 'input', 'shot', 'resume', 'kill'
 # pwsh -File passes "a,b" as one string
@@ -54,6 +64,7 @@ function Clear-Run {
 function Stop-Run([string]$Message) { Clear-Run; Write-Output "CANNOT RUN: $Message"; exit 2 }
 if ($Steps | Where-Object { $_ -notin $known }) { Stop-Run "unknown step. Use: $($known -join ', ')" }
 if ($Touch | Where-Object { $_ -notmatch '^(tap \d+ \d+|swipe \d+ \d+ \d+ \d+( \d+)?|wait \d{1,4})$' }) { Stop-Run "-Touch takes 'tap x y', 'swipe x1 y1 x2 y2 [ms]' and 'wait ms'" }
+if ($Avd) { $null, $wrong = Get-EmulatorGpu; if ($wrong) { Stop-Run $wrong } }
 
 $sdk, $null = Find-AndroidSdk (Read-GodotEditorSettings (((& $exe --version) | Select-Object -Last 1).Trim()))
 $adb = Join-Path $sdk 'platform-tools\adb.exe'
@@ -108,6 +119,9 @@ try {
 	$Serial = $chosen.serial
 	$isEmulator = (Invoke-Shell 'getprop ro.kernel.qemu') -eq '1' -or $Serial -like 'emulator-*'
 	Write-Output "Device: $Serial, $(Invoke-Shell 'getprop ro.product.model'), Android $(Invoke-Shell 'getprop ro.build.version.release'), $(if ($isEmulator) { 'EMULATOR' } else { 'physical' })"
+	if ($isEmulator) { Write-Output "Graphics: $(if ($emulator) { "-gpu $((Get-EmulatorGpu)[0]), " })$(Get-DeviceRenderer)" }
+	# Without a connection nothing can be said about the game, neither good nor bad
+	function Stop-IfLost([string]$Name) { $trouble = Get-DeviceTrouble; if ($trouble) { Stop-Run "$Name`: $trouble. So nothing is known about the game. Does another Android test or export run on this PC?" } }
 
 	$launched = $false
 	$since = ''
@@ -122,17 +136,22 @@ try {
 	}
 	function Save-Screen([string]$Name) {
 		$png = Join-Path $logDir "$Name.png"
-		if (-not (Test-InFront)) { Out-Stage $Name $false 'the app is not in front, so no picture was taken'; return }
+		if (-not (Test-InFront)) { Stop-IfLost $Name; Out-Stage $Name $false 'the app is not in front, so no picture was taken'; return }
 		[void](Invoke-Adb @('exec-out', 'screencap', '-p') 30 $png)
 		$bytes = [IO.File]::ReadAllBytes($png)
 		Out-Stage "$Name picture" ($bytes.Count -gt 1000 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50) $png
 	}
-	# Checks process, foreground and log since the last mark. The uid covers every process the app has had.
+	# Checks process, foreground and log since the last mark. What looks wrong is looked at twice, once the device is known to answer.
 	function Out-AppCheck([string]$Name, [string]$WantPid = '') {
-		$appPid = Get-AppPid
-		$uid = if ((Invoke-Shell "pm list packages -U $package") -match "package:$([regex]::Escape($package)) uid:(\d+)") { $Matches[1] } else { '' }
-		$text = if ($uid) { Invoke-Adb @('logcat', '-d', '-T', $since, '--uid', $uid) } else { '' }
-		$crash = (Invoke-Adb @('logcat', '-d', '-b', 'crash', '-T', $since)) -split '\r?\n'
+		for ($try = 1; ; $try++) {
+			$appPid = Get-AppPid
+			$read = Read-AppLog $package $since $appPid
+			$front = Test-InFront
+			if (($appPid -and $front -and -not $read.error) -or $try -eq 2) { break }
+			Stop-IfLost $Name
+		}
+		$text = $read.text
+		$crash = $read.crash -split '\r?\n'
 		$at = @(0..($crash.Count - 1) | Where-Object { $crash[$_] -match [regex]::Escape($package) })
 		$log = Join-Path $logDir "$Name.log"
 		[IO.File]::WriteAllText($log, $text)
@@ -148,27 +167,27 @@ try {
 			}) | Select-Object -First 10
 		$problems = @($problems)
 		if ($at) { $problems += @($crash[$at[0]..([math]::Min($at[0] + 8, $crash.Count - 1))]) }
-		$front = Test-InFront
 		$state = if (-not $appPid) { 'the app is not running' } elseif (-not $front) { "running (pid $appPid) but not in front" } elseif ($WantPid -and $appPid -ne $WantPid) { "restarted: pid $WantPid became $appPid" } else { "running in front, pid $appPid" }
 		if ($problems) { $state += ', with errors in the log' }
-		Out-Stage $Name ($appPid -and $front -and -not $problems -and (-not $WantPid -or $appPid -eq $WantPid)) $state $problems $log
+		if ($read.error) { $state += ", but its log can't be read: $($read.error)" }
+		Out-Stage $Name ($appPid -and $front -and -not $read.error -and -not $problems -and (-not $WantPid -or $appPid -eq $WantPid)) $state $problems $log
 	}
 
 	foreach ($step in $known | Where-Object { $_ -in $Steps -and $_ -ne 'export' }) {
 		if ($step -ne 'install' -and -not $launched -and $step -ne 'start') {
 			# Later steps can run against an app that is already open
-			if (-not (Get-AppPid)) { Out-Stage $step $false 'the app is not running; add the start step'; break }
+			if (-not (Get-AppPid)) { Stop-IfLost $step; Out-Stage $step $false 'the app is not running; add the start step'; break }
 			Set-LogStart
 			$launched = $true
 		}
 		switch ($step) {
 			'install' {
-				$deviceAbis = (Invoke-Shell 'getprop ro.product.cpu.abilist') -split ','
-				if ($abis -and -not ($abis | Where-Object { $_ -in $deviceAbis })) {
-					Out-Stage 'install' $false "the APK has $($abis -join ', '), the device needs $($deviceAbis -join ' or '). For a PC emulator, turn on architectures/x86_64 in the preset."
-					break
-				}
+				$device = Get-DeviceAbis
+				if ($device.error) { Stop-Run "install: which processors the device has isn't known. $($device.error). The APK has $($abis -join ', '). Does another Android test or export run on this PC?" }
+				$mismatch = Get-AbiMismatch $abis $device.abis
+				if ($mismatch) { Out-Stage 'install' $false $mismatch; break }
 				$answer = Invoke-Adb @('install', '-r', $Apk) 120
+				if ($answer -notmatch '(?m)^Success') { $code = $lastTool.code; Stop-IfLost 'install'; if (-not $answer) { $answer = "adb said nothing, exit code $code" } }
 				$hint = if ($answer -match 'UPDATE_INCOMPATIBLE') { ' The installed copy is signed with another key. Uninstalling it would delete its saves, so that is left to you.' }
 				Out-Stage 'install' ($answer -match '(?m)^Success') $(if ($answer -match '(?m)^Success') { $package } else { (($answer -split '\r?\n' | Where-Object { $_ } | Select-Object -Last 1) + $hint) })
 			}
@@ -178,7 +197,7 @@ try {
 				$answer = Start-App
 				$launched = $true
 				Start-Sleep $Wait
-				if ($answer -notmatch 'Status: ok') { Out-Stage 'start' $false (($answer -split '\r?\n')[-1]) } else { Out-AppCheck 'start' }
+				if ($answer -notmatch 'Status: ok') { Stop-IfLost 'start'; Out-Stage 'start' $false (($answer -split '\r?\n')[-1]) } else { Out-AppCheck 'start' }
 			}
 			'input' {
 				foreach ($command in $Touch) {

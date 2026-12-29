@@ -676,10 +676,10 @@ print("FLOW", len(marks), "WRONG", len(wrong), wrong)
 		Assert 'new-game' ((Invoke-Kit 'new-game' @('-Project', $game, '-PackageId', 'com.godotkit.api') $path) -eq 0) $out
 		Assert 'check and verify' ((Invoke-Kit 'check' @('-Project', $game) $path) -eq 0 -and (Invoke-Kit 'verify' @('-Project', $game, '-Mode', 'Full') $path) -eq 0) $out
 		Assert '  made no API data' (-not (Test-Path "$local\GodotKit"))
-		# The command as an ordinary session reads it in the game's CLAUDE.md, run in the game's folder
-		$hint = @(Get-Content "$game\CLAUDE.md" | Where-Object { $_ -match 'api\.ps1' })
-		$command = if ("$hint" -match '`(pwsh [^`]*api\.ps1[^`]*)`') { $Matches[1] }
-		Assert 'the game''s CLAUDE.md has the lookup in one line' ($hint.Count -eq 1 -and $hint[0].Length -lt 330 -and $command) "$hint"
+		# The command as an ordinary session reads it in the game's AGENTS.md, run in the game's folder
+		$hint = @(Get-Content "$game\AGENTS.md" | Where-Object { $_ -match 'godotkit\.ps1 api ' })
+		$command = if ("$hint" -match '`(pwsh [^`]*godotkit\.ps1 api [^`]*)`') { $Matches[1] }
+		Assert 'the game''s AGENTS.md has the lookup in one line' ($hint.Count -eq 1 -and $hint[0].Length -lt 330 -and $command) "$hint"
 		$ask = { param($shell2, $with) $log = "$dir\ask.log"; $e = Invoke-BoundedProcess $shell2 $with 60 $log $game -Environment (Join-Environment $path); $script:out = [IO.File]::ReadAllText($log).Trim(); $e.exit }
 		Assert '  without data it says what to add' ((& $ask $shell @('-NoProfile', '-Command', "$command; exit `$LASTEXITCODE")) -eq 3 -and $out -match 'Add -Build') $out
 		Assert '  with -Build it answers' ((& $ask $shell @('-NoProfile', '-Command', "$command -Build; exit `$LASTEXITCODE")) -eq 0 -and $out -match 'Node\.add_child\(node: Node') $out

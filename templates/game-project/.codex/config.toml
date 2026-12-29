@@ -1,0 +1,4 @@
+# For Codex, which reads this file only in a folder that you trust. For Claude Code the same is in .claude/settings.json.
+# Turns GodotKit's skills on in this game and nowhere else. Installing them once per PC: "Codex" in GodotKit's README.
+[plugins."godotkit@godotkit"]
+enabled = true

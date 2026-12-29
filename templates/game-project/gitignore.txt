@@ -5,3 +5,5 @@
 *.jks
 .claude/worktrees/
 .claude/settings.local.json
+# A link to a development copy of GodotKit, made by new-game.ps1 -Codex
+/.agents/skills/godotkit

@@ -6,23 +6,29 @@
   Safe to run again: each step is skipped when it is already done.
     1. Addon: downloads the pinned release, checks its RSA signature and every file, copies it to addons/godot_ai.
     2. Enables it in project.godot. On its first start the editor adds the _mcp_game_helper autoload.
-    3. Claude Code: registers "godot-ai" at local scope, so only this folder loads it. An existing entry is left alone.
-       Run from inside a Claude Code session, it prints the command instead, so that you can see and approve it.
+    3. Registers "godot-ai" for one agent, so that only this game loads it. An existing entry is left alone.
+       -Agent Claude (default): at local scope. Run from inside a Claude Code session, it prints the command instead, so that you can see and approve it.
+       -Agent Codex: in the game's .codex/config.toml, which Codex reads only in a folder that you trust. Neither agent needs the other.
+       What is in that file stays as it is. If it isn't valid TOML, or can't take the entry, nothing at all is done and the reason is shown.
     4. Telemetry: off in the registered command and in Godot's editor settings (per user, all projects; only when Godot is closed).
   Holds no credentials: the server makes new ones at every start, under %LOCALAPPDATA%\godot-ai.
   Don't use the addon's own Configure button for Claude Code: it removes this entry from every scope and can write a new one elsewhere.
+  With several games open, an agent must pick the editor of its own game: session_manage(op="list") names the folder of each.
   Exit codes: 0 done or ready, 1 something is missing, 2 could not run.
 .EXAMPLE
   pwsh -File mcp-setup.ps1 -Project C:\Dev\MyGame
+  pwsh -File mcp-setup.ps1 -Project C:\Dev\MyGame -Agent Codex
   pwsh -File mcp-setup.ps1 -Project C:\Dev\MyGame -Status
 #>
 param(
 	[string]$Project = '.',
 	[string]$Version = '4.6.2',
+	[ValidateSet('Claude', 'Codex')][string]$Agent = 'Claude',
 	[switch]$Status
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\toml.ps1"
 $server = 'godot-ai'
 $minUv = [version]'0.9.25'
 $pluginPath = 'res://addons/godot_ai/plugin.cfg'
@@ -57,7 +63,18 @@ function Get-AddonValue([string]$Key) {
 	return ''
 }
 function Test-AddonEnabled { return (Get-Content -LiteralPath $projectFile -Raw) -match [regex]::Escape($pluginPath) }
-function Get-Registration {
+$codexFile = Join-Path $Project '.codex\config.toml'
+$haveClaude = [bool](Get-Command claude -ErrorAction Ignore)
+function Get-Registration([string]$For) {
+	if ($For -eq 'Codex') {
+		$script:codexWrong = ''
+		if (-not (Test-Path -LiteralPath $codexFile)) { return $null }
+		try { $found = Get-TomlValue (ConvertFrom-Toml ([IO.File]::ReadAllText($codexFile))) 'mcp_servers', $server } catch { $script:codexWrong = "$codexFile can't be read: $($_.Exception.GetBaseException().Message)"; return $null }
+		if ($null -eq $found) { return $null }
+		$words = @(if ($found -is [Collections.IDictionary] -and $found.ContainsKey('args')) { $found['args'] })
+		return [pscustomobject]@{ Scope = 'project'; Version = if (($words -join "`n") -match '(?m)^godot-ai==([\w.]+)$') { $Matches[1] } else { 'unknown' } }
+	}
+	if (-not $haveClaude) { return $null }
 	Push-Location -LiteralPath $Project
 	try { $text = (& claude mcp get $server 2>&1 | Out-String) } finally { Pop-Location }
 	if ($LASTEXITCODE -ne 0) { return $null }
@@ -72,9 +89,12 @@ function Test-GodotRunning { return [bool](Get-Process | Where-Object Name -matc
 $uv = Get-Command uvx -CommandType Application -ErrorAction Ignore | Select-Object -First 1
 if (-not $uv) { Stop-Setup 'uv is not installed. Install it with: winget install astral-sh.uv' }
 if ((& $uv.Source --version) -match '(\d+\.\d+\.\d+)' -and [version]$Matches[1] -lt $minUv) { Stop-Setup "uv $($Matches[1]) is older than $minUv. Update it with: winget upgrade astral-sh.uv" }
-if (-not (Get-Command claude -ErrorAction Ignore)) { Stop-Setup 'the claude command is not on PATH' }
+if ($Agent -eq 'Claude' -and -not $haveClaude -and -not $Status) { Stop-Setup 'the claude command is not on PATH. For Codex: -Agent Codex' }
 
 if (-not $Status) {
+	# Before anything is changed: can the entry be made at all?
+	if ($Agent -eq 'Codex') { [void](Get-Registration 'Codex'); if ($codexWrong) { Stop-Setup "$codexWrong. Correct the file, then run this again. Nothing was changed." } }
+
 	# 1. Addon
 	$installed = Get-AddonValue 'version'
 	if ($installed) {
@@ -113,7 +133,8 @@ if (-not $Status) {
 	if (Test-AddonEnabled) {
 		Write-Output 'Enabled: already'
 	} else {
-		$text = [IO.File]::ReadAllText($projectFile)
+		$was = [IO.File]::ReadAllBytes($projectFile)
+		$text = [Text.Encoding]::UTF8.GetString($was)
 		$eol = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
 		if ($text -match '(?m)^enabled=PackedStringArray\((.*?)\)') {
 			$list = if ($Matches[1].Trim()) { "$($Matches[1]), `"$pluginPath`"" } else { "`"$pluginPath`"" }
@@ -121,27 +142,36 @@ if (-not $Status) {
 		} else {
 			$text = $text.TrimEnd() + "$eol$eol[editor_plugins]$eol${eol}enabled=PackedStringArray(`"$pluginPath`")$eol"
 		}
-		[IO.File]::WriteAllText($projectFile, $text)
+		$wrong = Set-FileSafely $projectFile $was ([Text.UTF8Encoding]::new($false).GetBytes($text))
+		if ($wrong) { Stop-Setup $wrong }
 		Write-Output 'Enabled: added to project.godot'
 	}
 
-	# 3. Claude Code. Same launch arguments as the addon generates (utils/uv_resolution_policy.gd), default ports.
+	# 3. The agent. Same launch arguments as the addon generates (utils/uv_resolution_policy.gd), default ports.
 	$launch = @('--isolated', '--no-config', '--no-env-file', '--no-sources', '--no-build', '--index-strategy', 'first-index',
 		'--keyring-provider', 'disabled', '--exclude-newer', (Get-AddonValue 'dependency_cutoff'), '--exclude-newer-package', 'godot-ai=false',
 		'--python', (Get-AddonValue 'python_request'), '--index', 'https://pypi.org/simple', '--default-index', 'https://pypi.org/simple',
 		'--find-links', 'https://pypi.org/simple/godot-ai/', '--link-mode', 'copy', '--from', "godot-ai==$installed", 'godot-ai')
-	$entry = Get-Registration
+	$title = if ($Agent -eq 'Codex') { 'Codex' } else { 'Claude Code' }
+	$entry = Get-Registration $Agent
 	if ($entry) {
-		Write-Output "Claude Code: already registered ($($entry.Scope) scope, server $($entry.Version)), not changed"
+		Write-Output "${title}: already registered ($($entry.Scope) scope, server $($entry.Version)), not changed"
 		if ($entry.Version -ne $installed) {
-			Write-Output "  The addon is $installed. To match them: claude mcp remove --scope $($entry.Scope.ToLower()) $server, then run this again."
+			$remove = if ($Agent -eq 'Codex') { "take [mcp_servers.$server] out of $codexFile" } else { "claude mcp remove --scope $($entry.Scope.ToLower()) $server" }
+			Write-Output "  The addon is $installed. To match them: $remove, then run this again."
 		}
 	} else {
-		Write-Output 'Claude Code: fetching the server (the first time downloads Python packages)...'
+		Write-Output "${title}: fetching the server (the first time downloads Python packages)..."
 		& $uv.Source @launch --version
 		if ($LASTEXITCODE -ne 0) { Stop-Setup 'the server could not be fetched with uvx' }
 		$launch += 'attach', '--port', '8642', '--ws-port', '9500', '--disable-telemetry'
-		if ($env:CLAUDECODE) {
+		if ($Agent -eq 'Codex') {
+			# The file goes into the game's repository, so uvx without a folder of this PC. A JSON text is a TOML text too.
+			$block = "# The Godot editor, by mcp-setup.ps1`n[mcp_servers.$server]`ncommand = `"uvx`"`nargs = [$(($launch | ForEach-Object { ConvertTo-Json "$_" }) -join ', ')]`nstartup_timeout_sec = 60`n"
+			$wrong = Add-TomlTable $codexFile 'mcp_servers', $server $block
+			if ($wrong) { Stop-Setup "not registered for Codex: $wrong" }
+			Write-Output "Codex: registered in $codexFile. Codex reads it in a folder that you trust, from its next session on"
+		} elseif ($env:CLAUDECODE) {
 			# Inside a session, Claude Code wants the server visible in its own permission prompt, so don't register from a script.
 			$quoted = $launch | ForEach-Object { if ($_ -match '[^\w./:=-]') { "'$_'" } else { $_ } }
 			Write-Output 'Claude Code: not registered yet. Run this as its own command in the project folder:'
@@ -187,12 +217,15 @@ function Write-State([bool]$Ok, [string]$Name, [string]$Detail, [bool]$Required 
 $addon = Get-AddonValue 'version'
 Write-State ([bool]$addon) 'Addon' $(if ($addon) { $addon } else { 'not in addons/godot_ai' })
 Write-State (Test-AddonEnabled) 'Enabled' 'in project.godot'
-$entry = Get-Registration
-Write-State ([bool]$entry) 'Registered' $(if ($entry) { "$($entry.Scope) scope, server $($entry.Version)" } else { "claude mcp get $server finds nothing in this folder" })
+foreach ($one in 'Claude', 'Codex') {
+	$entry = Get-Registration $one
+	$detail = if ($entry) { "$($entry.Scope) scope, server $($entry.Version)" } elseif ($one -eq 'Codex' -and $codexWrong) { $codexWrong } elseif ($one -eq 'Codex') { 'not in .codex/config.toml: mcp-setup.ps1 -Agent Codex' } elseif ($haveClaude) { "claude mcp get $server finds nothing in this folder" } else { 'the claude command is not on PATH' }
+	Write-State ([bool]$entry) "Registered for $(if ($one -eq 'Codex') { 'Codex' } else { 'Claude Code' })" $detail ($one -eq $Agent)
+}
 $editors = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'Godot%'" | Where-Object { $_.CommandLine -match '--editor|\s-e\s' -and $_.CommandLine.Replace('\', '/').Contains($Project.Replace('\', '/')) })
 Write-State ([bool]$editors) 'Editor open' $(if ($editors) { "PID $($editors.ProcessId -join ', ')" } else { 'not with this project' }) $false
 $port = Get-NetTCPConnection -State Listen -LocalPort 8642 -ErrorAction Ignore | Select-Object -First 1
-Write-State ([bool]$port) 'Server running' $(if ($port) { "port 8642, PID $($port.OwningProcess)" } else { 'starts with the editor or a Claude Code session' }) $false
-Write-Output 'Whether Claude is connected to the right editor shows only in a session: session_manage(op="list").'
+Write-State ([bool]$port) 'Server running' $(if ($port) { "port 8642, PID $($port.OwningProcess)" } else { 'starts with the editor or an agent''s session' }) $false
+Write-Output 'Whether an agent is connected to the right editor shows only in its session: session_manage(op="list") has to name this folder.'
 if ($missing) { exit 1 }
 exit 0

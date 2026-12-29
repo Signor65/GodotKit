@@ -1,6 +1,6 @@
 # Finds blender.exe: explicit path, then $env:BLENDER_EXE, then PATH, then the usual install folders. A path that was given
 # but doesn't exist is an error, not a reason to look further. Several installs in the usual folders are listed and none is
-# chosen: they save files differently. Only asset.ps1 and blender-api.ps1 use this file.
+# chosen: they save files differently. Only asset.ps1, blender-api.ps1, intelligence.ps1 and doctor.ps1 use this file.
 function Find-Blender([string]$Explicit, [string[]]$Folders = @("$env:ProgramFiles\Blender Foundation\Blender *", 'C:\DevTools\Blender*', "${env:ProgramFiles(x86)}\Steam\steamapps\common\Blender")) {
 	foreach ($given in @{ path = $Explicit; from = '-Blender' }, @{ path = $env:BLENDER_EXE; from = 'BLENDER_EXE' }) {
 		if (-not $given.path) { continue }

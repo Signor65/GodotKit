@@ -41,6 +41,27 @@ function New-RunFolder([string]$Root, [int]$Keep, [scriptblock]$Spare = { $false
 	return $run
 }
 
+# Godot keeps settings, logs and the game's user:// in %APPDATA%\Godot, and calls it an error when it can't. In a sandbox, such as Codex's, only the project can be
+# written. Then a headless run gets a folder of its own below .godot, so that its verdict is about the game. Everywhere else nothing changes.
+# An export can't do without the real one, which has the templates and signing keys.
+$script:noEngineFolder = '%APPDATA%\Godot can''t be written here, probably because of a sandbox, and an export needs it. Run this command again outside the sandbox, with the user''s approval.'
+$script:engineFolder = $null
+function Test-EngineFolder {
+	if ($null -eq $script:engineFolder) {
+		$script:engineFolder = $true
+		$probe = Join-Path $env:APPDATA "Godot\godotkit-$([guid]::NewGuid().ToString('N')).tmp"
+		try { [void][IO.Directory]::CreateDirectory((Split-Path $probe)); [IO.FileStream]::new($probe, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose).Dispose() }
+		catch [UnauthorizedAccessException], [IO.IOException], [Security.SecurityException] { $script:engineFolder = $false }
+	}
+	return $script:engineFolder
+}
+function Get-RunEnvironment([hashtable]$More = @{}) {
+	if (Test-EngineFolder) { return $More }
+	$own = Join-Path $script:runRoot 'appdata'
+	[void][IO.Directory]::CreateDirectory($own)
+	return @{ APPDATA = $own; LOCALAPPDATA = $own } + $More
+}
+
 function Initialize-GodotRun([string]$Project, [string]$Godot) {
 	if (-not (Test-Path -LiteralPath $Project -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $Project 'project.godot'))) { Stop-Setup "no project.godot in $Project" }
 	$script:project = (Resolve-Path -LiteralPath $Project).ProviderPath.TrimEnd('\')
@@ -53,10 +74,11 @@ function Initialize-GodotRun([string]$Project, [string]$Godot) {
 
 # Returns name, status (PASS, FAIL, SKIP), detail, seconds, errors (list), log (path), lines (raw output) and exit.
 # -OutputOnly leaves judging the errors to the caller, because tests can provoke errors on purpose.
-function Invoke-GodotStage([string]$Name, [string[]]$GodotArgs, [int]$TimeoutSec, [switch]$OutputOnly, [switch]$Windowed, [hashtable]$Environment = @{}) {
-	$display = @(if ($Windowed) { '--windowed'; '--resolution'; '64x64' } else { '--headless' })
+function Invoke-GodotStage([string]$Name, [string[]]$GodotArgs, [int]$TimeoutSec, [switch]$OutputOnly, [switch]$Windowed, [switch]$AsPlayed, [hashtable]$Environment = @{}) {
+	# -AsPlayed: the window that the project asks for
+	$display = @(if ($AsPlayed) { } elseif ($Windowed) { '--windowed'; '--resolution'; '64x64' } else { '--headless' })
 	$log = Join-Path $script:logDir (($Name -replace '[^\w.-]+', '_') + '.log')
-	$run = Invoke-BoundedProcess $script:exe ($display + @('--no-header', '--path', $script:project) + $GodotArgs) $TimeoutSec $log -Environment $Environment
+	$run = Invoke-BoundedProcess $script:exe ($display + @('--no-header', '--path', $script:project) + $GodotArgs) $TimeoutSec $log -Environment (Get-RunEnvironment $Environment)
 	$lines = [IO.File]::ReadAllText($log) -replace '\x1b\[[0-9;]*m', '' -split '\r?\n'
 	[IO.File]::WriteAllLines($log, [string[]]$lines)
 
@@ -72,6 +94,8 @@ function Invoke-GodotStage([string]$Name, [string[]]$GodotArgs, [int]$TimeoutSec
 function Get-GodotErrors([string[]]$Lines) {
 	for ($i = 0; $i -lt $Lines.Count; $i++) {
 		if ($Lines[$i] -notmatch '^\s*((SCRIPT|USER|SHADER) )?ERROR:|^CHECK FAIL') { continue }
+		# Said by Godot in Codex's sandbox, whose user can't read Windows' certificates. It is about the place, not the game; the log keeps it
+		if ($Lines[$i] -match '^\s*ERROR: Failed to read the root certificate store\.\s*$' -and -not (Test-EngineFolder)) { continue }
 		$text = $Lines[$i].Trim()
 		if ($i + 1 -lt $Lines.Count -and $Lines[$i + 1] -match '^\s+at: ') { $text += '  ' + $Lines[$i + 1].Trim() }
 		$text
