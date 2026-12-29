@@ -234,7 +234,13 @@ try {
 			$thrown = { param($What) @('Performing Streamed Install', "adb.exe: failed to install a.apk: `r`nException occurred while executing 'install':`r`n$What`r`n`tat com.android.server.pm.Some.where(Some.java:100)`r`n`tat android.os.Binder.execTransact(Binder.java:1)`r`n", 1) }
 			Set-Answers @((& $thrown 'java.io.IOException: Requested internal only, but not enough space'), $here); $said = Install-Apk 'a.apk'
 			Assert '  refused with an exception: the exception is the reason, and not tried again' (-not $said.ok -and -not $said.lost -and $said.error -match 'failed to install a\.apk: java\.io\.IOException: Requested internal only, but not enough space$' -and @(Get-Asked).Count -eq 1) ($said | ConvertTo-Json)
-			Set-Answers @((& $thrown 'android.os.DeadSystemException'), $here, @('Success', '', 0)); $said = Install-Apk 'a.apk'; Assert '  unless it says that Android itself went away' ($said.ok -and $said.again) ($said | ConvertTo-Json)
+			$older = @(& $thrown 'java.io.IOException: Requested internal only, but not enough space'); $older[1] = $older[1].Replace(" 'install'", ''); Set-Answers @($older, $here); $said = Install-Apk 'a.apk'
+			Assert '  also as older versions of Android say it, without the command' (-not $said.ok -and -not $said.lost -and $said.error -match 'not enough space$' -and @(Get-Asked).Count -eq 1) ($said | ConvertTo-Json)
+			Set-Answers @((& $thrown 'java.lang.SecurityException: the device policy service does not allow this'), $here); $said = Install-Apk 'a.apk'; Assert '  words like "service" in an exception are no lost connection' (-not $said.ok -and -not $said.lost -and @(Get-Asked).Count -eq 1) ($said | ConvertTo-Json)
+			foreach ($what in 'android.os.DeadSystemException', "java.lang.NullPointerException: Attempt to invoke virtual method 'void a.b.freeStorage()' on a null object reference", 'java.io.IOException: write failed: EPIPE (Broken pipe)') {
+				Set-Answers @((& $thrown $what), $here, @('Success', '', 0)); $said = Install-Apk 'a.apk'; $once = $said.ok -and $said.again
+				Set-Answers @((& $thrown $what), $here, (& $thrown $what), $here); $said = Install-Apk 'a.apk'; Assert "  unless Android itself went away or isn't up yet, '$($what.Substring(0, 28))...': once more, and then not the APK's fault" ($once -and -not $said.ok -and $said.lost -and $said.error.Contains($what.Substring(0, 28))) ($said | ConvertTo-Json)
+			}
 			foreach ($why in "cmd: Can't find service: package", 'cmd: Failure calling service package: Broken pipe (32)', 'device still authorizing', "`n* daemon not running; starting now at tcp:5037") {
 				$words = @('', "adb.exe: failed to install a.apk: $why", 1)
 				Set-Answers @($words, $here, @('Success', '', 0)); $said = Install-Apk 'a.apk'; $once = $said.ok -and $said.again

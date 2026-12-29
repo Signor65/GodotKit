@@ -100,14 +100,15 @@ function Install-Apk([string]$File) {
 		if ($answer -match '(?m)^Success') { return [pscustomobject]@{ ok = $true; error = ''; lost = $false; again = $try -gt 1 } }
 		$lines = @($answer -split '\r?\n' | ForEach-Object Trim | Where-Object { $_ })
 		$why = if ($answer -match 'failed to install .*\.apk:\s*(\S.*)') { $Matches[1].Trim() } else { '' }
-		$refused = if ($answer -match 'Failure \[|INSTALL_') { @($lines -match 'Failure \[|INSTALL_')[0] }
-		# The exception is in the same line or in the next one, and then come the places
-		elseif ($answer -match "Exception occurred while executing '[^']*':\s*(\S.*)" -and $Matches[1] -notmatch 'DeadObject|DeadSystem') { "failed to install $(Split-Path $File -Leaf): $($Matches[1].Trim())" }
+		# An exception is in the same line or in the next one, and then come the places. Older versions of Android don't name the command
+		$thrown = $answer -match "Exception occurred while executing(?: '[^']*')?:\s*(\S.*)"
+		if ($thrown) { $why = $Matches[1].Trim() }
+		# The connection's, or Android's that went away or isn't up yet
+		$gone = if ($thrown) { 'Dead(Object|System)|null object reference|pipe|closed|EOF' } else { 'closed|not found|no devices|offline|authori|daemon|protocol|connect|pipe|EOF|timed? ?out|reset|service' }
+		$passing = -not $why -or $why -match $gone
+		$refused = if ($answer -match 'Failure \[|INSTALL_') { @($lines -match 'Failure \[|INSTALL_')[0] } elseif ($thrown -and -not $passing) { "failed to install $(Split-Path $File -Leaf): $why" }
 		if ($refused) { return [pscustomobject]@{ ok = $false; error = $refused; lost = $false; again = $try -gt 1 } }
-		if ($try -eq 2) {
-			$lost = -not $why -or $why -match "closed|not found|no devices|offline|authori|daemon|protocol|connect|pipe|EOF|timed? ?out|reset|service|Dead"
-			return [pscustomobject]@{ ok = $false; error = $(if ($lost) { Format-DeviceError } else { "failed to install $(Split-Path $File -Leaf): $why" }); lost = $lost; again = $true }
-		}
+		if ($try -eq 2) { return [pscustomobject]@{ ok = $false; error = $(if ($passing) { Format-DeviceError } else { "failed to install $(Split-Path $File -Leaf): $why" }); lost = $passing; again = $true } }
 		$trouble = Get-DeviceTrouble
 		if ($trouble) { return [pscustomobject]@{ ok = $false; error = $trouble; lost = $true; again = $false } }
 	}
